@@ -7,13 +7,15 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "test:vault": "node --test test/vault/*.test.ts"
   },
   "dependencies": {
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "viem": "^2.58.15"
+    "viem": "^2.58.15",
+    "xlayer-pqc": "file:../../vendor/xlayer-sdk/pqc/js"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
