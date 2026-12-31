@@ -42,8 +42,8 @@ if (cmd === 'deploy') {
     slhDsaPk: dual ? slh.toHex(s.publicKey) : none, slhDsaSig: dual ? slh.toHex(slh.sign(s.secretKey, slh.fromHex(digest, 32))) : '0x',
   });
   const read = (functionName, args) => pub.readContract({ address: vault, abi, functionName, args });
-  const send = async (label, functionName, args) => {
-    const { request } = await pub.simulateContract({ account, address: vault, abi, functionName, args });
+  const send = async (label, functionName, args, value) => {
+    const { request } = await pub.simulateContract({ account, address: vault, abi, functionName, args, value });
     return mined(label, await wallet.writeContract(request));
   };
   const refuses = async (label, functionName, args, error) => {
@@ -55,7 +55,7 @@ if (cmd === 'deploy') {
   await mined('wrap OKB', await wallet.writeContract({ address: WOKB, abi: erc20, functionName: 'deposit', value: amount }));
   await mined('approve', await wallet.writeContract({ address: WOKB, abi: erc20, functionName: 'approve', args: [vault, amount] }));
   const until = (await pub.getBlock()).timestamp + 90n;
-  const lr = await send('LOCK', 'lock', [WOKB, amount, until, proof(await read('lockDigest', [account.address, WOKB, amount, until, none]), false)]);
+  const lr = await send('LOCK', 'lock', [WOKB, amount, until, proof(await read('lockDigest', [account.address, WOKB, amount, until, none]), false)], await read('lockFee'));
   const id = lr.logs.filter((l) => l.address.toLowerCase() === vault.toLowerCase()).map((l) => decodeEventLog({ abi, ...l })).find((e) => e.eventName === 'Locked').args.id;
   console.log('lock id', id, 'unlocks at', until);
   await refuses('unlock before time', 'unlock', [id, account.address, amount, proof(await read('unlockDigest', [id, account.address, amount]), false)], 'NotUnlockedYet');

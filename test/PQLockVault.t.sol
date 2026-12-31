@@ -406,6 +406,35 @@ contract PQLockVaultTest is Test {
         assertEq(nft.ownerOf(7), safe);
     }
 
+    function test_FeeIsZeroByDefaultCappedAndPaidByNewLocksOnly() public {
+        uint256 id = _lock(unlockAt, false);
+        assertEq(vault.getLock(id).lockedAtBlock, block.number);
+        address payable treasury = payable(makeAddr("treasury"));
+        uint256 max = vault.MAX_LOCK_FEE();
+        vm.prank(dev);
+        vm.expectRevert(PQLockVault.NotAllowed.selector);
+        vault.setLockFee(1, treasury);
+        vm.expectRevert(PQLockVault.NotAllowed.selector);
+        vault.setLockFee(max + 1, treasury);
+        vault.setLockFee(max, treasury);
+
+        PQLockVault.Proof memory p = _sign(1, vault.lockDigest(dev, address(token), AMT, unlockAt, 0), false);
+        deal(dev, 10 ether);
+        vm.startPrank(dev);
+        vm.expectRevert(PQLockVault.WrongFee.selector);
+        vault.lock(address(token), AMT, unlockAt, p);
+        vm.expectRevert(PQLockVault.WrongFee.selector);
+        vault.lock{value: max + 1}(address(token), AMT, unlockAt, p);
+        vault.lock{value: max}(address(token), AMT, unlockAt, p);
+        vm.stopPrank();
+        assertEq(treasury.balance, max);
+        assertEq(address(vault).balance, 0);
+
+        vm.warp(unlockAt);
+        vault.unlock(id, safe, AMT, _sign(1, vault.unlockDigest(id, safe, AMT), false));
+        assertEq(token.balanceOf(safe), AMT);
+    }
+
     function test_PagesThroughLocks() public {
         for (uint256 i; i < 3; i++) {
             _lock(unlockAt, false);

@@ -4,6 +4,7 @@ pragma solidity 0.8.28;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {Address} from "@openzeppelin/contracts/utils/Address.sol";
 import {ERC165Checker} from "@openzeppelin/contracts/utils/introspection/ERC165Checker.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {PQVerifier} from "./PQVerifier.sol";
@@ -15,7 +16,8 @@ interface IIdentitySBT {
 /// @title PQLockVault
 /// @notice Token and LP locks, ERC-20 or NFT positions, that only a post-quantum key can open. Release needs the unlock time to
 /// pass and an ML-DSA-65 signature from the registered key. Extended and permanent locks also need
-/// SLH-DSA-SHA2-128s. No ECDSA key, including the creator's or the deployer's, can move locked tokens.
+/// SLH-DSA-SHA2-128s. No ECDSA key, including the creator's or the admin's, can move locked tokens. The
+/// admin can only set the fee for new locks, up to MAX_LOCK_FEE, and record the identity SBT once.
 /// @dev Locks of one token share a balance. Tokens that shrink balances on their own (negative rebases) or
 /// charge the sender more than the amount sent are not supported.
 contract PQLockVault is ReentrancyGuard {
@@ -27,6 +29,7 @@ contract PQLockVault is ReentrancyGuard {
         bool released;
         bool isNFT;
         address creator;
+        uint64 lockedAtBlock;
         uint256 amount; // what is still locked, or the token id of an NFT position
         bytes32 mlDsaPkHash;
         bytes32 slhDsaPk; // zero when the lock uses ML-DSA-65 only
@@ -47,7 +50,10 @@ contract PQLockVault is ReentrancyGuard {
     bytes32 private constant EXTEND_TAG = keccak256("PQLockVault.extend.v1");
     bytes32 private constant UNLOCK_TAG = keccak256("PQLockVault.unlock.v1");
 
-    address private immutable SBT_SETTER = msg.sender;
+    uint256 public constant MAX_LOCK_FEE = 0.5 ether;
+    address public immutable ADMIN = msg.sender;
+    uint256 public lockFee; // in OKB, zero at launch
+    address payable public feeRecipient;
     address public identitySBT;
 
     Lock[] private _locks;
@@ -58,6 +64,7 @@ contract PQLockVault is ReentrancyGuard {
     event Extended(uint256 indexed id, uint64 unlockTime, bytes32 slhDsaPk);
     event Unlocked(uint256 indexed id, address indexed token, address indexed to, uint256 amount);
     event IdentitySBTSet(address sbt);
+    event LockFeeSet(uint256 fee, address recipient);
 
     error BadUnlockTime();
     error BadRecipient();
@@ -70,14 +77,17 @@ contract PQLockVault is ReentrancyGuard {
     error BadSlhDsaSignature();
     error SlhDsaRequired();
     error NotAllowed();
+    error WrongFee();
 
     /// @notice Locks an ERC-20 amount, or the NFT whose id is `amount`. The signature proves the creator
     /// holds the key that will open the lock.
     function lock(address token, uint256 amount, uint64 unlockTime, Proof calldata proof)
         external
+        payable
         nonReentrant
         returns (uint256 id)
     {
+        if (msg.value != lockFee) revert WrongFee();
         _checkUnlockTime(unlockTime);
         if (unlockTime == PERMANENT && proof.slhDsaPk == 0) revert SlhDsaRequired();
         _verify(lockDigest(msg.sender, token, amount, unlockTime, proof.slhDsaPk), proof);
@@ -87,11 +97,22 @@ contract PQLockVault is ReentrancyGuard {
 
         id = _locks.length;
         _locks.push(
-            Lock(token, unlockTime, false, isNFT, msg.sender, received, keccak256(proof.mlDsaPk), proof.slhDsaPk)
+            Lock({
+                token: token,
+                unlockTime: unlockTime,
+                released: false,
+                isNFT: isNFT,
+                creator: msg.sender,
+                lockedAtBlock: uint64(block.number),
+                amount: received,
+                mlDsaPkHash: keccak256(proof.mlDsaPk),
+                slhDsaPk: proof.slhDsaPk
+            })
         );
         _locksByToken[token].push(id);
         if (isNFT) _nftLock[token][amount] = id;
         emit Locked(id, token, msg.sender, received, unlockTime);
+        if (msg.value > 0) Address.sendValue(feeRecipient, msg.value);
     }
 
     /// @notice Moves the unlock time later, or to PERMANENT. Always needs both signatures. A lock without
@@ -133,10 +154,17 @@ contract PQLockVault is ReentrancyGuard {
         }
     }
 
+    /// @notice Sets the flat fee for new locks. Existing locks, extensions and releases never pay.
+    function setLockFee(uint256 fee, address payable recipient) external {
+        if (msg.sender != ADMIN || fee > MAX_LOCK_FEE || recipient == address(0)) revert NotAllowed();
+        (lockFee, feeRecipient) = (fee, recipient);
+        emit LockFeeSet(fee, recipient);
+    }
+
     /// @notice Records OKX's post-quantum identity SBT once it exists. Display only, settable once, and
     /// never read by lock, extend or unlock.
     function setIdentitySBT(address sbt) external {
-        if (msg.sender != SBT_SETTER || identitySBT != address(0) || sbt.code.length == 0) revert NotAllowed();
+        if (msg.sender != ADMIN || identitySBT != address(0) || sbt.code.length == 0) revert NotAllowed();
         identitySBT = sbt;
         emit IdentitySBTSet(sbt);
     }
