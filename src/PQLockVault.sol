@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.28;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {PQVerifier} from "./PQVerifier.sol";
+
+interface IIdentitySBT {
+    function balanceOf(address owner) external view returns (uint256);
+}
+
+/// @title PQLockVault
+/// @notice Token and LP locks that only a post-quantum key can open. Release needs the unlock time to
+/// pass and an ML-DSA-65 signature from the registered key. Extended and permanent locks also need
+/// SLH-DSA-SHA2-128s. No ECDSA key, including the creator's or the deployer's, can move locked tokens.
+/// @dev Tokens whose balances shrink on their own (negative rebases) are not supported.
+contract PQLockVault is ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
+    struct Lock {
+        address token;
+        uint64 unlockTime;
+        bool released;
+        address creator;
+        uint256 amount;
+        bytes32 mlDsaPkHash;
+        bytes32 slhDsaPk; // zero when the lock uses ML-DSA-65 only
+    }
+
+    struct Proof {
+        bytes mlDsaPk;
+        bytes mlDsaSig;
+        bytes32 slhDsaPk;
+        bytes slhDsaSig;
+    }
+
+    uint64 public constant PERMANENT = type(uint64).max;
+    /// @dev Catches millisecond timestamps. PERMANENT is the only way past it.
+    uint64 public constant MAX_DURATION = 36500 days;
+
+    bytes32 private constant LOCK_TAG = keccak256("PQLockVault.lock.v1");
+    bytes32 private constant EXTEND_TAG = keccak256("PQLockVault.extend.v1");
+    bytes32 private constant UNLOCK_TAG = keccak256("PQLockVault.unlock.v1");
+
+    address private immutable SBT_SETTER = msg.sender;
+    address public identitySBT;
+
+    Lock[] private _locks;
+    mapping(address token => uint256[] ids) private _locksByToken;
+
+    event Locked(uint256 indexed id, address indexed token, address indexed creator, uint256 amount, uint64 unlockTime);
+    event Extended(uint256 indexed id, uint64 unlockTime, bytes32 slhDsaPk);
+    event Unlocked(uint256 indexed id, address indexed token, address indexed to, uint256 amount);
+    event IdentitySBTSet(address sbt);
+
+    error BadUnlockTime();
+    error BadRecipient();
+    error NothingReceived();
+    error NotUnlockedYet();
+    error AlreadyReleased();
+    error WrongKey();
+    error BadMlDsaSignature();
+    error BadSlhDsaSignature();
+    error SlhDsaRequired();
+    error NotAllowed();
+
+    /// @notice Locks tokens. The signature proves the creator holds the key that will open the lock.
+    function lock(address token, uint256 amount, uint64 unlockTime, Proof calldata proof)
+        external
+        nonReentrant
+        returns (uint256 id)
+    {
+        _checkUnlockTime(unlockTime);
+        if (unlockTime == PERMANENT && proof.slhDsaPk == 0) revert SlhDsaRequired();
+        _verify(lockDigest(msg.sender, token, amount, unlockTime, proof.slhDsaPk), proof);
+
+        uint256 balanceBefore = IERC20(token).balanceOf(address(this));
+        IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+        uint256 received = IERC20(token).balanceOf(address(this)) - balanceBefore;
+        if (received == 0) revert NothingReceived();
+
+        id = _locks.length;
+        _locks.push(Lock(token, unlockTime, false, msg.sender, received, keccak256(proof.mlDsaPk), proof.slhDsaPk));
+        _locksByToken[token].push(id);
+        emit Locked(id, token, msg.sender, received, unlockTime);
+    }
+
+    /// @notice Moves the unlock time later, or to PERMANENT. Always needs both signatures. A lock without
+    /// an SLH-DSA key gains the one supplied here. Anyone may submit the signed request.
+    function extend(uint256 id, uint64 newUnlockTime, Proof calldata proof) external nonReentrant {
+        Lock storage l = _open(id, proof);
+        _checkUnlockTime(newUnlockTime);
+        if (newUnlockTime <= l.unlockTime) revert BadUnlockTime();
+        if (proof.slhDsaPk == 0) revert SlhDsaRequired();
+        if (l.slhDsaPk != 0 && l.slhDsaPk != proof.slhDsaPk) revert WrongKey();
+        _verify(extendDigest(id, newUnlockTime, proof.slhDsaPk), proof);
+
+        l.unlockTime = newUnlockTime;
+        l.slhDsaPk = proof.slhDsaPk;
+        emit Extended(id, newUnlockTime, proof.slhDsaPk);
+    }
+
+    /// @notice Sends the tokens to the recipient named in the signed message. Anyone may submit it, so a
+    /// lost or broken ECDSA key can neither block nor redirect a release.
+    function unlock(uint256 id, address to, Proof calldata proof) external nonReentrant {
+        Lock storage l = _open(id, proof);
+        if (block.timestamp < l.unlockTime || l.unlockTime == PERMANENT) revert NotUnlockedYet();
+        if (to == address(0) || to == address(this)) revert BadRecipient();
+        if (l.slhDsaPk != proof.slhDsaPk) revert WrongKey();
+        _verify(unlockDigest(id, to), proof);
+
+        l.released = true;
+        emit Unlocked(id, l.token, to, l.amount);
+        IERC20(l.token).safeTransfer(to, l.amount);
+    }
+
+    /// @notice Records OKX's post-quantum identity SBT once it exists. Display only, settable once, and
+    /// never read by lock, extend or unlock.
+    function setIdentitySBT(address sbt) external {
+        if (msg.sender != SBT_SETTER || identitySBT != address(0) || sbt.code.length == 0) revert NotAllowed();
+        identitySBT = sbt;
+        emit IdentitySBTSet(sbt);
+    }
+
+    function hasIdentitySBT(address account) external view returns (bool) {
+        return identitySBT != address(0) && IIdentitySBT(identitySBT).balanceOf(account) > 0;
+    }
+
+    function lockCount() external view returns (uint256) {
+        return _locks.length;
+    }
+
+    function getLock(uint256 id) external view returns (Lock memory) {
+        return _locks[id];
+    }
+
+    function locksOf(address token) external view returns (uint256[] memory) {
+        return _locksByToken[token];
+    }
+
+    function lockDigest(address creator, address token, uint256 amount, uint64 unlockTime, bytes32 slhDsaPk)
+        public
+        view
+        returns (bytes32)
+    {
+        return
+            keccak256(abi.encode(LOCK_TAG, block.chainid, address(this), creator, token, amount, unlockTime, slhDsaPk));
+    }
+
+    /// @dev Binds the current unlock time, which only ever grows, so every extension voids older signatures.
+    function extendDigest(uint256 id, uint64 newUnlockTime, bytes32 slhDsaPk) public view returns (bytes32) {
+        return keccak256(
+            abi.encode(EXTEND_TAG, block.chainid, address(this), id, _locks[id].unlockTime, newUnlockTime, slhDsaPk)
+        );
+    }
+
+    function unlockDigest(uint256 id, address to) public view returns (bytes32) {
+        return keccak256(abi.encode(UNLOCK_TAG, block.chainid, address(this), id, _locks[id].unlockTime, to));
+    }
+
+    function _open(uint256 id, Proof calldata proof) private view returns (Lock storage l) {
+        l = _locks[id];
+        if (l.released) revert AlreadyReleased();
+        if (keccak256(proof.mlDsaPk) != l.mlDsaPkHash) revert WrongKey();
+    }
+
+    function _checkUnlockTime(uint64 t) private view {
+        if (t <= block.timestamp || (t != PERMANENT && t > block.timestamp + MAX_DURATION)) revert BadUnlockTime();
+    }
+
+    function _verify(bytes32 digest, Proof calldata proof) private view {
+        if (!PQVerifier.mlDsa65(proof.mlDsaPk, proof.mlDsaSig, digest)) revert BadMlDsaSignature();
+        if (proof.slhDsaPk != 0 && !PQVerifier.slhDsa128s(proof.slhDsaPk, proof.slhDsaSig, digest)) {
+            revert BadSlhDsaSignature();
+        }
+    }
+}
