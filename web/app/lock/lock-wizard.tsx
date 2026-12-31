@@ -150,7 +150,7 @@ export function LockWizard() {
     publicClient
       .readContract({ address: manager, abi: erc721Abi, functionName: "ownerOf", args: [tokenId] })
       .then((owner) => live && setPosRes({ key, error: owner === wallet.account ? undefined : `This wallet does not own position ${tokenId}. It is held by ${shortAddress(owner)}.` }))
-      .catch(() => live && setPosRes({ key, error: `Position ${tokenId} does not exist.` }));
+      .catch(() => live && setPosRes({ key, error: `No position with ID ${tokenId}.` }));
     return () => {
       live = false;
     };

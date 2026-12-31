@@ -7,7 +7,7 @@ const plexSans = IBM_Plex_Sans({ variable: "--font-plex-sans", subsets: ["latin"
 const plexMono = IBM_Plex_Mono({ variable: "--font-plex-mono", subsets: ["latin"], weight: ["500"] });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.SITE_URL ?? "http://localhost:3000"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://qlock-xlayer.vercel.app"),
   title: { default: "Q-Lock: who locked their supply?", template: "%s | Q-Lock" },
   description: "Locked supply on X Layer, ranked. See how much of a token is locked, the unlock date and what opens the lock.",
   icons: { icon: "/icon.svg" },
