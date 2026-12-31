@@ -72,6 +72,44 @@ contract ReentrantToken is ERC20("Reenter", "RE") {
     }
 }
 
+/// @dev Refuses transfers above 40 tokens unless the sender is the exempt deployer.
+contract CappedToken is ERC20("Cap", "CAP") {
+    address private immutable EXEMPT = msg.sender;
+
+    constructor() {
+        _mint(msg.sender, 1_000e18);
+    }
+
+    function _update(address from, address to, uint256 value) internal override {
+        require(from == address(0) || from == EXEMPT || value <= 40e18, "max tx");
+        super._update(from, to, value);
+    }
+}
+
+/// @dev Grows every balance held by `target` tenfold in the middle of a deposit.
+contract RebasingToken is ERC20("Rebase", "RB") {
+    address public target;
+
+    constructor() {
+        _mint(msg.sender, 1_000e18);
+    }
+
+    function arm(address t) external {
+        target = t;
+    }
+
+    function transferFrom(address from, address to, uint256 value) public override returns (bool) {
+        if (target != address(0)) _mint(target, balanceOf(target) * 9);
+        return super.transferFrom(from, to, value);
+    }
+}
+
+interface IPositions {
+    function tokenByIndex(uint256 index) external view returns (uint256);
+    function ownerOf(uint256 id) external view returns (address);
+    function approve(address to, uint256 id) external;
+}
+
 contract SBT is ERC721("PQ ID", "PQID") {
     function mint(address to) external {
         _mint(to, 1);
@@ -123,54 +161,54 @@ contract PQLockVaultTest is Test {
         uint256 id = _lock(unlockAt, false);
         assertEq(token.balanceOf(address(vault)), AMT);
         assertEq(vault.getLock(id).creator, dev);
-        assertEq(vault.locksOf(address(token)).length, 1);
+        assertEq(vault.locksOf(address(token), 0, 10).length, 1);
         vm.warp(unlockAt);
-        PQLockVault.Proof memory p = _sign(1, vault.unlockDigest(id, safe), false);
+        PQLockVault.Proof memory p = _sign(1, vault.unlockDigest(id, safe, AMT), false);
         vm.prank(makeAddr("relayer"));
-        vault.unlock(id, safe, p);
+        vault.unlock(id, safe, AMT, p);
         assertEq(token.balanceOf(safe), AMT);
         assertTrue(vault.getLock(id).released);
         vm.expectRevert(PQLockVault.AlreadyReleased.selector);
-        vault.unlock(id, safe, p);
+        vault.unlock(id, safe, AMT, p);
     }
 
     function test_RejectsUnlockBeforeTime() public {
         uint256 id = _lock(unlockAt, false);
         vm.warp(unlockAt - 1);
-        PQLockVault.Proof memory p = _sign(1, vault.unlockDigest(id, dev), false);
+        PQLockVault.Proof memory p = _sign(1, vault.unlockDigest(id, dev, AMT), false);
         vm.expectRevert(PQLockVault.NotUnlockedYet.selector);
-        vault.unlock(id, dev, p);
+        vault.unlock(id, dev, AMT, p);
     }
 
     function test_RejectsBadSignatures() public {
         uint256 id = _lock(unlockAt, false);
         vm.warp(unlockAt);
-        PQLockVault.Proof memory good = _sign(1, vault.unlockDigest(id, dev), false);
+        PQLockVault.Proof memory good = _sign(1, vault.unlockDigest(id, dev, AMT), false);
         PQLockVault.Proof memory p = abi.decode(abi.encode(good), (PQLockVault.Proof));
         p.mlDsaSig[100] ^= 0x01;
         vm.startPrank(dev); // the creator's ECDSA key gets no special treatment
         vm.expectRevert(PQLockVault.BadMlDsaSignature.selector);
-        vault.unlock(id, dev, p);
+        vault.unlock(id, dev, AMT, p);
         p.mlDsaSig = "";
         vm.expectRevert(PQLockVault.BadMlDsaSignature.selector);
-        vault.unlock(id, dev, p);
+        vault.unlock(id, dev, AMT, p);
         p.mlDsaSig = bytes.concat(good.mlDsaSig, hex"00");
         vm.expectRevert(PQLockVault.BadMlDsaSignature.selector);
-        vault.unlock(id, dev, p);
+        vault.unlock(id, dev, AMT, p);
         vm.expectRevert(PQLockVault.BadMlDsaSignature.selector); // redirecting the payout
-        vault.unlock(id, safe, good);
-        p = _sign(2, vault.unlockDigest(id, dev), false);
+        vault.unlock(id, safe, AMT, good);
+        p = _sign(2, vault.unlockDigest(id, dev, AMT), false);
         vm.expectRevert(PQLockVault.WrongKey.selector);
-        vault.unlock(id, dev, p);
+        vault.unlock(id, dev, AMT, p);
     }
 
     function test_SignatureForOneLockDoesNotOpenAnother() public {
         uint256 a = _lock(unlockAt, false);
         uint256 b = _lock(unlockAt, false);
         vm.warp(unlockAt);
-        PQLockVault.Proof memory p = _sign(1, vault.unlockDigest(a, dev), false);
+        PQLockVault.Proof memory p = _sign(1, vault.unlockDigest(a, dev, AMT), false);
         vm.expectRevert(PQLockVault.BadMlDsaSignature.selector);
-        vault.unlock(b, dev, p);
+        vault.unlock(b, dev, AMT, p);
     }
 
     function test_LockNeedsProofOfKey() public {
@@ -192,7 +230,7 @@ contract PQLockVaultTest is Test {
         }
         vm.warp(unlockAt);
         for (uint256 i; i < 2; i++) {
-            vault.unlock(ids[i], safe, _sign(1, vault.unlockDigest(ids[i], safe), false));
+            vault.unlock(ids[i], safe, 95e18, _sign(1, vault.unlockDigest(ids[i], safe, 95e18), false));
         }
         assertEq(tax.balanceOf(address(vault)), 0);
         assertEq(tax.balanceOf(safe), 2 * 90.25e18);
@@ -212,7 +250,7 @@ contract PQLockVaultTest is Test {
 
     function test_ExtendNeedsBothSchemesAndVoidsOldSignatures() public {
         uint256 id = _lock(unlockAt, false);
-        PQLockVault.Proof memory oldUnlock = _sign(1, vault.unlockDigest(id, dev), false);
+        PQLockVault.Proof memory oldUnlock = _sign(1, vault.unlockDigest(id, dev, AMT), false);
         uint64 later = unlockAt + 30 days;
         bytes32 pk = _slhPk(1);
 
@@ -230,14 +268,14 @@ contract PQLockVaultTest is Test {
 
         vm.warp(later - 1);
         vm.expectRevert(PQLockVault.NotUnlockedYet.selector);
-        vault.unlock(id, dev, oldUnlock);
+        vault.unlock(id, dev, AMT, oldUnlock);
         vm.warp(later);
         vm.expectRevert(PQLockVault.WrongKey.selector); // ML-DSA alone is no longer enough
-        vault.unlock(id, dev, oldUnlock);
+        vault.unlock(id, dev, AMT, oldUnlock);
         oldUnlock.slhDsaPk = pk;
         vm.expectRevert(PQLockVault.BadMlDsaSignature.selector);
-        vault.unlock(id, dev, oldUnlock);
-        vault.unlock(id, safe, _sign(1, vault.unlockDigest(id, safe), true));
+        vault.unlock(id, dev, AMT, oldUnlock);
+        vault.unlock(id, safe, AMT, _sign(1, vault.unlockDigest(id, safe, AMT), true));
         assertEq(token.balanceOf(safe), AMT);
     }
 
@@ -261,10 +299,10 @@ contract PQLockVaultTest is Test {
         vm.expectRevert(PQLockVault.SlhDsaRequired.selector);
         vault.lock(address(token), AMT, forever, p);
         uint256 id = _lock(forever, true);
-        p = _sign(1, vault.unlockDigest(id, dev), true);
+        p = _sign(1, vault.unlockDigest(id, dev, AMT), true);
         vm.warp(forever);
         vm.expectRevert(PQLockVault.NotUnlockedYet.selector);
-        vault.unlock(id, dev, p);
+        vault.unlock(id, dev, AMT, p);
     }
 
     function test_FailsClosedWithoutPrecompile() public {
@@ -287,5 +325,77 @@ contract PQLockVaultTest is Test {
         assertFalse(vault.hasIdentitySBT(safe));
         vm.expectRevert(PQLockVault.NotAllowed.selector);
         vault.setIdentitySBT(address(token));
+    }
+
+    function test_PartialReleaseFreesCappedTokenAndCannotReplay() public {
+        CappedToken cap = new CappedToken();
+        cap.approve(address(vault), type(uint256).max);
+        PQLockVault.Proof memory p = _sign(1, vault.lockDigest(address(this), address(cap), AMT, unlockAt, 0), false);
+        uint256 id = vault.lock(address(cap), AMT, unlockAt, p);
+        vm.warp(unlockAt);
+        p = _sign(1, vault.unlockDigest(id, safe, AMT), false);
+        vm.expectRevert("max tx");
+        vault.unlock(id, safe, AMT, p);
+        p = _sign(1, vault.unlockDigest(id, safe, 40e18), false);
+        vault.unlock(id, safe, 40e18, p);
+        vm.expectRevert(PQLockVault.BadMlDsaSignature.selector);
+        vault.unlock(id, safe, 40e18, p);
+        p = _sign(1, vault.unlockDigest(id, safe, 61e18), false);
+        vm.expectRevert(PQLockVault.BadAmount.selector);
+        vault.unlock(id, safe, 61e18, p);
+        vault.unlock(id, safe, 40e18, _sign(1, vault.unlockDigest(id, safe, 40e18), false));
+        assertFalse(vault.getLock(id).released);
+        vault.unlock(id, safe, 20e18, _sign(1, vault.unlockDigest(id, safe, 20e18), false));
+        assertTrue(vault.getLock(id).released);
+        assertEq(cap.balanceOf(safe), AMT);
+    }
+
+    function test_RebaseDuringDepositIsNotCredited() public {
+        RebasingToken rb = new RebasingToken();
+        rb.approve(address(vault), type(uint256).max);
+        PQLockVault.Proof memory p = _sign(1, vault.lockDigest(address(this), address(rb), AMT, unlockAt, 0), false);
+        vault.lock(address(rb), AMT, unlockAt, p);
+        rb.arm(address(vault));
+        assertEq(vault.getLock(vault.lock(address(rb), AMT, unlockAt, p)).amount, AMT);
+    }
+
+    function test_PagesThroughLocks() public {
+        for (uint256 i; i < 3; i++) {
+            _lock(unlockAt, false);
+        }
+        assertEq(vault.lockCountOf(address(token)), 3);
+        uint256[] memory page = vault.locksOf(address(token), 1, 10);
+        assertEq(page.length, 2);
+        assertEq(page[1], 2);
+        assertEq(vault.locksOf(address(token), 3, 10).length, 0);
+        assertEq(vault.locksOf(address(token), 0, 2).length, 2);
+    }
+
+    /// @dev Real Uniswap V3 position manager on an X Layer mainnet fork.
+    function test_Fork_RealV3PositionLocksAndReleases() public {
+        vm.createSelectFork("xlayer");
+        bytes memory code = type(LivePrecompile).runtimeCode;
+        vm.etch(PQVerifier.ML_DSA_65, code);
+        vm.allowCheatcodes(PQVerifier.ML_DSA_65);
+        vault = new PQLockVault();
+        unlockAt = uint64(block.timestamp + 1 days);
+        IPositions nft = IPositions(0x315e413A11AB0df498eF83873012430ca36638Ae);
+        uint256 tokenId = nft.tokenByIndex(0);
+        address owner = nft.ownerOf(tokenId);
+        PQLockVault.Proof memory p = _sign(1, vault.lockDigest(owner, address(nft), tokenId, unlockAt, 0), false);
+        vm.startPrank(owner);
+        nft.approve(address(vault), tokenId);
+        uint256 id = vault.lock(address(nft), tokenId, unlockAt, p);
+        vm.stopPrank();
+        assertEq(nft.ownerOf(tokenId), address(vault));
+        assertTrue(vault.getLock(id).isNFT);
+        vm.warp(unlockAt);
+        vm.expectRevert(PQLockVault.BadAmount.selector);
+        vault.unlock(id, safe, tokenId + 1, p);
+        p = _sign(1, vault.unlockDigest(id, safe, tokenId), false);
+        vault.unlock(id, safe, tokenId, p);
+        assertEq(nft.ownerOf(tokenId), safe);
+        vm.expectRevert(PQLockVault.AlreadyReleased.selector);
+        vault.unlock(id, safe, tokenId, p);
     }
 }

@@ -3,6 +3,8 @@ pragma solidity 0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {ERC165Checker} from "@openzeppelin/contracts/utils/introspection/ERC165Checker.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {PQVerifier} from "./PQVerifier.sol";
 
@@ -11,7 +13,7 @@ interface IIdentitySBT {
 }
 
 /// @title PQLockVault
-/// @notice Token and LP locks that only a post-quantum key can open. Release needs the unlock time to
+/// @notice Token and LP locks, ERC-20 or NFT positions, that only a post-quantum key can open. Release needs the unlock time to
 /// pass and an ML-DSA-65 signature from the registered key. Extended and permanent locks also need
 /// SLH-DSA-SHA2-128s. No ECDSA key, including the creator's or the deployer's, can move locked tokens.
 /// @dev Tokens whose balances shrink on their own (negative rebases) are not supported.
@@ -22,8 +24,9 @@ contract PQLockVault is ReentrancyGuard {
         address token;
         uint64 unlockTime;
         bool released;
+        bool isNFT;
         address creator;
-        uint256 amount;
+        uint256 amount; // what is still locked, or the token id of an NFT position
         bytes32 mlDsaPkHash;
         bytes32 slhDsaPk; // zero when the lock uses ML-DSA-65 only
     }
@@ -56,6 +59,7 @@ contract PQLockVault is ReentrancyGuard {
 
     error BadUnlockTime();
     error BadRecipient();
+    error BadAmount();
     error NothingReceived();
     error NotUnlockedYet();
     error AlreadyReleased();
@@ -65,7 +69,8 @@ contract PQLockVault is ReentrancyGuard {
     error SlhDsaRequired();
     error NotAllowed();
 
-    /// @notice Locks tokens. The signature proves the creator holds the key that will open the lock.
+    /// @notice Locks an ERC-20 amount, or the NFT whose id is `amount`. The signature proves the creator
+    /// holds the key that will open the lock.
     function lock(address token, uint256 amount, uint64 unlockTime, Proof calldata proof)
         external
         nonReentrant
@@ -75,13 +80,13 @@ contract PQLockVault is ReentrancyGuard {
         if (unlockTime == PERMANENT && proof.slhDsaPk == 0) revert SlhDsaRequired();
         _verify(lockDigest(msg.sender, token, amount, unlockTime, proof.slhDsaPk), proof);
 
-        uint256 balanceBefore = IERC20(token).balanceOf(address(this));
-        IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
-        uint256 received = IERC20(token).balanceOf(address(this)) - balanceBefore;
-        if (received == 0) revert NothingReceived();
+        bool isNFT = ERC165Checker.supportsInterface(token, type(IERC721).interfaceId);
+        uint256 received = isNFT ? _pullNFT(token, amount) : _pullERC20(token, amount);
 
         id = _locks.length;
-        _locks.push(Lock(token, unlockTime, false, msg.sender, received, keccak256(proof.mlDsaPk), proof.slhDsaPk));
+        _locks.push(
+            Lock(token, unlockTime, false, isNFT, msg.sender, received, keccak256(proof.mlDsaPk), proof.slhDsaPk)
+        );
         _locksByToken[token].push(id);
         emit Locked(id, token, msg.sender, received, unlockTime);
     }
@@ -101,18 +106,26 @@ contract PQLockVault is ReentrancyGuard {
         emit Extended(id, newUnlockTime, proof.slhDsaPk);
     }
 
-    /// @notice Sends the tokens to the recipient named in the signed message. Anyone may submit it, so a
-    /// lost or broken ECDSA key can neither block nor redirect a release.
-    function unlock(uint256 id, address to, Proof calldata proof) external nonReentrant {
+    /// @notice Releases `amount` to the recipient named in the signed message, all at once or in parts, so
+    /// a token with a transfer cap cannot trap a lock. An NFT leaves whole, with `amount` as its id. Anyone
+    /// may submit it, so a lost or broken ECDSA key can neither block nor redirect a release.
+    function unlock(uint256 id, address to, uint256 amount, Proof calldata proof) external nonReentrant {
         Lock storage l = _open(id, proof);
         if (block.timestamp < l.unlockTime || l.unlockTime == PERMANENT) revert NotUnlockedYet();
         if (to == address(0) || to == address(this)) revert BadRecipient();
+        if (l.isNFT ? amount != l.amount : amount == 0 || amount > l.amount) revert BadAmount();
         if (l.slhDsaPk != proof.slhDsaPk) revert WrongKey();
-        _verify(unlockDigest(id, to), proof);
+        _verify(unlockDigest(id, to, amount), proof);
 
-        l.released = true;
-        emit Unlocked(id, l.token, to, l.amount);
-        IERC20(l.token).safeTransfer(to, l.amount);
+        emit Unlocked(id, l.token, to, amount);
+        if (l.isNFT) {
+            l.released = true;
+            IERC721(l.token).transferFrom(address(this), to, amount);
+        } else {
+            l.amount -= amount;
+            l.released = l.amount == 0;
+            IERC20(l.token).safeTransfer(to, amount);
+        }
     }
 
     /// @notice Records OKX's post-quantum identity SBT once it exists. Display only, settable once, and
@@ -135,8 +148,18 @@ contract PQLockVault is ReentrancyGuard {
         return _locks[id];
     }
 
-    function locksOf(address token) external view returns (uint256[] memory) {
-        return _locksByToken[token];
+    function lockCountOf(address token) external view returns (uint256) {
+        return _locksByToken[token].length;
+    }
+
+    /// @notice One page of lock ids for a token. Anyone can add dust locks, so readers should filter them.
+    function locksOf(address token, uint256 offset, uint256 limit) external view returns (uint256[] memory page) {
+        uint256[] storage ids = _locksByToken[token];
+        uint256 left = offset < ids.length ? ids.length - offset : 0;
+        page = new uint256[](left < limit ? left : limit);
+        for (uint256 i; i < page.length; i++) {
+            page[i] = ids[offset + i];
+        }
     }
 
     function lockDigest(address creator, address token, uint256 amount, uint64 unlockTime, bytes32 slhDsaPk)
@@ -155,8 +178,24 @@ contract PQLockVault is ReentrancyGuard {
         );
     }
 
-    function unlockDigest(uint256 id, address to) public view returns (bytes32) {
-        return keccak256(abi.encode(UNLOCK_TAG, block.chainid, address(this), id, _locks[id].unlockTime, to));
+    /// @dev Also binds what is still locked, which every release shrinks, so no signature works twice.
+    function unlockDigest(uint256 id, address to, uint256 amount) public view returns (bytes32) {
+        Lock storage l = _locks[id];
+        return keccak256(abi.encode(UNLOCK_TAG, block.chainid, address(this), id, l.unlockTime, l.amount, to, amount));
+    }
+
+    function _pullERC20(address token, uint256 amount) private returns (uint256 received) {
+        uint256 balanceBefore = IERC20(token).balanceOf(address(this));
+        IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+        received = IERC20(token).balanceOf(address(this)) - balanceBefore;
+        if (received == 0) revert NothingReceived();
+        if (received > amount) received = amount; // a rebase during the transfer is not a deposit
+    }
+
+    function _pullNFT(address token, uint256 tokenId) private returns (uint256) {
+        IERC721(token).transferFrom(msg.sender, address(this), tokenId);
+        if (IERC721(token).ownerOf(tokenId) != address(this)) revert NothingReceived();
+        return tokenId;
     }
 
     function _open(uint256 id, Proof calldata proof) private view returns (Lock storage l) {
