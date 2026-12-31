@@ -8,6 +8,7 @@ export const vaultAbi = parseAbi([
   "function unlock(uint256 id, address to, uint256 amount, Proof proof)",
   "function getLock(uint256 id) view returns (Lock)",
   "function lockFee() view returns (uint256)",
+  "function ADMIN() view returns (address)",
   "function lockCount() view returns (uint256)",
   "function lockCountOf(address token) view returns (uint256)",
   "function locksOf(address token, uint256 offset, uint256 limit) view returns (uint256[] page)",

@@ -1,14 +1,18 @@
 import { erc20Abi, parseAbi, type Address, type Hex } from "viem";
 import { client, type TokenScan } from "@/lib/scan";
-import { NFT_MANAGERS, VaultConfigError, vaultAddress } from "@/lib/vault/config";
-import { findLockTx, readAllLocks, readTokenLocks } from "@/lib/vault/read";
+import { vaultAbi } from "@/lib/vault/abi";
+import { CHAIN_ID, NFT_MANAGERS, VaultConfigError, vaultAddress } from "@/lib/vault/config";
+import { findLockEvent, findLockTx, readAllLocks, readTokenLocks, type LockInfo } from "@/lib/vault/read";
 import { readPinkSnapshot, schedule, type PinkSchedule } from "@/lib/pinklock";
+import { shortAddress } from "./address";
+import { fmtAmount } from "./format";
 import { judge, MIN_PERCENT, percentOf, skipReason, toStatus, type Judgement, type LockLike } from "./proof";
 import type { LockStatus } from "./lock-status";
 
 export type Locker = "Q-Lock" | "PinkLock";
 /** What opens a lock, in words a trader can weigh. */
 export const OPENS_WITH: Record<Locker, string> = { "Q-Lock": "post-quantum key", PinkLock: "owner's wallet key" };
+export const OPENS_SENTENCE: Record<Locker, string> = { "Q-Lock": "Opens only with the post-quantum key", PinkLock: "Opens with the owner's wallet key" };
 
 export type LockView = LockLike & {
   key: string;
@@ -16,7 +20,7 @@ export type LockView = LockLike & {
   /** why it is left out of the totals, null when it counts */
   skip: string | null;
   tx: Hex | null;
-  pq?: { id: bigint; hash: Hex; dual: boolean; at: bigint };
+  pq?: { id: bigint; hash: Hex; dual: boolean; at: bigint; ours: boolean };
   pink?: { id: bigint; owner: Address; schedule: PinkSchedule };
 };
 
@@ -28,6 +32,19 @@ const unreadable = (what: string, e: unknown): Source => {
   return { ok: false, reason: `${what} did not answer.`, quiet: false };
 };
 
+/** The vault's deployer. Locks it made are ours, and the pages say so. */
+const vaultAdmin = (vault: Address) => client.readContract({ address: vault, abi: vaultAbi, functionName: "ADMIN" });
+
+/** Where to read the vault's verified source, or null unless Sourcify confirms a match. Next keeps the answer for 10 minutes. */
+export async function verifiedSource(vault: Address): Promise<string | null> {
+  try {
+    const r = await fetch(`https://sourcify.dev/server/v2/contract/${CHAIN_ID}/${vault}`, { signal: AbortSignal.timeout(4000), next: { revalidate: 600 } });
+    return r.ok && ((await r.json()) as { match?: string | null }).match ? `https://repo.sourcify.dev/${CHAIN_ID}/${vault}` : null;
+  } catch {
+    return null;
+  }
+}
+
 async function qlockSource(token: Address, now: bigint): Promise<Source> {
   let vault: Address;
   try {
@@ -37,6 +54,7 @@ async function qlockSource(token: Address, now: bigint): Promise<Source> {
     throw e;
   }
   try {
+    const admin = await vaultAdmin(vault);
     const locks = [];
     let offset = 0n;
     let block = 0n;
@@ -59,12 +77,12 @@ async function qlockSource(token: Address, now: bigint): Promise<Source> {
         counted: l.counted,
         skip: skipReason({ amount: l.amount, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted }, now),
         tx: null,
-        pq: { id: l.id, hash: l.mlDsaPkHash, dual: l.dual, at: l.lockedAtBlock },
+        pq: { id: l.id, hash: l.mlDsaPkHash, dual: l.dual, at: l.lockedAtBlock, ours: l.creator === admin },
       }))
       .sort((a, b) => Number(a.skip !== null) - Number(b.skip !== null) || Number(b.pq!.id - a.pq!.id));
     const shown = views.slice(0, SHOWN);
-    const txs = await Promise.allSettled(shown.filter((v) => !v.skip).map((v) => findLockTx(client, { id: v.pq!.id, lockedAtBlock: v.pq!.at }, vault)));
-    shown.filter((v) => !v.skip).forEach((v, i) => (v.tx = txs[i].status === "fulfilled" ? txs[i].value : null));
+    const txs = await Promise.allSettled(shown.map((v) => findLockTx(client, { id: v.pq!.id, lockedAtBlock: v.pq!.at }, vault)));
+    shown.forEach((v, i) => (v.tx = txs[i].status === "fulfilled" ? txs[i].value : null));
     return { ok: true, block, locks: shown };
   } catch (e) {
     return unreadable("The Q-Lock vault", e);
@@ -125,7 +143,11 @@ export type BoardRow = {
   vesting: boolean;
 };
 export type PositionRow = { key: string; kind: string; tokenId: bigint; unlockTime: bigint; permanent: boolean; tx: Hex | null };
+/** One lock in our own vault, released ones included. */
+export type VaultRow = { id: bigint; token: Address; what: string; unlockTime: bigint; permanent: boolean; released: boolean; ours: boolean; isNFT: boolean; tx: Hex };
 export type Board = {
+  /** null until the vault address is set, or when the vault did not answer */
+  vault: { address: Address; total: bigint; block: bigint; rows: VaultRow[] } | null;
   rows: BoardRow[];
   positions: PositionRow[];
   /** false when a locker could not be read, so a missing row is not read as "no locks" */
@@ -138,6 +160,34 @@ const POSITION_KIND = new Map<string, string>([
 ]);
 
 type Candidate = { token: Address; locker: Locker; locks: LockLike[]; vesting: boolean };
+
+/** The newest locks in the vault. A lock whose transaction cannot be found is left out rather than shown without proof. */
+async function vaultRows(vault: Address, locks: LockInfo[]): Promise<VaultRow[]> {
+  const newest = locks.slice(-5).reverse();
+  const [admin, events, meta] = await Promise.all([
+    vaultAdmin(vault),
+    Promise.allSettled(newest.map((l) => findLockEvent(client, l, vault))),
+    client.multicall({
+      allowFailure: true,
+      contracts: newest.flatMap((l) => [
+        { address: l.token, abi: erc20Abi, functionName: "symbol" } as const,
+        { address: l.token, abi: erc20Abi, functionName: "decimals" } as const,
+      ]),
+    }),
+  ]);
+  return newest.flatMap((l, i): VaultRow[] => {
+    const e = events[i];
+    if (e.status === "rejected") {
+      console.error("lock transaction", l.id, e.reason);
+      return [];
+    }
+    const [symbol, decimals] = [meta[i * 2], meta[i * 2 + 1]];
+    const what = l.isNFT
+      ? `${POSITION_KIND.get(l.token) ?? "Position"} #${l.tokenId}`
+      : `${decimals.status === "success" ? fmtAmount(e.value.amount, decimals.result as number) : e.value.amount} ${symbol.status === "success" ? symbol.result : shortAddress(l.token)}`;
+    return [{ id: l.id, token: l.token, what, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, ours: l.creator === admin, isNFT: l.isNFT, tx: e.value.tx }];
+  });
+}
 
 async function buildBoard(): Promise<Board> {
   let complete = true;
@@ -222,7 +272,11 @@ async function buildBoard(): Promise<Board> {
   const txs = await Promise.allSettled(shownNfts.map((l) => findLockTx(client, l, vault!)));
   shownNfts.forEach((l, i) => positions.push({ key: `n${l.id}`, kind: POSITION_KIND.get(l.token)!, tokenId: l.isNFT ? l.tokenId : l.id, unlockTime: l.unlockTime, permanent: l.permanent, tx: txs[i].status === "fulfilled" ? txs[i].value : null }));
 
-  return { rows: rows.slice(0, 50), positions, complete };
+  let own: Board["vault"] = null;
+  if (vault && q.status === "fulfilled" && q.value) {
+    own = { address: vault, total: q.value.total, block: q.value.block, rows: await vaultRows(vault, q.value.locks) };
+  }
+  return { vault: own, rows: rows.slice(0, 50), positions, complete };
 }
 
 const TTL_MS = 60_000;

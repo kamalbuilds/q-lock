@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { ScanError, scanToken } from "@/lib/scan";
 import { diagnoseAddress, shortAddress } from "../../components/address";
 import { fmtAmount, fmtDate, fmtPercent } from "../../components/format";
-import { TONE, WORD } from "../../components/lock-status";
+import { TONE, wordOf } from "../../components/lock-status";
 import { Padlock } from "../../components/padlock";
 import { isoOf } from "../../components/proof";
 import { OPENS_WITH, readProof } from "../../components/vault-data";
@@ -68,7 +68,7 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
           <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", width: 420, marginLeft: 40, padding: 36, borderRadius: 20, border: `2px solid ${tone}`, background: GROUND }}>
             <Padlock state={status.state} size={150} tone={tone} forImage ground={GROUND} />
             <div style={{ display: "flex", flexDirection: "column" }}>
-              <div style={{ display: "flex", fontFamily: "Barlow", fontWeight: 700, fontSize: 84, lineHeight: 0.95, color: tone, textTransform: "uppercase" }}>{WORD[status.state]}</div>
+              <div style={{ display: "flex", fontFamily: "Barlow", fontWeight: 700, fontSize: 84, lineHeight: 0.95, color: tone, textTransform: "uppercase" }}>{wordOf(status)}</div>
               {headline && <div style={{ display: "flex", fontFamily: "Barlow", fontWeight: 700, fontSize: 52, color: INK, marginTop: 10 }}>{headline} of supply</div>}
             </div>
           </div>

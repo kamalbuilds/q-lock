@@ -49,6 +49,6 @@ export const isoOf = (sec: bigint) => new Date(Number(sec) * 1000).toISOString()
 
 /** The plate's input. A not-locked token with some dust says so instead of "no lock found". */
 export function toStatus(j: Judgement): LockStatus {
-  if (j.state === "not_locked") return { state: "not_locked", note: j.locked > 0n ? `A lock exists, but it holds only ${j.percent.toFixed(2)}% of the supply, too little to count.` : undefined };
+  if (j.state === "not_locked") return { state: "not_locked", note: j.locked > 0n ? `A lock exists, but it holds ${j.percent < 0.01 ? "under 0.01" : `only ${j.percent.toFixed(2)}`}% of the supply, too little to count.` : undefined };
   return { state: j.state, lockedPercent: j.percent, unlocksAt: j.nearest === null ? null : isoOf(j.nearest) };
 }

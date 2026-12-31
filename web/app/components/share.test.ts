@@ -1,0 +1,19 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { shareText } from "./share.ts";
+
+const lock = { locker: "Q-Lock" as const, amount: 5n * 10n ** 14n, unlockTime: 1_800_000_000n, permanent: false, tx: "0xabc" };
+
+test("a Q-Lock share carries token, amount, unlock time and transaction", () => {
+  const s = shareText(lock, { symbol: "WOKB", decimals: 18, percent: 0 });
+  assert.match(s, /^0\.0005 \$WOKB locked in Q-Lock until 15 Jan 2027 08:00 UTC\.$/m);
+  assert.match(s, /only with a post-quantum key/);
+  assert.match(s, /oklink\.com\/x-layer\/tx\/0xabc/);
+});
+
+test("a PinkLock share never claims a post-quantum key or a transaction we do not have", () => {
+  const s = shareText({ ...lock, locker: "PinkLock", tx: null }, { symbol: "IMOK", decimals: 18, percent: 20 });
+  assert.match(s, /20\.0% of supply\) locked in PinkLock/);
+  assert.match(s, /owner's wallet key/);
+  assert.doesNotMatch(s, /post-quantum key|Tx:/);
+});

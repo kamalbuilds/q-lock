@@ -107,6 +107,7 @@ body {
   .plate[data-state="unavailable"] { border-style: dashed; }
   .tone { color: var(--tone); }
   .panel { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04); }
+  .chip-own { border-color: var(--color-ink); background: var(--color-ink); color: var(--color-ground); }
   .chip { display: inline-flex; align-items: center; border: 1px solid var(--color-line-strong); border-radius: 999px; padding: 1px 10px; font-size: 12px; font-weight: 600; line-height: 1.5; }
 
   .shackle {

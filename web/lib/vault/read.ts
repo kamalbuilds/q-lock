@@ -151,12 +151,14 @@ export async function readAllLocks(client: PublicClient, o: { vault?: Address } 
 export const readLockFee = (client: PublicClient, vault: Address = vaultAddress()) =>
   client.readContract({ address: vault, abi: vaultAbi, functionName: "lockFee" });
 
-/** Hash of the transaction that made this lock, from the Locked event at lockedAtBlock (one block of logs). */
-export async function findLockTx(client: PublicClient, lock: Pick<LockInfo, "id" | "lockedAtBlock">, vault: Address = vaultAddress()): Promise<Hex> {
+/** The transaction that made this lock and the amount it put in, from the Locked event at lockedAtBlock (one block of logs). */
+export async function findLockEvent(client: PublicClient, lock: Pick<LockInfo, "id" | "lockedAtBlock">, vault: Address = vaultAddress()): Promise<{ tx: Hex; amount: bigint }> {
   const logs = await client.getContractEvents({ address: vault, abi: vaultAbi, eventName: "Locked", args: { id: lock.id }, fromBlock: lock.lockedAtBlock, toBlock: lock.lockedAtBlock });
   if (logs.length !== 1 || !logs[0].transactionHash) throw new Error(`no Locked event for lock ${lock.id} at block ${lock.lockedAtBlock}`);
-  return logs[0].transactionHash;
+  return { tx: logs[0].transactionHash, amount: logs[0].args.amount! };
 }
+
+export const findLockTx = async (client: PublicClient, lock: Pick<LockInfo, "id" | "lockedAtBlock">, vault: Address = vaultAddress()): Promise<Hex> => (await findLockEvent(client, lock, vault)).tx;
 
 /**
  * Whether the vault will treat token as an NFT, decided the way the vault does (ERC165Checker for ERC-721).

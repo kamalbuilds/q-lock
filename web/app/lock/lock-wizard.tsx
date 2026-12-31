@@ -19,10 +19,10 @@ import { connectWallet, downloadText, plainError, publicClient, send, type Walle
 
 const DAY = 86_400n;
 const PRESETS = [
+  { id: "14", label: "14 days", days: 14n },
   { id: "30", label: "30 days", days: 30n },
   { id: "90", label: "90 days", days: 90n },
   { id: "180", label: "180 days", days: 180n },
-  { id: "365", label: "1 year", days: 365n },
 ] as const;
 type Preset = (typeof PRESETS)[number]["id"] | "permanent" | "custom";
 
@@ -65,7 +65,7 @@ export function LockWizard() {
   // 0 until mounted: the page is prerendered, so the clock is read only in the browser
   const [now, setNow] = useState(0);
 
-  const [preset, setPreset] = useState<Preset>("90");
+  const [preset, setPreset] = useState<Preset>("14");
   const [customDate, setCustomDate] = useState("");
 
   const seedsRef = useRef<Seeds | null>(null);
@@ -277,13 +277,6 @@ export function LockWizard() {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-panel border border-partly/40 bg-partly/10 p-4 md:p-6" role="note">
-        <p className="label text-partly">Read this first</p>
-        <ul className="mt-2 space-y-2 text-base leading-6">
-          <li>If you lose the key file or forget its passphrase, the locked tokens are gone for good. Nobody can recover them, including us.</li>
-          <li>A Uniswap position stays in the vault until it is released. Trading fees it earns cannot be collected before then.</li>
-        </ul>
-      </div>
       {configError && (
         <p role="alert" className="rounded-panel border border-unlocked/40 bg-unlocked/10 p-4 text-sm leading-5">
           {configError}
@@ -397,7 +390,7 @@ export function LockWizard() {
               void createKey();
             }}
           >
-            <p className="text-base leading-6 text-ink-2">This file is the only key to the lock. Your wallet key cannot open it. It is made here in your browser and never leaves it.</p>
+            <p className="text-base leading-6 text-ink-2">This file is the only key to the lock. Your wallet key cannot open it. It is made here in your browser and never leaves it. Keep a backup: if the file or its passphrase is lost, the tokens stay locked for good and nobody can recover them, including us.</p>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="pass" className="label">
@@ -455,7 +448,7 @@ export function LockWizard() {
                 <dd className="mt-1 font-mono text-sm text-ink-2">{keccak256(keys!.mlDsa).slice(0, 18)}... (fingerprint of the file you saved)</dd>
               </div>
             </dl>
-            <p className="text-sm leading-5 text-ink-2">Your wallet will ask you to approve, then to lock. The lock cannot be undone by anyone before the date.</p>
+            <p className="text-sm leading-5 text-ink-2">Your wallet will ask you to approve, then to lock. The lock cannot be undone by anyone before the date, and after it only your key file opens it.{kind === "position" && " Trading fees the position earns cannot be collected until it is released."}</p>
             <div aria-live="polite">
               {status && <p className="text-sm text-ink">{status}</p>}
               <Err>{lockError}</Err>

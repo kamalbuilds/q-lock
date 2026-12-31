@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Board } from "./components/board";
+import { Board, OwnVault } from "./components/board";
 import { CardSkeleton } from "./components/card-skeleton";
 import { SiteHeader } from "./components/header";
 import { Padlock } from "./components/padlock";
@@ -31,6 +31,10 @@ export default function Home() {
             <Padlock state="idle" size={220} />
           </div>
         </div>
+
+        <Suspense fallback={null}>
+          <OwnVault />
+        </Suspense>
 
         <section aria-labelledby="board" className="mt-14 md:mt-20">
           <h2 id="board" className="label mb-4">

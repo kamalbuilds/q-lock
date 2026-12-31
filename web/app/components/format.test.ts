@@ -7,6 +7,8 @@ test("amounts and percents", () => {
   assert.equal(fmtAmount(1_234_567n * 10n ** 18n, 18), "1.23M");
   assert.equal(fmtAmount(1234n * 10n ** 6n, 6), "1,234");
   assert.equal(fmtAmount(5n * 10n ** 17n, 18), "0.5");
+  assert.equal(fmtAmount(5n * 10n ** 14n, 18), "0.0005");
+  assert.equal(fmtAmount(0n, 18), "0");
   assert.equal(fmtPercent(4.5678), "4.57%");
   assert.equal(fmtPercent(42.42), "42.4%");
 });

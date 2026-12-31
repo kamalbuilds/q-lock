@@ -28,6 +28,7 @@ test("dust and short locks do not make a token look locked", () => {
   const dust = judge([lock({ amount: 9n })], SUPPLY, NOW); // 0.9%
   assert.equal(dust.state, "not_locked");
   assert.match((toStatus(dust) as { note?: string }).note!, /0\.90%/);
+  assert.match((toStatus(judge([lock({ amount: 1n })], 10n ** 9n, NOW)) as { note?: string }).note!, /under 0\.01%/);
   const short = judge([lock({ amount: 900n, unlockTime: NOW + DAY })], SUPPLY, NOW);
   assert.equal(short.state, "not_locked");
   assert.equal(short.locked, 0n);

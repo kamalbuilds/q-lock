@@ -2,7 +2,8 @@ import { connection } from "next/server";
 import { explorerUrl, shortAddress, txUrl } from "./address";
 import { fmtDate, fmtLeft, fmtPercent } from "./format";
 import { isoOf, MIN_DAYS, MIN_PERCENT, nowSec } from "./proof";
-import { OPENS_WITH, readBoard, type BoardRow, type PositionRow } from "./vault-data";
+import { OPENS_SENTENCE, readBoard, type BoardRow, type PositionRow, type VaultRow } from "./vault-data";
+import { LockerChip, VaultLine } from "./vault-line";
 
 function Row({ r, rank, now }: { r: BoardRow; rank: number; now: bigint }) {
   const left = r.nearest === null ? null : Number(r.nearest - now);
@@ -31,8 +32,7 @@ function Row({ r, rank, now }: { r: BoardRow; rank: number; now: bigint }) {
           <div className="h-full rounded-full bg-locked" style={{ width: `${Math.min(100, r.percent)}%` }} />
         </div>
         <p className="mt-3 text-sm leading-5">
-          <span className="chip">{r.locker}</span>
-          <span className="text-ink-2"> · opens with the {OPENS_WITH[r.locker]}</span>
+          <LockerChip locker={r.locker} /> <span className="ml-1">{OPENS_SENTENCE[r.locker]}</span>
         </p>
         <p className="mt-1 text-sm leading-5 text-ink-2">
           {r.nearest === null ? "Never opens." : `First opens ${fmtDate(isoOf(r.nearest))}, in ${fmtLeft(left!)}.`}
@@ -68,6 +68,65 @@ function Position({ p, now }: { p: PositionRow; now: bigint }) {
         )}
       </p>
     </li>
+  );
+}
+
+function OwnLock({ r, now }: { r: VaultRow; now: bigint }) {
+  const left = Number(r.unlockTime - now);
+  return (
+    <li className="panel rounded-panel border border-line bg-panel p-4 text-sm leading-5 md:flex md:items-center md:justify-between md:gap-6">
+      <div className="min-w-0">
+        <p className="font-display text-[28px] leading-none font-bold break-words">{r.what}</p>
+        <p className="mt-3 flex flex-wrap items-center gap-2">
+          <LockerChip locker="Q-Lock" />
+          {r.permanent ? "Never opens" : OPENS_SENTENCE["Q-Lock"]}
+          {r.ours && <span className="chip">Made by the Q-Lock team</span>}
+        </p>
+      </div>
+      <div className="mt-3 md:mt-0 md:text-right">
+        <p className="text-ink-2">
+          Lock {r.id.toString()} · {r.released ? "Opened and paid out" : r.permanent ? "Locked for good" : left > 0 ? `Locked until ${fmtDate(isoOf(r.unlockTime))}, ${fmtLeft(left)} left` : `Date passed on ${fmtDate(isoOf(r.unlockTime))}, still in the vault`}
+        </p>
+        <p className="flex flex-wrap gap-x-5 md:justify-end">
+          <a className="inline-flex min-h-11 items-center font-mono text-[13px] underline decoration-line-strong underline-offset-4 hover:decoration-ink" href={txUrl(r.tx)} target="_blank" rel="noopener noreferrer">
+            <span className="sr-only">Lock transaction </span>
+            tx {r.tx.slice(0, 10)}…{r.tx.slice(-6)}
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
+          {!r.isNFT && (
+            <a className="inline-flex min-h-11 items-center font-semibold underline decoration-line-strong underline-offset-4 hover:decoration-ink" href={`/t/${r.token}`}>
+              See proof<span className="sr-only"> for lock {r.id.toString()}</span>
+            </a>
+          )}
+        </p>
+      </div>
+    </li>
+  );
+}
+
+/** What our own vault holds. Nothing renders until there is a vault to read. */
+export async function OwnVault() {
+  await connection();
+  const { vault } = await readBoard();
+  if (!vault) return null;
+  const now = nowSec();
+  return (
+    <section aria-labelledby="own" className="mt-14 md:mt-20">
+      <h2 id="own" className="label">
+        Locked in Q-Lock
+      </h2>
+      <p className="mt-2 text-base text-ink-2">
+        <span className="num text-[28px] text-ink">{vault.total.toString()}</span> {vault.total === 1n ? "lock" : "locks"} made so far, read at block <span className="font-mono text-[13px]">{vault.block.toLocaleString("en-US")}</span>.
+      </p>
+      <VaultLine vault={vault.address} />
+      {vault.rows.length > 0 && (
+        <ul className="mt-3 grid gap-3">
+          {vault.rows.map((r) => (
+            <OwnLock key={r.id.toString()} r={r} now={now} />
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

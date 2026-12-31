@@ -1,4 +1,5 @@
 import { fmtDate, fmtPercent } from "./format";
+import { MIN_PERCENT } from "./proof";
 import { Padlock, type LockState } from "./padlock";
 
 /** What the vault says about a token. The card renders whatever it is given and never invents a lock. */
@@ -8,12 +9,15 @@ export type LockStatus =
   | { state: "not_locked"; note?: string }
   | { state: "unavailable"; reason: string };
 
-export const WORD: Record<LockStatus["state"], string> = {
+const WORD: Record<LockStatus["state"], string> = {
   locked: "Locked",
   partly_locked: "Partly locked",
   not_locked: "No lock found",
   unavailable: "Lock unknown",
 };
+
+/** A note on a token that is not locked means a lock exists but is too small to count. */
+export const wordOf = (s: LockStatus) => (s.state === "not_locked" && s.note ? `Under ${MIN_PERCENT}% locked` : WORD[s.state]);
 
 /** Hex tones for the image, where CSS variables do not exist. */
 export const TONE: Record<LockStatus["state"], string> = {
@@ -35,7 +39,7 @@ export function lockSentence(s: LockStatus): { main: string; extra?: string } {
         ? { main: `Only ${fmtPercent(s.lockedPercent)} of the supply is locked, for good.`, extra: "The rest can move." }
         : { main: `Only ${fmtPercent(s.lockedPercent)} of the supply is locked, until ${fmtDate(s.unlocksAt)}.`, extra: "The rest can move." };
     case "not_locked":
-      return { main: "Nothing in Q-Lock or PinkLock.", extra: s.note ?? "We found nothing that stops the dev from selling." };
+      return s.note ? { main: s.note, extra: "The rest can move." } : { main: "Nothing in Q-Lock or PinkLock.", extra: "We found nothing that stops the dev from selling." };
     case "unavailable":
       return { main: s.reason, extra: "Until a lock shows here, treat the dev as free to sell." };
   }
@@ -51,7 +55,7 @@ export function LockPlate({ status, askHref }: { status: LockStatus; askHref: st
         <div>
           <p className="label">Supply lock</p>
           <h2 id="lock-verdict" className="tone mt-1 font-display text-[44px] leading-[0.92] font-bold tracking-[0.01em] uppercase md:text-[64px]">
-            {WORD[status.state]}
+            {wordOf(status)}
           </h2>
         </div>
       </div>
@@ -59,7 +63,7 @@ export function LockPlate({ status, askHref }: { status: LockStatus; askHref: st
         <p className="text-base leading-6 text-ink">
           {main} {extra && <span className="text-ink-2">{extra}</span>}
         </p>
-        {status.state === "not_locked" && (
+        {status.state === "not_locked" && !status.note && (
           <a className="btn btn-primary" href={askHref} target="_blank" rel="noopener noreferrer">
             Ask the dev to lock
             <span className="sr-only"> (opens X)</span>

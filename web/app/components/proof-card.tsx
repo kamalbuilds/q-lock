@@ -3,11 +3,12 @@ import { PINKLOCK } from "@/lib/pinklock";
 import type { TokenScan } from "@/lib/scan";
 import { explorerUrl, okxBuyUrl, okxTokenUrl, shortAddress, txUrl } from "./address";
 import { fmtAmount, fmtDate, fmtLeft, fmtPercent, fmtTime } from "./format";
-import { LockPlate, WORD } from "./lock-status";
+import { LockPlate, wordOf } from "./lock-status";
 import { isoOf, percentOf } from "./proof";
-import { OPENS_WITH, type LockView, type Proof } from "./vault-data";
+import { postUrl, shareText } from "./share";
+import { OPENS_SENTENCE, type LockView, type Proof } from "./vault-data";
+import { LockerChip, VaultLine } from "./vault-line";
 
-const compose = (text: string, url: string) => `https://x.com/intent/post?${new URLSearchParams({ text, url })}`;
 const DAY = 86_400;
 
 function Link({ href, children }: { href: string; children: ReactNode }) {
@@ -48,18 +49,28 @@ function Terms({ v }: { v: LockView }) {
   );
 }
 
-function LockCard({ v, scan, now, vault }: { v: LockView; scan: TokenScan; now: bigint; vault: string | null }) {
+/** The lock as a post on X, or null once it can be opened. */
+function shareHref(v: LockView, scan: TokenScan, now: bigint, url: string): string | null {
+  if (v.released || !v.counted || (!v.permanent && v.unlockTime <= now)) return null;
+  const token = { symbol: scan.symbol.value ?? shortAddress(scan.address), decimals: scan.decimals.value ?? 18, percent: percentOf(v.amount, BigInt(scan.totalSupply.value?.raw ?? 0)) };
+  return postUrl(shareText({ ...v, steps: !!v.pink && "everySec" in v.pink.schedule }, token), url);
+}
+
+function LockCard({ v, scan, now, vault, url }: { v: LockView; scan: TokenScan; now: bigint; vault: string | null; url: string }) {
   const supply = BigInt(scan.totalSupply.value?.raw ?? 0);
   const decimals = scan.decimals.value ?? 18;
   const symbol = scan.symbol.value ?? "";
   const pct = percentOf(v.amount, supply);
   const left = Number(v.unlockTime - now);
   const fingerprint = v.pq?.hash;
+  const share = shareHref(v, scan, now, url);
   return (
     <li className={`panel rounded-panel border border-line bg-panel p-4 ${v.skip ? "opacity-80" : ""}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <p className="label">
-          {v.locker} lock · opens with the {OPENS_WITH[v.locker]}
+        <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+          <LockerChip locker={v.locker} />
+          {OPENS_SENTENCE[v.locker]}
+          {v.pq?.ours && <span className="chip">Made by the Q-Lock team</span>}
         </p>
         {v.skip && <p className="text-[13px] text-ink-2">Not counted. {v.skip}</p>}
       </div>
@@ -67,7 +78,7 @@ function LockCard({ v, scan, now, vault }: { v: LockView; scan: TokenScan; now: 
         <span className="num text-[32px]">
           {fmtAmount(v.amount, decimals)} {symbol}
         </span>
-        <span className="text-sm text-ink-2">{fmtPercent(pct)} of supply</span>
+        <span className="text-sm text-ink-2">{pct < 0.01 && v.amount > 0n ? "under 0.01%" : fmtPercent(pct)} of supply</span>
       </p>
       <div className="mt-3 h-2 overflow-hidden rounded-full bg-raised" aria-hidden="true">
         <div className="h-full rounded-full bg-ink-2" style={{ width: `${Math.min(100, pct)}%` }} />
@@ -103,6 +114,7 @@ function LockCard({ v, scan, now, vault }: { v: LockView; scan: TokenScan; now: 
         )}
       </dl>
       <div className="mt-2 flex flex-wrap gap-x-5">
+        {share && <Link href={share}>Share this lock</Link>}
         {v.tx && <Link href={txUrl(v.tx)}>Lock transaction</Link>}
         {v.pq && vault && <Link href={explorerUrl(vault)}>Q-Lock vault</Link>}
         {v.pink && <Link href={explorerUrl(PINKLOCK)}>PinkLock contract</Link>}
@@ -119,9 +131,10 @@ export function ProofCard({ scan, proof, origin, now, vault }: { scan: TokenScan
   const tag = symbol ? `$${symbol}` : shortAddress(address);
   const { status } = proof;
   const pct = proof.judgement && proof.judgement.locked > 0n ? ` ${fmtPercent(proof.judgement.percent)} of supply.` : "";
-  const askHref = compose(`Dev of ${tag}: holders cannot see a lock on your supply. Lock it with Q-Lock so everyone can check.`, cardUrl);
-  const postHref = compose(`${tag} on X Layer. Supply lock: ${WORD[status.state].toLowerCase()}.${pct} Proof on Q-Lock.`, cardUrl);
+  const askHref = postUrl(`Dev of ${tag}: holders cannot see a lock on your supply. Lock it with Q-Lock so everyone can check.`, cardUrl);
   const counted = proof.locks.filter((l) => !l.skip);
+  const main = proof.locks.map((v) => shareHref(v, scan, now, cardUrl)).find((h) => h !== null);
+  const postHref = main ?? postUrl(`${tag} on X Layer. Supply lock: ${wordOf(status).toLowerCase()}.${pct} Proof on Q-Lock.`, cardUrl);
   const others = proof.locks.filter((l) => l.skip);
   const supply = scan.totalSupply.value;
 
@@ -148,13 +161,23 @@ export function ProofCard({ scan, proof, origin, now, vault }: { scan: TokenScan
         )}
       </div>
 
-      <div className="mt-6 grid gap-4 md:grid-cols-[5fr_7fr]">
-        <LockPlate status={status} askHref={askHref} />
+      <div className="mt-6 grid items-start gap-4 md:grid-cols-[5fr_7fr]">
+        <div className="grid gap-4 md:sticky md:top-4">
+          <LockPlate status={status} askHref={askHref} />
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <a className={`btn ${status.state === "not_locked" ? "btn-secondary" : "btn-primary"}`} href={postHref} target="_blank" rel="noopener noreferrer">
+              Share this proof<span className="sr-only"> (opens X)</span>
+            </a>
+            <a className="btn btn-ghost" href={`/t/${address}/opengraph-image`} download={`q-lock-${symbol ?? address}.png`}>
+              Save as image
+            </a>
+          </div>
+        </div>
         <div>
           {counted.length > 0 ? (
             <ul className="grid gap-4" aria-label="Locks that count">
               {counted.map((v) => (
-                <LockCard key={v.key} v={v} scan={scan} now={now} vault={vault} />
+                <LockCard key={v.key} v={v} scan={scan} now={now} vault={vault} url={cardUrl} />
               ))}
             </ul>
           ) : (
@@ -172,7 +195,7 @@ export function ProofCard({ scan, proof, origin, now, vault }: { scan: TokenScan
               <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">Locks that are not counted ({others.length})</summary>
               <ul className="grid gap-4 pb-4">
                 {others.map((v) => (
-                  <LockCard key={v.key} v={v} scan={scan} now={now} vault={vault} />
+                  <LockCard key={v.key} v={v} scan={scan} now={now} vault={vault} url={cardUrl} />
                 ))}
               </ul>
             </details>
@@ -185,15 +208,6 @@ export function ProofCard({ scan, proof, origin, now, vault }: { scan: TokenScan
           {proof.notes.join(" ")} The total above may miss locks held there. Check again in a minute.
         </p>
       )}
-
-      <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <a className={`btn ${status.state === "not_locked" ? "btn-secondary" : "btn-primary"}`} href={postHref} target="_blank" rel="noopener noreferrer">
-          Post this proof on X<span className="sr-only"> (opens X)</span>
-        </a>
-        <a className="btn btn-ghost" href={`/t/${address}/opengraph-image`} download={`q-lock-${symbol ?? address}.png`}>
-          Save as image
-        </a>
-      </div>
 
       <section aria-labelledby="okx" className="mt-8 panel rounded-panel border border-line bg-panel p-4 md:flex md:items-center md:justify-between md:gap-6 md:p-6">
         <div>
@@ -226,6 +240,7 @@ export function ProofCard({ scan, proof, origin, now, vault }: { scan: TokenScan
             </>
           )}
         </p>
+        {vault && <VaultLine vault={vault} />}
         <p className="mt-2">A lock only counts if it holds at least 1% of supply and opens in 7 days or more.</p>
       </footer>
     </article>

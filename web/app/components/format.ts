@@ -7,6 +7,7 @@ export const fmtPercent = (n: number) => `${n.toFixed(n < 10 ? 2 : 1)}%`;
 /** Token amount from raw units, compact above 10,000 (1.2M). */
 export function fmtAmount(raw: bigint, decimals: number): string {
   const n = Number(formatUnits(raw, decimals));
+  if (n > 0 && n < 1) return new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 }).format(n);
   return n >= 10_000 ? compact.format(n) : new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n);
 }
 
