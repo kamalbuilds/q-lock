@@ -26,6 +26,8 @@ console.log('account', account.address, formatEther(await pub.getBalance(account
 if (cmd === 'deploy') {
   const r = await mined('deploy', await wallet.deployContract({ abi, bytecode: bytecode.object }));
   console.log('PQLockVault', r.contractAddress);
+  const get = (functionName) => pub.readContract({ address: r.contractAddress, abi, functionName });
+  if ((await get('lockFee')) !== 0n || (await get('ADMIN')) !== account.address) throw new Error('unexpected fee or admin');
 } else if (cmd === 'e2e') {
   const WOKB = '0xe538905cf8410324e03A5A23C1c177a474D59b2b';
   const erc20 = parseAbi(['function deposit() payable', 'function approve(address,uint256) returns (bool)', 'function balanceOf(address) view returns (uint256)', 'function symbol() view returns (string)']);
