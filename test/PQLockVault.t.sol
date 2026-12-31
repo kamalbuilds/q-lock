@@ -116,6 +116,24 @@ contract SBT is ERC721("PQ ID", "PQID") {
     }
 }
 
+/// @dev Reissues an id to a new holder, as expiring names do, and has a transferFrom that can do nothing.
+contract ReissuedNFT is ERC721("Names", "NAME") {
+    bool public inert;
+
+    function issue(address to, uint256 id) external {
+        if (_ownerOf(id) != address(0)) _burn(id);
+        _mint(to, id);
+    }
+
+    function setInert(bool value) external {
+        inert = value;
+    }
+
+    function transferFrom(address from, address to, uint256 id) public override {
+        if (!inert) super.transferFrom(from, to, id);
+    }
+}
+
 contract PQLockVaultTest is Test {
     PQLockVault vault;
     Token token;
@@ -357,6 +375,35 @@ contract PQLockVaultTest is Test {
         vault.lock(address(rb), AMT, unlockAt, p);
         rb.arm(address(vault));
         assertEq(vault.getLock(vault.lock(address(rb), AMT, unlockAt, p)).amount, AMT);
+    }
+
+    function test_OldNFTLockCannotTakeAReissuedId() public {
+        ReissuedNFT nft = new ReissuedNFT();
+        address thief = makeAddr("thief");
+        uint256[2] memory ids;
+        address[2] memory who = [thief, dev];
+        for (uint256 i; i < 2; i++) {
+            nft.issue(who[i], 7);
+            PQLockVault.Proof memory q =
+                _sign(uint8(i + 1), vault.lockDigest(who[i], address(nft), 7, unlockAt, 0), false);
+            vm.startPrank(who[i]);
+            nft.approve(address(vault), 7);
+            ids[i] = vault.lock(address(nft), 7, unlockAt, q);
+            vm.stopPrank();
+        }
+        nft.setInert(true);
+        PQLockVault.Proof memory p = _sign(1, vault.lockDigest(thief, address(nft), 7, unlockAt, 0), false);
+        vm.prank(thief);
+        vm.expectRevert(PQLockVault.NotAllowed.selector);
+        vault.lock(address(nft), 7, unlockAt, p);
+        nft.setInert(false);
+
+        vm.warp(unlockAt);
+        p = _sign(1, vault.unlockDigest(ids[0], thief, 7), false);
+        vm.expectRevert(PQLockVault.NotAllowed.selector);
+        vault.unlock(ids[0], thief, 7, p);
+        vault.unlock(ids[1], safe, 7, _sign(2, vault.unlockDigest(ids[1], safe, 7), false));
+        assertEq(nft.ownerOf(7), safe);
     }
 
     function test_PagesThroughLocks() public {

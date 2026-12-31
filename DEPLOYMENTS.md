@@ -1,0 +1,47 @@
+# Deployments
+
+Network: X Layer mainnet, chain ID 196, RPC `https://rpc.xlayer.tech`
+
+## PQLockVault
+
+| Item | Value |
+|---|---|
+| Deployer | `0x674065f86cC54afD848AC0C12F172beccF763dBe` |
+| Contract | pending: the deployer holds 0 OKB |
+| Source verification | pending deployment |
+| Lock, extend, unlock transactions | pending deployment |
+
+Run it: `node --env-file=.env scripts/mainnet.mjs deploy`, then `node --env-file=.env scripts/mainnet.mjs e2e VAULT_ADDRESS`.
+The second command locks 0.0005 WOKB, shows an early unlock being refused, extends the lock with ML-DSA-65 and SLH-DSA, shows a bad signature being refused, then unlocks and checks the balance.
+
+## Precompiles
+
+Checked with `node scripts/precompile-check.mjs` at block 79927352 on 2026-12-31. Random keys and message each run.
+
+| Precompile | Valid signature | Tampered signature |
+|---|---|---|
+| ML-DSA-65 `0x786c617965720000000000000000000000000100` | `0x..01` | `0x..00` |
+| SLH-DSA-SHA2-128s `0x786c617965720000000000000000000000000101` | `0x..01` | `0x..00` |
+
+## OKX DEX API: integrator fees
+
+**Yes, the API supports them, and the fee is paid inside the swap transaction, straight to the wallet you name. There is nothing to claim.**
+
+- Set `feePercent` plus one of `fromTokenReferrerWalletAddress` or `toTokenReferrerWalletAddress`. Up to 3% on EVM chains. The docs name exclusions on other chains and none for X Layer. Sources: [swap parameters](https://web3.okx.com/onchainos/dev-docs/trade/dex-swap), [adding fees](https://web3.okx.com/onchainos/dev-docs/trade/dex-api-addfee).
+- What OKX keeps, per its [fee page](https://web3.okx.com/onchainos/dev-docs/trade/api-fee): on the Trial tier (60 days, 1 request per second, up to 5 on approval), nothing from the partner fee, only positive slippage. On the Start-up tier (2 to 50 requests per second), 20% of partner fees. At a 0.35% fee that leaves 0.28%, or 0.14% each after a 50/50 split.
+
+Proof on X Layer, router `0x7c5bee2a8091c3ef39072f64f18fac913060aeaf`:
+
+| Case | Transaction | What the chain shows |
+|---|---|---|
+| Fee in the bought token | `0x66cec9124014d22ebfc1a7f62de5645e491859b073b6ebd3f8a589ee43167487` | 191,716 raw USDT0 (0.35%) to one address and 82,164 (0.15%) to a second, 54,502,207 to the trader |
+| Fee in native OKB | `0xe584cec21fce309f9c63d45de3a9ca6ff1ee4184be01e6898701f0493b57fee3` | On a 0.1 OKB swap the referrer's balance rose by exactly 0.0005 OKB in that block |
+
+### What this means for caller rewards
+
+The router can pay two addresses in one swap, but the public API documents one referrer per call. So a 50/50 split needs one of these:
+
+1. **A splitter contract per caller, named as the referrer (preferred).** The fee lands there and anyone can push half to the caller and half to the treasury. Traders never approve a contract of ours.
+2. **A swap proxy** that receives the fee and splits it in the same transaction. Payout is instant, but traders must approve the proxy, so it carries more risk.
+
+Test before building either: one small swap in each direction with a contract as the referrer, including native OKB. Every referrer seen onchain so far is an ordinary wallet.

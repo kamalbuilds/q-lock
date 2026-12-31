@@ -16,7 +16,8 @@ interface IIdentitySBT {
 /// @notice Token and LP locks, ERC-20 or NFT positions, that only a post-quantum key can open. Release needs the unlock time to
 /// pass and an ML-DSA-65 signature from the registered key. Extended and permanent locks also need
 /// SLH-DSA-SHA2-128s. No ECDSA key, including the creator's or the deployer's, can move locked tokens.
-/// @dev Tokens whose balances shrink on their own (negative rebases) are not supported.
+/// @dev Locks of one token share a balance. Tokens that shrink balances on their own (negative rebases) or
+/// charge the sender more than the amount sent are not supported.
 contract PQLockVault is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -51,6 +52,7 @@ contract PQLockVault is ReentrancyGuard {
 
     Lock[] private _locks;
     mapping(address token => uint256[] ids) private _locksByToken;
+    mapping(address token => mapping(uint256 tokenId => uint256 id)) private _nftLock;
 
     event Locked(uint256 indexed id, address indexed token, address indexed creator, uint256 amount, uint64 unlockTime);
     event Extended(uint256 indexed id, uint64 unlockTime, bytes32 slhDsaPk);
@@ -88,6 +90,7 @@ contract PQLockVault is ReentrancyGuard {
             Lock(token, unlockTime, false, isNFT, msg.sender, received, keccak256(proof.mlDsaPk), proof.slhDsaPk)
         );
         _locksByToken[token].push(id);
+        if (isNFT) _nftLock[token][amount] = id;
         emit Locked(id, token, msg.sender, received, unlockTime);
     }
 
@@ -119,6 +122,8 @@ contract PQLockVault is ReentrancyGuard {
 
         emit Unlocked(id, l.token, to, amount);
         if (l.isNFT) {
+            // An id that left the vault and was locked again belongs to the newer lock only.
+            if (_nftLock[l.token][amount] != id) revert NotAllowed();
             l.released = true;
             IERC721(l.token).transferFrom(address(this), to, amount);
         } else {
@@ -188,11 +193,12 @@ contract PQLockVault is ReentrancyGuard {
         uint256 balanceBefore = IERC20(token).balanceOf(address(this));
         IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
         received = IERC20(token).balanceOf(address(this)) - balanceBefore;
-        if (received == 0) revert NothingReceived();
         if (received > amount) received = amount; // a rebase during the transfer is not a deposit
+        if (received == 0) revert NothingReceived();
     }
 
     function _pullNFT(address token, uint256 tokenId) private returns (uint256) {
+        if (IERC721(token).ownerOf(tokenId) != msg.sender) revert NotAllowed();
         IERC721(token).transferFrom(msg.sender, address(this), tokenId);
         if (IERC721(token).ownerOf(tokenId) != address(this)) revert NothingReceived();
         return tokenId;
