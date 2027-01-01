@@ -3,15 +3,17 @@ import { headers } from "next/headers";
 import { connection } from "next/server";
 import Link from "next/link";
 import { Suspense } from "react";
+import { WarningCircle } from "@phosphor-icons/react/dist/ssr";
+import { getAddress } from "viem";
+import { readMarket, type Market } from "@/lib/market";
 import { ScanError, scanToken, type TokenScan } from "@/lib/scan";
-import { diagnoseAddress, shortAddress } from "../../components/address";
-import { CardSkeleton } from "../../components/card-skeleton";
-import { SiteHeader } from "../../components/header";
-import { nowSec } from "../../components/proof";
-import { ProofCard } from "../../components/proof-card";
-import { readProof, vaultOrNull } from "../../components/vault-data";
 import { NFT_MANAGERS } from "@/lib/vault/config";
-import { ScanForm } from "../../components/scan-form";
+import { diagnoseAddress, shortAddress } from "../../components/address";
+import { fmtDate, fmtPercent } from "../../components/format";
+import { SiteFooter, SiteHeader } from "../../components/header";
+import { nowSec } from "../../components/proof";
+import { ProofCard, ProofSkeleton } from "../../components/proof-card";
+import { readProof, readTokenPositions, vaultOrNull, type PositionRow, type Proof } from "../../components/vault-data";
 
 type Props = { params: Promise<{ ca: string }> };
 
@@ -23,9 +25,22 @@ const safeDecode = (s: string) => {
   }
 };
 
+/** The line under a shared link: what is locked and until when, from the same reads as the page. */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  await connection();
   const d = diagnoseAddress(safeDecode((await params).ca));
-  return d.ok ? { title: shortAddress(d.address), description: "How much of this X Layer token is locked, the unlock date and what opens the lock." } : { title: "Check a token", robots: { index: false } };
+  if (!d.ok) return { title: "Check a token", robots: { index: false } };
+  try {
+    const scan = await scanToken(d.address);
+    const { status } = await readProof(scan, nowSec());
+    const tag = scan.symbol.value ? `$${scan.symbol.value}` : shortAddress(d.address);
+    const title =
+      status.state === "locked" || status.state === "partly_locked" ? `${tag}: ${fmtPercent(status.lockedPercent)} of supply locked ${status.unlocksAt === null ? "for good" : `until ${fmtDate(status.unlocksAt)}`}` : status.state === "not_locked" ? `${tag}: ${status.note ? "under 1% of supply locked" : "no lock found"}` : tag;
+    const description = `Can the dev dump ${tag}? See the share locked, the unlock date and what opens the lock, read live from X Layer.`;
+    return { title, description, openGraph: { title, description, url: `/t/${d.address}`, siteName: "Q-Lock", type: "website" }, twitter: { card: "summary_large_image", title, description } };
+  } catch {
+    return { title: shortAddress(d.address) };
+  }
 }
 
 const SCAN_ERRORS: Record<ScanError["code"], { title: string; text: (a: string) => string }> = {
@@ -37,9 +52,10 @@ const SCAN_ERRORS: Record<ScanError["code"], { title: string; text: (a: string) 
 
 function Problem({ title, text, input, retry }: { title: string; text: string; input: string; retry?: boolean }) {
   return (
-    <section role="alert" className="rise rounded-panel border border-unlocked/40 bg-unlocked/10 p-4 md:p-6">
-      <h1 className="font-display text-[36px] leading-none font-bold uppercase">{title}</h1>
-      <p className="mt-3 max-w-xl text-base leading-6 text-ink-2">{text}</p>
+    <section role="alert" className="panel mx-auto max-w-xl p-6 md:p-8">
+      <WarningCircle size={32} className="text-warn" aria-hidden="true" />
+      <h1 className="mt-4 text-[28px] leading-9 font-extrabold tracking-[-0.02em]">{title}</h1>
+      <p className="mt-2 text-ink-2">{text}</p>
       <div className="mt-6 flex flex-col gap-2 sm:flex-row">
         {retry && (
           <a className="btn btn-primary" href={`/t/${encodeURIComponent(input)}`}>
@@ -47,7 +63,7 @@ function Problem({ title, text, input, retry }: { title: string; text: string; i
           </a>
         )}
         <Link className="btn btn-secondary" href="/">
-          Check another token
+          See all locks
         </Link>
       </div>
     </section>
@@ -66,7 +82,7 @@ async function Result({ params }: Props) {
   const raw = safeDecode((await params).ca);
   const d = diagnoseAddress(raw);
   let scan: TokenScan | null = null;
-  let proof: Awaited<ReturnType<typeof readProof>> | null = null;
+  let read: { proof: Proof; market: Market | null; positions: PositionRow[] } | null = null;
   const now = nowSec();
   let problem: { title: string; text: string; retry: boolean } | null = null;
   if (!d.ok) problem = { title: "That is not an address", text: d.message, retry: false };
@@ -75,32 +91,29 @@ async function Result({ params }: Props) {
   else {
     try {
       scan = await scanToken(d.address);
-      proof = await readProof(scan, now);
+      const token = getAddress(scan.address);
+      const [proof, market, positions] = await Promise.all([readProof(scan, now), readMarket(token), readTokenPositions(token, now)]);
+      read = { proof, market, positions };
     } catch (e) {
       if (!(e instanceof ScanError)) throw e;
       const m = SCAN_ERRORS[e.code];
       problem = { title: m.title, text: m.text(d.address), retry: e.code === "rpc_unavailable" };
     }
   }
-  return (
-    <>
-      <div className="mb-8">
-        <ScanForm key={raw} defaultValue={raw} compact />
-      </div>
-      {scan && proof ? <ProofCard scan={scan} proof={proof} origin={await origin()} now={now} vault={vaultOrNull()} /> : problem && <Problem {...problem} input={raw} />}
-    </>
-  );
+  if (scan && read) return <ProofCard scan={scan} {...read} origin={await origin()} now={now} vault={vaultOrNull()} />;
+  return problem && <Problem {...problem} input={raw} />;
 }
 
 export default function TokenPage({ params }: Props) {
   return (
     <>
       <SiteHeader />
-      <main id="main" className="mx-auto max-w-5xl px-4 py-6 md:px-6 md:py-10">
-        <Suspense fallback={<CardSkeleton />}>
+      <main id="main" className="wrap py-6 md:py-10">
+        <Suspense fallback={<ProofSkeleton />}>
           <Result params={params} />
         </Suspense>
       </main>
+      <SiteFooter />
     </>
   );
 }

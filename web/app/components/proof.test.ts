@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { schedule } from "../../lib/pinklock.ts";
-import { judge, percentOf, skipReason, toStatus, type LockLike } from "./proof.ts";
+import { judge, kindOf, percentOf, skipReason, toStatus, type LockLike } from "./proof.ts";
 
 const NOW = 1_800_000_000n;
 const DAY = 86_400n;
@@ -65,4 +65,11 @@ test("PinkLock plain lock opens all at once, vesting lock opens in steps", () =>
   assert.equal((schedule({ tgeDate: 0n, tgeBps: 200n, cycle: 86400n, cycleBps: 200n }) as { fullBy: bigint }).fullBy, 49n * 86400n);
   // uneven split rounds up to one more cycle
   assert.equal((schedule({ tgeDate: 0n, tgeBps: 0n, cycle: 100n, cycleBps: 3000n }) as { fullBy: bigint }).fullBy, 400n);
+});
+
+test("the lock takes the colour of the key that guards most of it", () => {
+  assert.equal(kindOf(20, 0), "wallet");
+  assert.equal(kindOf(20, 10), "quantum");
+  assert.equal(kindOf(20, 9), "wallet");
+  assert.equal(kindOf(0.9, 0.9), "none");
 });

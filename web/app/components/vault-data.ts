@@ -1,18 +1,16 @@
-import { erc20Abi, parseAbi, type Address, type Hex } from "viem";
+import { cacheLife } from "next/cache";
+import { erc20Abi, formatUnits, parseAbi, type Address, type Hex } from "viem";
 import { client, type TokenScan } from "@/lib/scan";
 import { vaultAbi } from "@/lib/vault/abi";
 import { CHAIN_ID, NFT_MANAGERS, VaultConfigError, vaultAddress } from "@/lib/vault/config";
-import { findLockEvent, findLockTx, readAllLocks, readTokenLocks, type LockInfo } from "@/lib/vault/read";
-import { readPinkSnapshot, schedule, type PinkSchedule } from "@/lib/pinklock";
+import { findLockEvent, findLockTx, readAllLocks, readTokenLocks, type AllLocks, type LockInfo } from "@/lib/vault/read";
+import { readMarkets } from "@/lib/market";
+import { readPinkSnapshot, readPinkToken, schedule, type PinkSchedule } from "@/lib/pinklock";
 import { shortAddress } from "./address";
 import { fmtAmount } from "./format";
-import { judge, MIN_PERCENT, percentOf, skipReason, toStatus, type Judgement, type LockLike } from "./proof";
-import type { LockStatus } from "./lock-status";
+import { judge, MIN_PERCENT, skipReason, toStatus, type Judgement, type LockLike, type LockStatus } from "./proof";
 
 export type Locker = "Q-Lock" | "PinkLock";
-/** What opens a lock, in words a trader can weigh. */
-export const OPENS_WITH: Record<Locker, string> = { "Q-Lock": "post-quantum key", PinkLock: "owner's wallet key" };
-export const OPENS_SENTENCE: Record<Locker, string> = { "Q-Lock": "Opens only with the post-quantum key", PinkLock: "Opens with the owner's wallet key" };
 
 export type LockView = LockLike & {
   key: string;
@@ -91,9 +89,8 @@ async function qlockSource(token: Address, now: bigint): Promise<Source> {
 
 async function pinkSource(token: Address, now: bigint): Promise<Source> {
   try {
-    const snap = await readPinkSnapshot();
+    const snap = await readPinkToken(token);
     const locks: LockView[] = snap.records
-      .filter((r) => r.token === token)
       .map((r) => {
         const left = r.amount - r.unlockedAmount;
         const like: LockLike = { amount: left, unlockTime: r.tgeDate, permanent: false, released: left <= 0n, counted: true };
@@ -109,6 +106,8 @@ async function pinkSource(token: Address, now: bigint): Promise<Source> {
 export type Proof = {
   status: LockStatus;
   judgement: Judgement | null;
+  /** share of supply in counted Q-Lock locks: the part a wallet key cannot open */
+  quantumPercent: number;
   locks: LockView[];
   /** blocks the lock records were read at */
   blocks: { qlock?: bigint; pink?: bigint };
@@ -119,32 +118,44 @@ export type Proof = {
 export async function readProof(scan: TokenScan, now: bigint): Promise<Proof> {
   const [q, p] = await Promise.all([qlockSource(scan.address, now), pinkSource(scan.address, now)]);
   const ok = [q, p].filter((s) => s.ok);
-  if (!ok.length) return { status: { state: "unavailable", reason: "Lock records cannot be read right now." }, judgement: null, locks: [], blocks: {}, notes: [] };
+  if (!ok.length) return { status: { state: "unavailable", reason: "Lock records cannot be read right now." }, judgement: null, quantumPercent: 0, locks: [], blocks: {}, notes: [] };
   const locks = [q, p].flatMap((s) => (s.ok ? s.locks : []));
   const supply = BigInt(scan.totalSupply.value?.raw ?? 0);
   const judgement = judge(locks, supply, now);
   const notes = [q, p].flatMap((s) => (!s.ok && !s.quiet ? [s.reason] : []));
-  return { status: toStatus(judgement), judgement, locks, blocks: { qlock: q.ok ? q.block : undefined, pink: p.ok ? p.block : undefined }, notes };
+  const quantumPercent = judge(locks.filter((l) => l.pq), supply, now).percent;
+  return { status: toStatus(judgement), judgement, quantumPercent, locks, blocks: { qlock: q.ok ? q.block : undefined, pink: p.ok ? p.block : undefined }, notes };
 }
 
-const meta = parseAbi(["function token0() view returns (address)"]);
+const pairAbi = parseAbi([
+  "function token0() view returns (address)",
+  "function positions(uint256 tokenId) view returns (uint96 nonce, address operator, address token0, address token1, uint24 fee, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 feeGrowthInside0LastX128, uint256 feeGrowthInside1LastX128, uint128 tokensOwed0, uint128 tokensOwed1)",
+  "struct PoolKey { address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks; }",
+  "function getPoolAndPositionInfo(uint256 tokenId) view returns (PoolKey poolKey, uint256 info)",
+]);
 
 export type BoardRow = {
-  key: string;
   token: Address;
   name: string | null;
   symbol: string | null;
-  locker: Locker;
   percent: number;
+  /** the part of percent that only a post-quantum key opens */
+  quantum: number;
+  lockers: Locker[];
   /** earliest opening, null when every counted lock is permanent */
   nearest: bigint | null;
   locks: number;
   /** some of it opens in steps rather than on one date */
   vesting: boolean;
+  /** dollars, null when nobody quotes a price */
+  value: number | null;
+  liquidity: number | null;
+  change24h: number | null;
 };
-export type PositionRow = { key: string; kind: string; tokenId: bigint; unlockTime: bigint; permanent: boolean; tx: Hex | null };
+export type Side = { address: Address; symbol: string };
+export type PositionRow = { key: string; id: bigint; kind: string; tokenId: bigint; pair: [Side, Side] | null; unlockTime: bigint; permanent: boolean; tx: Hex | null };
 /** One lock in our own vault, released ones included. */
-export type VaultRow = { id: bigint; token: Address; what: string; unlockTime: bigint; permanent: boolean; released: boolean; ours: boolean; isNFT: boolean; tx: Hex };
+export type VaultRow = { id: bigint; token: Address; symbol: string | null; what: string; unlockTime: bigint; permanent: boolean; released: boolean; ours: boolean; isNFT: boolean; tx: Hex };
 export type Board = {
   /** null until the vault address is set, or when the vault did not answer */
   vault: { address: Address; total: bigint; block: bigint; rows: VaultRow[] } | null;
@@ -155,11 +166,20 @@ export type Board = {
 };
 
 const POSITION_KIND = new Map<string, string>([
-  [NFT_MANAGERS.uniswapV3, "Uniswap V3 liquidity position"],
-  [NFT_MANAGERS.uniswapV4, "Uniswap V4 liquidity position"],
+  [NFT_MANAGERS.uniswapV3, "Uniswap V3"],
+  [NFT_MANAGERS.uniswapV4, "Uniswap V4"],
 ]);
 
-type Candidate = { token: Address; locker: Locker; locks: LockLike[]; vesting: boolean };
+/** The vault's locks at most 30 seconds old: the board, the proof page and its image all ask. */
+let all: { at: number; p: Promise<AllLocks> } | undefined;
+function vaultLocks(vault: Address): Promise<AllLocks> {
+  if (!all || Date.now() - all.at > 30_000) {
+    const entry = { at: Date.now(), p: readAllLocks(client, { vault }) };
+    entry.p.catch(() => all === entry && (all = undefined));
+    all = entry;
+  }
+  return all.p;
+}
 
 /** The newest locks in the vault. A lock whose transaction cannot be found is left out rather than shown without proof. */
 async function vaultRows(vault: Address, locks: LockInfo[]): Promise<VaultRow[]> {
@@ -183,32 +203,71 @@ async function vaultRows(vault: Address, locks: LockInfo[]): Promise<VaultRow[]>
     }
     const [symbol, decimals] = [meta[i * 2], meta[i * 2 + 1]];
     const what = l.isNFT
-      ? `${POSITION_KIND.get(l.token) ?? "Position"} #${l.tokenId}`
+      ? `${POSITION_KIND.get(l.token) ?? "Liquidity"} position #${l.tokenId}`
       : `${decimals.status === "success" ? fmtAmount(e.value.amount, decimals.result as number) : e.value.amount} ${symbol.status === "success" ? symbol.result : shortAddress(l.token)}`;
-    return [{ id: l.id, token: l.token, what, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, ours: l.creator === admin, isNFT: l.isNFT, tx: e.value.tx }];
+    return [{ id: l.id, token: l.token, symbol: !l.isNFT && symbol.status === "success" ? (symbol.result as string) : null, what, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, ours: l.creator === admin, isNFT: l.isNFT, tx: e.value.tx }];
   });
 }
+
+/** Locked Uniswap positions that still count, newest first, with the two tokens of each pool. */
+async function positionRows(vault: Address, locks: LockInfo[], now: bigint): Promise<PositionRow[]> {
+  const nfts = locks
+    .flatMap((l) => (l.isNFT && POSITION_KIND.has(l.token) && skipReason({ amount: 0n, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted }, now) === null ? [l] : []))
+    .slice(-20)
+    .reverse();
+  if (!nfts.length) return [];
+  const [pools, txs] = await Promise.all([
+    Promise.allSettled(
+      nfts.map(async (l): Promise<[Address, Address]> => {
+        if (l.token === NFT_MANAGERS.uniswapV3) {
+          const p = await client.readContract({ address: l.token, abi: pairAbi, functionName: "positions", args: [l.tokenId] });
+          return [p[2], p[3]];
+        }
+        const [key] = await client.readContract({ address: l.token, abi: pairAbi, functionName: "getPoolAndPositionInfo", args: [l.tokenId] });
+        return [key.currency0, key.currency1];
+      }),
+    ),
+    Promise.allSettled(nfts.map((l) => findLockTx(client, l, vault))),
+  ]);
+  const tokens = [...new Set(pools.flatMap((p) => (p.status === "fulfilled" ? p.value : [])))];
+  const symbols = await client.multicall({ allowFailure: true, contracts: tokens.map((address) => ({ address, abi: erc20Abi, functionName: "symbol" }) as const) });
+  const side = (address: Address): Side => {
+    const s = symbols[tokens.indexOf(address)];
+    return { address, symbol: /^0x0{40}$/.test(address) ? "OKB" : s?.status === "success" ? s.result : shortAddress(address) };
+  };
+  return nfts.map((l, i) => {
+    const [pool, tx] = [pools[i], txs[i]];
+    return { key: `n${l.id}`, id: l.id, kind: POSITION_KIND.get(l.token)!, tokenId: l.tokenId, pair: pool.status === "fulfilled" ? [side(pool.value[0]), side(pool.value[1])] : null, unlockTime: l.unlockTime, permanent: l.permanent, tx: tx.status === "fulfilled" ? tx.value : null };
+  });
+}
+
+/** Locked liquidity positions that hold this token. */
+export async function readTokenPositions(token: Address, now: bigint): Promise<PositionRow[]> {
+  const vault = vaultOrNull();
+  if (!vault) return [];
+  try {
+    return (await positionRows(vault, (await vaultLocks(vault)).locks, now)).filter((p) => p.pair?.some((s) => s.address === token));
+  } catch (e) {
+    console.error("locked positions", e);
+    return [];
+  }
+}
+
+type Candidate = { token: Address; locks: (LockLike & { locker: Locker })[]; vesting: boolean };
 
 async function buildBoard(): Promise<Board> {
   let complete = true;
   const now = BigInt(Math.floor(Date.now() / 1000));
-  const byToken = new Map<string, Candidate>();
+  const byToken = new Map<Address, Candidate>();
   const add = (token: Address, locker: Locker, like: LockLike, vesting = false) => {
-    const k = `${locker}:${token}`;
-    const c = byToken.get(k) ?? { token, locker, locks: [], vesting: false };
-    c.locks.push(like);
+    const c = byToken.get(token) ?? { token, locks: [], vesting: false };
+    c.locks.push({ ...like, locker });
     c.vesting ||= vesting;
-    byToken.set(k, c);
+    byToken.set(token, c);
   };
 
-  const positions: PositionRow[] = [];
-  let vault: Address | null = null;
-  try {
-    vault = vaultAddress();
-  } catch (e) {
-    if (!(e instanceof VaultConfigError)) throw e;
-  }
-  const [q, snap] = await Promise.allSettled([vault ? readAllLocks(client, { vault }) : Promise.resolve(null), readPinkSnapshot()]);
+  const vault = vaultOrNull();
+  const [q, snap] = await Promise.allSettled([vault ? vaultLocks(vault) : Promise.resolve(null), readPinkSnapshot()]);
   if (q.status === "rejected") {
     console.error("Q-Lock vault", q.reason);
     complete = false;
@@ -218,13 +277,11 @@ async function buildBoard(): Promise<Board> {
     complete = false;
   }
 
-  const nfts = [];
   if (q.status === "fulfilled" && q.value) {
     for (const l of q.value.locks) {
-      const like = { amount: l.isNFT ? 0n : l.amount, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted };
-      if (skipReason(like, now) !== null) continue;
-      if (l.isNFT) nfts.push(l);
-      else add(l.token, "Q-Lock", like);
+      if (l.isNFT) continue;
+      const like = { amount: l.amount, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted };
+      if (skipReason(like, now) === null) add(l.token, "Q-Lock", like);
     }
   }
   if (snap.status === "fulfilled") {
@@ -235,59 +292,72 @@ async function buildBoard(): Promise<Board> {
     }
   }
 
-  const tokens = [...new Set([...byToken.values()].map((c) => c.token))];
+  const tokens = [...byToken.keys()];
   const info = await client.multicall({
     allowFailure: true,
     contracts: tokens.flatMap((address) => [
-      { address, abi: erc20Abi, functionName: "totalSupply" },
-      { address, abi: erc20Abi, functionName: "symbol" },
-      { address, abi: erc20Abi, functionName: "name" },
-      { address, abi: meta, functionName: "token0" },
+      { address, abi: erc20Abi, functionName: "totalSupply" } as const,
+      { address, abi: erc20Abi, functionName: "symbol" } as const,
+      { address, abi: erc20Abi, functionName: "name" } as const,
+      { address, abi: pairAbi, functionName: "token0" } as const,
+      { address, abi: erc20Abi, functionName: "decimals" } as const,
     ]),
   });
-  const at = new Map(tokens.map((t, i) => [t, info.slice(i * 4, i * 4 + 4)]));
 
-  const rows: BoardRow[] = [];
-  for (const c of byToken.values()) {
-    const [supply, symbol, name, token0] = at.get(c.token)!;
+  const ranked = tokens.flatMap((token, i) => {
+    const [supply, symbol, name, token0, decimals] = info.slice(i * 5, i * 5 + 5);
     // A liquidity token's supply is the pool's, not the project's, so its share says nothing about the dev's coins.
-    if (token0.status === "success" || supply.status !== "success") continue;
-    const j = judge(c.locks, supply.result as bigint, now);
-    if (percentOf(j.locked, supply.result as bigint) < MIN_PERCENT) continue;
-    rows.push({
-      key: `${c.locker}:${c.token}`,
-      token: c.token,
+    if (token0.status === "success" || supply.status !== "success") return [];
+    const c = byToken.get(token)!;
+    const total = supply.result as bigint;
+    const j = judge(c.locks, total, now);
+    if (j.percent < MIN_PERCENT) return [];
+    const row: Omit<BoardRow, "value" | "liquidity" | "change24h"> = {
+      token,
       name: name.status === "success" ? (name.result as string) : null,
       symbol: symbol.status === "success" ? (symbol.result as string) : null,
-      locker: c.locker,
       percent: j.percent,
+      quantum: judge(c.locks.filter((l) => l.locker === "Q-Lock"), total, now).percent,
+      lockers: [...new Set(c.locks.map((l) => l.locker))],
       nearest: j.nearest,
       locks: j.counted,
       vesting: c.vesting,
-    });
-  }
-  rows.sort((a, b) => b.percent - a.percent);
-
-  const shownNfts = nfts.filter((l) => POSITION_KIND.has(l.token)).slice(-20).reverse();
-  const txs = await Promise.allSettled(shownNfts.map((l) => findLockTx(client, l, vault!)));
-  shownNfts.forEach((l, i) => positions.push({ key: `n${l.id}`, kind: POSITION_KIND.get(l.token)!, tokenId: l.isNFT ? l.tokenId : l.id, unlockTime: l.unlockTime, permanent: l.permanent, tx: txs[i].status === "fulfilled" ? txs[i].value : null }));
+    };
+    return [{ row, amount: decimals.status === "success" ? Number(formatUnits(j.locked, decimals.result as number)) : null }];
+  });
+  ranked.sort((a, b) => b.row.percent - a.row.percent);
+  const shown = ranked.slice(0, 50);
+  const markets = await readMarkets(shown.map((r) => r.row.token));
+  const rows = shown.map(({ row, amount }): BoardRow => {
+    const m = markets.get(row.token);
+    return { ...row, value: m?.priceUsd && amount !== null ? m.priceUsd * amount : null, liquidity: m?.liquidityUsd ?? null, change24h: m?.change24h ?? null };
+  });
 
   let own: Board["vault"] = null;
+  let positions: PositionRow[] = [];
   if (vault && q.status === "fulfilled" && q.value) {
-    own = { address: vault, total: q.value.total, block: q.value.block, rows: await vaultRows(vault, q.value.locks) };
+    const [newest, held] = await Promise.all([vaultRows(vault, q.value.locks), positionRows(vault, q.value.locks, now)]);
+    own = { address: vault, total: q.value.total, block: q.value.block, rows: newest };
+    positions = held;
   }
-  return { vault: own, rows: rows.slice(0, 50), positions, complete };
+  return { vault: own, rows, positions, complete };
 }
 
-const TTL_MS = 60_000;
-let board: { at: number; p: Promise<Board> } | undefined;
-export function readBoard(): Promise<Board> {
-  if (!board || Date.now() - board.at > TTL_MS) {
-    const entry = { at: Date.now(), p: buildBoard() };
-    entry.p.catch(() => board === entry && (board = undefined));
-    board = entry;
+/**
+ * The board every page shares. Cached, so the home page is served with its rows in it and refreshed behind the visitor once a minute.
+ * A partial read is never kept: it goes out once and the next visit reads again.
+ */
+export async function readBoard(): Promise<Board> {
+  "use cache";
+  let b: Board;
+  try {
+    b = await buildBoard();
+  } catch (e) {
+    console.error("board", e);
+    b = { vault: null, rows: [], positions: [], complete: false };
   }
-  return board.p;
+  cacheLife(b.complete ? { stale: 60, revalidate: 60, expire: 3600 } : { stale: 0, revalidate: 1, expire: 60 });
+  return b;
 }
 
 /** The vault address, or null while NEXT_PUBLIC_VAULT_ADDRESS is not set. */

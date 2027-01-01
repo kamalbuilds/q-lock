@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shareText } from "./share.ts";
+import { shareText, telegramUrl } from "./share.ts";
 
 const lock = { locker: "Q-Lock" as const, amount: 5n * 10n ** 14n, unlockTime: 1_800_000_000n, permanent: false, tx: "0xabc" };
 
@@ -16,4 +16,11 @@ test("a PinkLock share never claims a post-quantum key or a transaction we do no
   assert.match(s, /20\.0% of supply\) locked in PinkLock/);
   assert.match(s, /owner's wallet key/);
   assert.doesNotMatch(s, /post-quantum key|Tx:/);
+});
+
+test("the Telegram link carries the page and the text", () => {
+  const u = new URL(telegramUrl("IMOK & friends", "https://x.y/t/0x1"));
+  assert.equal(u.origin + u.pathname, "https://t.me/share/url");
+  assert.equal(u.searchParams.get("url"), "https://x.y/t/0x1");
+  assert.equal(u.searchParams.get("text"), "IMOK & friends");
 });

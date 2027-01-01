@@ -1,83 +1,183 @@
 "use client";
 
+import { ArrowRight, ClipboardText, MagnifyingGlass } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, useTransition } from "react";
-import { diagnoseAddress } from "./address";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { diagnoseAddress, shortAddress } from "./address";
+import { fmtPercent, fmtUsd } from "./format";
+import { TokenIcon } from "./token-icon";
 
-export function ScanForm({ defaultValue = "", compact = false, error: serverError }: { defaultValue?: string; compact?: boolean; error?: string }) {
+type Hit = { address: string; symbol: string; name: string; liquidityUsd: number | null; lockedPercent: number | null };
+
+/** Reads like a ticker or a name rather than an address or a link. */
+const isTicker = (s: string) => s.length >= 2 && s.length <= 40 && !/^0x[0-9a-f]{6}/i.test(s) && !/[/:]/.test(s);
+
+/** One field for an address, an OKX link or a ticker. Suggestions come from the board and from pools on X Layer. */
+export function ScanForm({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
-  const [clientError, setError] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [found, setFound] = useState<{ q: string; hits: Hit[] } | null>(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
   const [pending, start] = useTransition();
   const id = useId();
-  const error = clientError ?? serverError ?? null;
+
+  const q = text.trim().replace(/^\$/, "");
+  const searching = isTicker(q);
+  useEffect(() => {
+    if (!searching) return;
+    const ac = new AbortController();
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: ac.signal });
+        const { tokens } = (await r.json()) as { tokens: Hit[] };
+        setFound({ q, hits: tokens });
+        setActive(-1);
+      } catch {
+        if (!ac.signal.aborted) setFound({ q, hits: [] });
+      }
+    }, 220);
+    return () => {
+      clearTimeout(t);
+      ac.abort();
+    };
+  }, [q, searching]);
+  const hits = searching && found?.q === q ? found.hits : null;
+
+  function visit(address: string) {
+    setError(null);
+    setOpen(false);
+    start(() => router.push(`/t/${address}`));
+  }
 
   function go(raw: string) {
+    if (hits && active >= 0 && hits[active]) return visit(hits[active].address);
     const d = diagnoseAddress(raw);
-    if (!d.ok) {
-      setError(d.message);
-      input.current?.focus();
-      return;
-    }
-    setError(null);
-    start(() => router.push(`/t/${d.address}`));
+    if (d.ok) return visit(d.address);
+    if (hits?.length) return visit(hits[0].address);
+    setError(searching && found?.q === q ? `No token called "${q}" trades on X Layer. Paste its 0x address instead.` : d.message);
+    input.current?.focus();
   }
 
   async function paste() {
     try {
-      const text = await navigator.clipboard.readText();
-      if (input.current) input.current.value = text;
-      go(text);
+      const t = (await navigator.clipboard.readText()).trim();
+      setText(t);
+      const d = diagnoseAddress(t);
+      if (d.ok) visit(d.address);
+      else {
+        setOpen(true);
+        if (!isTicker(t)) setError(d.message);
+        input.current?.focus();
+      }
     } catch {
       setError("The browser would not let us read your clipboard. Press and hold in the field, then paste.");
       input.current?.focus();
     }
   }
 
-  const h = compact ? "h-12" : "h-14";
+  const list = open && searching && !error;
   return (
     <form
       action="/t"
       method="get"
+      role="search"
       noValidate
+      className="relative"
       onSubmit={(e) => {
         e.preventDefault();
-        go(input.current?.value ?? "");
+        go(text);
       }}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
     >
       <label htmlFor={id} className="sr-only">
-        Token address on X Layer
+        Token address or ticker on X Layer
       </label>
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <div className="relative flex-1">
-          <input
-            ref={input}
-            id={id}
-            name="ca"
-            type="text"
-            defaultValue={defaultValue}
-            placeholder="Paste a token address, 0x..."
-            autoComplete="off"
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-            inputMode="text"
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? `${id}-err` : undefined}
-            onChange={() => clientError && setError(null)}
-            className={`${h} w-full rounded-control border bg-panel pr-20 pl-4 font-mono text-base text-ink placeholder:text-ink-3 ${error ? "border-unlocked" : "border-line-strong"} hover:border-[#52525b] focus:border-ink focus:outline-none`}
-          />
-          <button type="button" onClick={paste} className="absolute top-1/2 right-1.5 h-11 -translate-y-1/2 rounded-control bg-raised px-3 text-sm font-semibold text-ink hover:bg-line">
-            Paste
-          </button>
+      <div className="relative">
+        <MagnifyingGlass size={compact ? 18 : 22} className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
+        <input
+          ref={input}
+          id={id}
+          name="ca"
+          type="text"
+          value={text}
+          role="combobox"
+          aria-expanded={list}
+          aria-controls={`${id}-list`}
+          aria-autocomplete="list"
+          aria-activedescendant={list && active >= 0 ? `${id}-${active}` : undefined}
+          placeholder="Ticker or 0x address"
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="go"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-err` : undefined}
+          onFocus={() => setOpen(true)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setError(null);
+            setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setOpen(false);
+            if (!hits?.length || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+            e.preventDefault();
+            setOpen(true);
+            setActive((a) => (e.key === "ArrowDown" ? (a + 1) % hits.length : (a <= 0 ? hits.length : a) - 1));
+          }}
+          className={`field ${compact ? "!min-h-11 pr-22 pl-11 text-base md:text-[15px]" : "!min-h-16 pr-36 pl-13 text-lg sm:pr-44"}`}
+        />
+        <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1.5">
+          {!text && (
+            <button type="button" onClick={paste} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] bg-raised px-3 text-sm font-semibold text-ink-2 hover:text-ink ${compact ? "h-8" : "h-12"}`}>
+              <ClipboardText size={16} aria-hidden="true" /> <span className={compact ? "" : "max-sm:sr-only"}>Paste</span>
+            </button>
+          )}
+          {(!compact || text) && (
+            <button type="submit" disabled={pending} data-busy={pending} className={`btn btn-primary ${compact ? "!min-h-8 !px-3" : "!min-h-[52px] max-sm:!px-4"}`}>
+              {compact ? <ArrowRight size={16} weight="bold" aria-label="Check token" /> : pending ? "Checking" : "Check"}
+            </button>
+          )}
         </div>
-        <button type="submit" disabled={pending} className={`btn btn-primary ${h} sm:min-w-36`}>
-          {pending ? "Checking..." : "Check token"}
-        </button>
       </div>
-      <div aria-live="polite" className="min-h-6">
+      {list && (
+        <div className="fade absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-[12px] border border-line-strong bg-raised shadow-[0_12px_32px_rgb(0_0_0/0.45)]">
+          <ul id={`${id}-list`} role="listbox" aria-label="Matching tokens" className="max-h-96 overflow-y-auto p-1.5">
+            {hits?.map((t, i) => (
+              <li
+                key={t.address}
+                id={`${id}-${i}`}
+                role="option"
+                aria-selected={i === active}
+                // keeps focus in the field, so the click lands before the list closes
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => visit(t.address)}
+                onMouseMove={() => setActive(i)}
+                className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-[8px] px-2.5 ${i === active ? "bg-line" : ""}`}
+              >
+                <TokenIcon address={t.address} symbol={t.symbol} size={36} />
+                <span className="min-w-0 flex-1 leading-5">
+                  <span className="block truncate font-semibold">{t.symbol || t.name}</span>
+                  <span className="block truncate font-mono text-xs text-ink-2">{shortAddress(t.address)}</span>
+                </span>
+                <span className="text-right text-[13px] leading-5">
+                  <span className="block font-semibold">{t.lockedPercent !== null ? `${fmtPercent(t.lockedPercent)} locked` : ""}</span>
+                  <span className="block text-ink-2">{fmtUsd(t.liquidityUsd)} liquidity</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          {!hits && <p className="px-4 pb-4 text-sm text-ink-2">Searching X Layer</p>}
+          {hits?.length === 0 && <p className="px-4 pb-4 text-sm leading-5 text-ink-2">No token called &quot;{q}&quot; trades on X Layer. Paste its 0x address to check it anyway.</p>}
+        </div>
+      )}
+      <div aria-live="polite" className={compact ? "md:absolute md:inset-x-0 md:top-full md:z-30" : ""}>
         {error && (
-          <p id={`${id}-err`} className="mt-2 text-sm leading-5 text-unlocked">
+          <p id={`${id}-err`} className={`mt-2 text-sm leading-5 text-down ${compact ? "md:rounded-control md:border md:border-line-strong md:bg-raised md:p-3" : ""}`}>
             {error}
           </p>
         )}

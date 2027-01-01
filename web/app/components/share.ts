@@ -4,6 +4,8 @@ import { isoOf } from "./proof.ts";
 
 export const postUrl = (text: string, url: string) => `https://x.com/intent/post?${new URLSearchParams({ text, url })}`;
 
+export const telegramUrl = (text: string, url: string) => `https://t.me/share/url?${new URLSearchParams({ url, text })}`;
+
 type Shared = { locker: "Q-Lock" | "PinkLock"; amount: bigint; unlockTime: bigint; permanent: boolean; steps?: boolean; tx: string | null };
 
 /** The proof as a post: token, amount, unlock time, transaction. */

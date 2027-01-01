@@ -1,4 +1,10 @@
-import type { LockStatus } from "./lock-status";
+export type LockState = "locked" | "partly_locked" | "not_locked" | "unavailable";
+
+/** What the lockers say about a token. Pages render whatever they are given and never invent a lock. */
+export type LockStatus =
+  | { state: "locked" | "partly_locked"; lockedPercent: number; unlocksAt: string | null }
+  | { state: "not_locked"; note?: string }
+  | { state: "unavailable"; reason: string };
 
 /** Below this share of supply a token's locks are dust: anyone can lock a few tokens, so it must not read as a commitment. */
 export const MIN_PERCENT = 1;
@@ -41,9 +47,14 @@ export function judge(locks: LockLike[], supply: bigint, now: bigint): Judgement
   const percent = percentOf(locked, supply);
   const dated = live.filter((l) => !l.permanent).map((l) => l.unlockTime);
   const nearest = dated.length ? dated.reduce((a, b) => (b < a ? b : a)) : null;
-  const state = percent >= FULL_PERCENT ? "locked" : percent >= MIN_PERCENT ? "partly_locked" : "not_locked";
-  return { state, percent, locked, nearest, counted: live.length };
+  return { state: stateOf(percent), percent, locked, nearest, counted: live.length };
 }
+
+/** The shackle's position for a share of supply. */
+export const stateOf = (percent: number): Judgement["state"] => (percent >= FULL_PERCENT ? "locked" : percent >= MIN_PERCENT ? "partly_locked" : "not_locked");
+
+/** Which key guards most of what is locked. */
+export const kindOf = (percent: number, quantum: number): "quantum" | "wallet" | "none" => (percent < MIN_PERCENT ? "none" : quantum * 2 >= percent ? "quantum" : "wallet");
 
 export const isoOf = (sec: bigint) => new Date(Number(sec) * 1000).toISOString();
 
