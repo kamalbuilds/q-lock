@@ -11,6 +11,7 @@
     "test:vault": "node --test test/vault/*.test.ts"
   },
   "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",

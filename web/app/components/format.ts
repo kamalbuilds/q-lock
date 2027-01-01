@@ -1,8 +1,38 @@
 import { formatUnits } from "viem";
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 });
+/** What stands in for a number nobody reports. */
+export const NONE = "--";
 
 export const fmtPercent = (n: number) => `${n.toFixed(n < 10 ? 2 : 1)}%`;
+
+/** Dollars, short: $1.52M, $2.96K, $12.30. */
+export function fmtUsd(n: number | null): string {
+  if (n === null || !Number.isFinite(n)) return NONE;
+  if (n > 0 && n < 0.01) return "<$0.01";
+  return n >= 1000 ? `$${compact.format(n)}` : `$${n.toFixed(2)}`;
+}
+
+const SUB = "₀₁₂₃₄₅₆₇₈₉";
+
+/** A token price. Three or more zeros after the point collapse to a subscript count: $0.0₄1481. */
+export function fmtPrice(n: number | null): string {
+  if (n === null || !Number.isFinite(n) || n < 0) return NONE;
+  if (n === 0) return "$0.00";
+  if (n >= 0.99995) return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const [digits, exp] = n.toExponential(3).split("e-");
+  const zeros = Number(exp) - 1;
+  const figures = digits.replace(".", "");
+  if (zeros < 3) return `$0.${"0".repeat(zeros)}${figures}`;
+  return `$0.0${[...String(zeros)].map((d) => SUB[Number(d)]).join("")}${figures}`;
+}
+
+/** Signed change over a period: +12.4%, -3.10%. */
+export function fmtChange(n: number | null): string {
+  if (n === null || !Number.isFinite(n)) return NONE;
+  const s = Math.abs(n).toFixed(Math.abs(n) >= 100 ? 0 : 2);
+  return Number(s) === 0 ? "0.00%" : `${n > 0 ? "+" : "-"}${s}%`;
+}
 
 /** Token amount from raw units, compact above 10,000 (1.2M). */
 export function fmtAmount(raw: bigint, decimals: number): string {
@@ -24,6 +54,9 @@ export function fmtLeft(sec: number): string {
   if (h > 0) return `${plural(h, "hour")} ${plural(m, "minute")}`;
   return plural(Math.max(m, 1), "minute");
 }
+
+/** fmtLeft for a table cell: "71d 4h", "2y 2mo". */
+export const fmtLeftShort = (sec: number) => fmtLeft(sec).replace(/ years?/, "y").replace(/ months?/, "mo").replace(/ days?/, "d").replace(/ hours?/, "h").replace(/ minutes?/, "m");
 
 export const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 export const fmtTime = (iso: string) => `${new Date(iso).toISOString().slice(11, 19)} UTC`;

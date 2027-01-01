@@ -1,0 +1,43 @@
+import type { LockState } from "./proof";
+
+/** Same-origin logo: the real one when a listing has it, a generated tile when none does, so an image never breaks. */
+export const logoSrc = (address: string, symbol?: string | null) => `/api/logo/${address}${symbol ? `?s=${encodeURIComponent([...symbol].slice(0, 3).join(""))}` : ""}`;
+
+export function TokenIcon({ address, symbol, size = 40, eager = false, className = "" }: { address: string; symbol?: string | null; size?: number; eager?: boolean; className?: string }) {
+  return (
+    <img src={logoSrc(address, symbol)} alt="" width={size} height={size} loading={eager ? "eager" : "lazy"} decoding="async" className={`shrink-0 bg-raised object-cover ${className}`} style={{ width: size, height: size, borderRadius: size * 0.22 }} />
+  );
+}
+
+/** Two overlapping logos for a liquidity pair. */
+export function PairIcon({ a, b, size = 32 }: { a: { address: string; symbol: string }; b: { address: string; symbol: string }; size?: number }) {
+  return (
+    <span className="flex shrink-0">
+      <TokenIcon address={a.address} symbol={a.symbol} size={size} />
+      <TokenIcon address={b.address} symbol={b.symbol} size={size} className="-ml-2 ring-2 ring-panel" />
+    </span>
+  );
+}
+
+/** What opens the lock decides the colour. */
+export type LockKind = "quantum" | "wallet" | "none" | "unknown";
+export const TONE: Record<LockKind, string> = { quantum: "#8cd4ff", wallet: "#c6ccd4", none: "#ff7d7d", unknown: "#8a939e" };
+/** How much is locked decides the shackle: degrees it swings open. */
+export const SWING: Record<LockState, number> = { locked: 0, partly_locked: -13, not_locked: -34, unavailable: 0 };
+export const SHACKLE = "M24 70 V36 a26 26 0 0 1 52 0 V70";
+
+/** The token's own logo as the body of a padlock. */
+export function LockedToken({ address, symbol, kind, state, size }: { address: string | null; symbol?: string | null; kind: LockKind; state: LockState; size: number }) {
+  return (
+    <span aria-hidden="true" className="relative block shrink-0" style={{ width: size, height: size * 1.5 }}>
+      <svg viewBox="0 0 100 100" width={size} height={size} className="absolute top-0 left-0 overflow-visible">
+        <g style={{ transform: `rotate(${SWING[state]}deg)` }} className="shackle">
+          <path d={SHACKLE} fill="none" stroke={TONE[kind]} strokeWidth="11" strokeLinecap="round" strokeDasharray={state === "unavailable" ? "2 17" : undefined} />
+        </g>
+      </svg>
+      <span className="absolute bottom-0 left-0 block overflow-hidden" style={{ width: size, height: size, borderRadius: size * 0.22, border: `${Math.max(2, size * 0.035)}px solid ${TONE[kind]}`, background: "#15181c" }}>
+        {address ? <TokenIcon address={address} symbol={symbol} size={size} eager className="!h-full !w-full !rounded-none" /> : <span className="grid h-full w-full place-items-center text-ink-3" style={{ fontSize: size * 0.34 }}>?</span>}
+      </span>
+    </span>
+  );
+}
