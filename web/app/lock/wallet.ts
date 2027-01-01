@@ -1,39 +1,11 @@
-import { createPublicClient, createWalletClient, custom, getAddress, http, toHex, type Address, type EIP1193Provider, type PublicClient, type WalletClient } from "viem";
+import { createPublicClient, http, type Address, type PublicClient } from "viem";
 import { xLayer } from "viem/chains";
-import { CHAIN_ID } from "@/lib/vault/config";
+import { txUrl } from "../components/address";
+import { toast } from "../components/toast";
+import { ensureXLayer, type Wallet } from "../components/wallet-store";
 
 /** Reads go to the public X Layer RPC. They carry addresses and ids, never key material. */
 export const publicClient: PublicClient = createPublicClient({ chain: xLayer, transport: http(process.env.NEXT_PUBLIC_XLAYER_RPC || undefined) });
-
-export const injectedProvider = (): EIP1193Provider | undefined => {
-  const w = window as unknown as { okxwallet?: EIP1193Provider; ethereum?: EIP1193Provider };
-  return w.okxwallet ?? w.ethereum;
-};
-
-async function ensureXLayer(p: EIP1193Provider) {
-  if (Number(await p.request({ method: "eth_chainId" })) === CHAIN_ID) return;
-  const chainId = toHex(CHAIN_ID);
-  try {
-    await p.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
-  } catch (e) {
-    if ((e as { code?: number }).code !== 4902) throw e;
-    await p.request({
-      method: "wallet_addEthereumChain",
-      params: [{ chainId, chainName: "X Layer", nativeCurrency: { name: "OKB", symbol: "OKB", decimals: 18 }, rpcUrls: ["https://rpc.xlayer.tech"], blockExplorerUrls: ["https://www.oklink.com/x-layer"] }],
-    });
-  }
-}
-
-export type Wallet = { account: Address; client: WalletClient };
-
-export async function connectWallet(): Promise<Wallet> {
-  const provider = injectedProvider();
-  if (!provider) throw new Error("No wallet found. Open this page in the OKX Wallet browser or install a wallet extension.");
-  const [account] = (await provider.request({ method: "eth_requestAccounts" })) as Address[];
-  if (!account) throw new Error("The wallet did not share an account.");
-  await ensureXLayer(provider);
-  return { account: getAddress(account), client: createWalletClient({ account: getAddress(account), chain: xLayer, transport: custom(provider) }) };
-}
 
 const VAULT_ERRORS: Record<string, string> = {
   WrongFee: "The vault's fee changed while you were signing. Try again.",
@@ -62,13 +34,31 @@ export function plainError(e: unknown): string {
 
 type Call = { address: Address; abi: unknown; functionName: string; args: readonly unknown[]; value?: bigint };
 
-/** Simulates against the chain first, so a revert is named before the wallet asks for a signature, then sends and waits for the receipt. */
-export async function send(w: Wallet, call: Call) {
-  const { request } = await publicClient.simulateContract({ account: w.account, ...call } as never);
-  const hash = await w.client.writeContract(request as never);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash });
-  if (receipt.status !== "success") throw new Error("The transaction was mined but failed.");
-  return receipt;
+/**
+ * Simulates against the chain first, so a revert is named before the wallet asks for a signature, then sends and waits for the receipt.
+ * A toast follows the transaction from the wallet prompt to the receipt, on whatever page the user is by then.
+ */
+export async function send(w: Wallet, call: Call, label: string, onHash?: (hash: string) => void) {
+  const id = toast({ kind: "pending", title: `${label}: confirm in your wallet` });
+  let sent: string | undefined;
+  try {
+    await ensureXLayer(w.provider);
+    const { request } = await publicClient.simulateContract({ account: w.account, ...call } as never);
+    const hash = await w.client.writeContract(request as never);
+    sent = hash;
+    onHash?.(hash);
+    toast({ kind: "pending", title: `${label}: waiting for X Layer`, href: txUrl(hash) }, id);
+    const receipt = await publicClient.waitForTransactionReceipt({ hash }).catch(() => {
+      // the wallet did send it, so "failed" would be a guess
+      throw new Error("The transaction was sent, but X Layer has not confirmed it to this page yet. Check it on the explorer before trying again.");
+    });
+    if (receipt.status !== "success") throw new Error("The transaction was mined but failed.");
+    toast({ kind: "success", title: `${label}: confirmed`, href: txUrl(hash) }, id);
+    return receipt;
+  } catch (e) {
+    toast({ kind: "error", title: `${label}: not done`, text: plainError(e), href: sent && txUrl(sent) }, id);
+    throw e;
+  }
 }
 
 export function downloadText(name: string, text: string) {

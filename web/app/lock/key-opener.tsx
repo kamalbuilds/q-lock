@@ -1,9 +1,10 @@
 "use client";
 
+import { FileLock, UploadSimple } from "@phosphor-icons/react";
 import { useId, useState } from "react";
 import { KeyFileError, openKeyFile, parseKeyFile } from "@/lib/vault/keyfile";
 import { publicKeys, type PublicKeys, type Seeds } from "@/lib/vault/keys";
-import { inputClass } from "./ui";
+import { Err, Label } from "./ui";
 
 export type Opened = { seeds: Seeds; keys: PublicKeys };
 
@@ -11,12 +12,14 @@ export type Opened = { seeds: Seeds; keys: PublicKeys };
 export function KeyOpener({ onOpen, label = "Open key file", expect }: { onOpen: (o: Opened) => void; label?: string; expect?: PublicKeys }) {
   const id = useId();
   const [file, setFile] = useState<File | null>(null);
+  const [over, setOver] = useState(false);
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function open() {
     if (!file) return setError("Choose your key file first.");
+    if (!pass) return setError("Type the passphrase of this key file.");
     setBusy(true);
     setError(null);
     try {
@@ -28,35 +31,54 @@ export function KeyOpener({ onOpen, label = "Open key file", expect }: { onOpen:
       setPass("");
       onOpen({ seeds, keys });
     } catch (e) {
-      setError(e instanceof KeyFileError || e instanceof Error ? e.message : "The key file could not be opened.");
+      const m = e instanceof KeyFileError || e instanceof Error ? e.message : "The key file could not be opened.";
+      setError(m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? "" : "."));
     } finally {
       setBusy(false);
     }
   }
 
+  const take = (f: File | undefined) => {
+    if (!f) return;
+    setFile(f);
+    setError(null);
+  };
   return (
     <form
-      className="space-y-3"
+      className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
         void open();
       }}
     >
+      <label
+        htmlFor={`${id}-f`}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setOver(false);
+          take(e.dataTransfer.files[0]);
+        }}
+        className={`flex min-h-20 cursor-pointer items-center gap-4 rounded-control border border-dashed px-4 transition-colors focus-within:border-ice hover:border-ink-3 ${over ? "border-ice bg-raised" : "border-line-strong"}`}
+      >
+        {file ? <FileLock size={28} weight="fill" className="shrink-0 text-ice" aria-hidden="true" /> : <UploadSimple size={28} className="shrink-0 text-ink-3" aria-hidden="true" />}
+        <span className="min-w-0">
+          <span className="block truncate font-semibold">{file ? file.name : "Choose your key file"}</span>
+          <span className="block text-sm text-ink-2">{file ? "Tap to choose another" : "Or drop it here. It starts with qlock-key."}</span>
+        </span>
+        <input id={`${id}-f`} type="file" accept=".json,application/json" onChange={(e) => take(e.target.files?.[0])} className="sr-only" />
+      </label>
       <div>
-        <label htmlFor={`${id}-f`} className="label">
-          Key file
-        </label>
-        <input id={`${id}-f`} type="file" accept=".json,application/json" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={`mt-2 ${inputClass} cursor-pointer py-2.5 text-sm file:mr-3 file:rounded-control file:border-0 file:bg-raised file:px-3 file:py-1.5 file:font-semibold file:text-ink`} />
+        <Label htmlFor={`${id}-p`}>Passphrase</Label>
+        <input id={`${id}-p`} type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} className="field" />
       </div>
-      <div>
-        <label htmlFor={`${id}-p`} className="label">
-          Passphrase
-        </label>
-        <input id={`${id}-p`} type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} className={`mt-2 ${inputClass}`} />
-      </div>
-      <div aria-live="polite">{error && <p className="text-sm leading-5 text-unlocked">{error}</p>}</div>
-      <button type="submit" disabled={busy || !file || !pass} className="btn btn-secondary w-full sm:w-auto">
-        {busy ? "Opening..." : label}
+      <Err>{error}</Err>
+      <button type="submit" disabled={busy} data-busy={busy} className="btn btn-primary w-full sm:w-auto">
+        {busy ? "Opening" : label}
       </button>
     </form>
   );
