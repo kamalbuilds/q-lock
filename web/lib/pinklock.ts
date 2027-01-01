@@ -10,6 +10,8 @@ const abi = parseAbi([
   "function getTotalLockCount() view returns (uint256)",
   "struct L { uint256 id; address token; address owner; uint256 amount; uint256 lockDate; uint256 tgeDate; uint256 tgeBps; uint256 cycle; uint256 cycleBps; uint256 unlockedAmount; string description; }",
   "function getLockById(uint256) view returns (L)",
+  "function totalLockCountForToken(address) view returns (uint256)",
+  "function getLocksForToken(address token, uint256 start, uint256 end) view returns (L[])",
 ]);
 
 export type PinkRecord = {
@@ -69,6 +71,17 @@ export function readPinkSnapshot(): Promise<PinkSnapshot> {
     cache = entry;
   }
   return cache.snap;
+}
+
+/** One token's records, newest 200 at most, straight from the contract's own index. */
+export async function readPinkToken(token: Address): Promise<{ block: bigint; records: PinkRecord[] }> {
+  const block = await client.getBlockNumber();
+  const total = await client.readContract({ address: PINKLOCK, abi, functionName: "totalLockCountForToken", args: [token], blockNumber: block });
+  if (total === 0n) return { block, records: [] };
+  const start = total > 200n ? total - 200n : 0n;
+  // both ends are inclusive, and the end is clamped by the contract
+  const records = await client.readContract({ address: PINKLOCK, abi, functionName: "getLocksForToken", args: [token, start, total - 1n], blockNumber: block });
+  return { block, records: [...records] };
 }
 
 /** A plain lock opens all at once on tgeDate. A vesting lock opens tgeBps then cycleBps every cycle. */
