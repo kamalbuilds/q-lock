@@ -1,4 +1,4 @@
-import { createPublicClient, http, type Address, type PublicClient } from "viem";
+import { BaseError, createPublicClient, http, HttpRequestError, TimeoutError, type Address, type PublicClient } from "viem";
 import { xLayer } from "viem/chains";
 import { txUrl } from "../components/address";
 import { toast } from "../components/toast";
@@ -31,6 +31,9 @@ export function plainError(e: unknown): string {
   if (/insufficient funds/i.test(err.message ?? "")) return "Not enough OKB in this wallet to pay the network fee.";
   return err.shortMessage ?? err.message ?? "Something went wrong.";
 }
+
+/** True when the chain never replied, which says nothing about the address that was asked for. */
+export const noAnswer = (e: unknown) => e instanceof BaseError && !!e.walk((x) => x instanceof HttpRequestError || x instanceof TimeoutError);
 
 type Call = { address: Address; abi: unknown; functionName: string; args: readonly unknown[]; value?: bigint };
 

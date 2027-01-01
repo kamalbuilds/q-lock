@@ -13,7 +13,7 @@ import { MIN_PERCENT, percentOf } from "../components/proof";
 import { PairIcon, TokenIcon } from "../components/token-icon";
 import { readHoldings, readV3Positions, type Position, type Token } from "./holdings";
 import { Err, Label } from "./ui";
-import { publicClient } from "./wallet";
+import { noAnswer, publicClient } from "./wallet";
 
 export type PickedPosition = { manager: Address; tokenId: bigint; pair: Position["pair"] | null };
 
@@ -32,7 +32,7 @@ const Loading = ({ label }: { label: string }) => (
 
 /** Pick from the wallet, or paste any address. */
 export function TokenPicker({ account, wanted, onPick }: { account: Address; wanted: string; onPick: (t: Token) => void }) {
-  const [held, setHeld] = useState<{ account: Address; tokens: Token[] } | null>(null);
+  const [held, setHeld] = useState<{ account: Address; tokens: Token[]; failed?: boolean } | null>(null);
   const [text, setText] = useState(wanted);
   const [res, setRes] = useState<{ key: string; token?: Token; error?: string } | null>(null);
 
@@ -40,11 +40,11 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
     let live = true;
     (async () => {
       try {
-        const { tokens } = (await (await fetch("/api/tokens")).json()) as { tokens: Address[] };
+        const { tokens } = (await (await fetch("/api/tokens", { signal: AbortSignal.timeout(15_000) })).json()) as { tokens: Address[] };
         const list = await readHoldings(account, tokens);
         if (live) setHeld({ account, tokens: list });
       } catch {
-        if (live) setHeld({ account, tokens: [] }); // pasting an address still works
+        if (live) setHeld({ account, tokens: [], failed: true }); // pasting an address still works
       }
     })();
     return () => {
@@ -66,7 +66,7 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
         const [symbol, decimals, supply, balance] = await Promise.all([read("symbol"), read("decimals"), read("totalSupply"), publicClient.readContract({ address, abi: erc20Abi, functionName: "balanceOf", args: [account] })]);
         if (live) setRes({ key, token: { address, symbol: symbol as string, decimals: decimals as number, supply: supply as bigint, balance } });
       } catch (e) {
-        if (live) setRes({ key, error: e instanceof NftNotAllowedError ? "Only tokens and Uniswap V3 or V4 positions can be locked." : "That address is not a token on X Layer." });
+        if (live) setRes({ key, error: e instanceof NftNotAllowedError ? "Only tokens and Uniswap V3 or V4 positions can be locked." : noAnswer(e) ? "X Layer did not answer. Wait a few seconds and paste the address again." : "That address is not a token on X Layer." });
       }
     })();
     return () => {
@@ -106,7 +106,7 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
             ))}
           </ul>
         ) : (
-          <p className="p-4 text-sm leading-5 text-ink-2">{typed ? "Paste a full address to see the token here." : "None of the coins trading on X Layer are in this wallet. Paste your token's address above."}</p>
+          <p className="p-4 text-sm leading-5 text-ink-2">{typed ? "Paste a full address to see the token here." : held?.failed ? "Your coins could not be listed right now. Paste your token's address above." : "None of the coins trading on X Layer are in this wallet. Paste your token's address above."}</p>
         )}
       </div>
     </div>
@@ -154,7 +154,7 @@ export function AmountField({ token, market, text, onText, error }: { token: Tok
 
 /** V3 positions come from the wallet. V4 positions are entered by number. */
 export function PositionPicker({ account, picked, onPick }: { account: Address; picked: PickedPosition | null; onPick: (p: PickedPosition | null) => void }) {
-  const [found, setFound] = useState<{ account: Address; list: Position[] } | null>(null);
+  const [found, setFound] = useState<{ account: Address; list: Position[]; failed?: boolean } | null>(null);
   const [manager, setManager] = useState<Address>(NFT_MANAGERS.uniswapV4);
   const [idText, setIdText] = useState("");
   const [res, setRes] = useState<{ key: string; error?: string } | null>(null);
@@ -162,8 +162,8 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
   useEffect(() => {
     let live = true;
     readV3Positions(account)
-      .catch(() => [])
-      .then((list) => live && setFound({ account, list }));
+      .then((list) => live && setFound({ account, list }))
+      .catch(() => live && setFound({ account, list: [], failed: true }));
     return () => {
       live = false;
     };
@@ -178,7 +178,7 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
     publicClient
       .readContract({ address: manager, abi: erc721Abi, functionName: "ownerOf", args: [tokenId] })
       .then((owner) => live && setRes({ key, error: owner === account ? undefined : `This wallet does not own position ${tokenId}. ${shortAddress(owner)} does.` }))
-      .catch(() => live && setRes({ key, error: `There is no position ${tokenId} on this manager.` }));
+      .catch((e) => live && setRes({ key, error: noAnswer(e) ? "X Layer did not answer. Wait a few seconds and try again." : `There is no position ${tokenId} on this manager.` }));
     return () => {
       live = false;
     };
@@ -217,7 +217,7 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
               })}
             </ul>
           ) : (
-            <p className="p-4 text-sm leading-5 text-ink-2">No open V3 positions in this wallet. Enter a position number below.</p>
+            <p className="p-4 text-sm leading-5 text-ink-2">{found?.failed ? "Your positions could not be listed right now." : "No open V3 positions in this wallet."} Enter a position number below.</p>
           )}
         </div>
       </div>

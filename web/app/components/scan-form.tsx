@@ -113,6 +113,7 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
           autoCapitalize="off"
           autoCorrect="off"
           spellCheck={false}
+          data-1p-ignore
           enterKeyHint="go"
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${id}-err` : undefined}
@@ -129,7 +130,7 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
             setOpen(true);
             setActive((a) => (e.key === "ArrowDown" ? (a + 1) % hits.length : (a <= 0 ? hits.length : a) - 1));
           }}
-          className={`field ${compact ? "!min-h-11 pr-22 pl-11 text-base md:text-[15px]" : "!min-h-16 pr-36 pl-13 text-lg sm:pr-44"}`}
+          className={`field ${compact ? "!min-h-11 pr-22 pl-11 text-base md:text-[15px]" : "!min-h-16 pr-34 pl-12 text-base sm:pr-44 sm:pl-13 sm:text-lg"}`}
         />
         <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1.5">
           {!text && (

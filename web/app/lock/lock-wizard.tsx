@@ -16,7 +16,7 @@ import { buildProof } from "@/lib/vault/proof";
 import { readLock, readLockFee } from "@/lib/vault/read";
 import { shortAddress, txUrl } from "../components/address";
 import { ConnectButton } from "../components/connect";
-import { fmtAmount, fmtDate, fmtLeft, fmtPercent, fmtUsd } from "../components/format";
+import { fmtAmount, fmtDate, fmtPercent, fmtUsd } from "../components/format";
 import { isoOf, MIN_DAYS, percentOf } from "../components/proof";
 import { postUrl, shareText, telegramUrl } from "../components/share";
 import { LockedToken } from "../components/token-icon";
@@ -49,7 +49,7 @@ function Stepper({ step, reach, onGo }: { step: number; reach: number; onGo: (n:
       {STEPS.map((s, i) => (
         <li key={s}>
           <button type="button" disabled={i > reach} aria-current={i === step ? "step" : undefined} onClick={() => onGo(i)} className={`w-full cursor-pointer pt-3 pb-2 text-left text-[13px] leading-4 font-semibold disabled:cursor-default sm:text-sm ${i === step ? "text-ink" : "text-ink-2"}`}>
-            <span aria-hidden="true" className={`mb-2 block h-1 rounded-full ${i < reach ? "bg-ice" : i === step ? "bg-ink" : "bg-line"}`} />
+            <span aria-hidden="true" className={`mb-2 block h-1 rounded-full ${i === step ? "bg-ink" : i < step ? "bg-ice" : "bg-line"}`} />
             {s}
           </button>
         </li>
@@ -304,9 +304,9 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                 ))}
               </div>
               {!wallet ? (
-                <div className="rounded-control border border-dashed border-line-strong p-6 text-center">
+                <div className="py-8 text-center">
                   <p className="font-bold">Connect the wallet that holds it</p>
-                  <p className="mx-auto mt-1 mb-4 max-w-sm text-sm leading-5 text-ink-2">{kind === "token" ? "Your X Layer coins show up here, the ones you hold most of first." : "Your Uniswap V3 positions show up here. V4 positions are entered by number."}</p>
+                  <p className="mx-auto mt-1 mb-4 max-w-sm text-sm leading-5 text-ink-2">{kind === "token" ? "Your X Layer coins show up here, biggest share first." : "Your Uniswap V3 positions show up here. V4 positions are entered by number."}</p>
                   <ConnectButton className="btn btn-primary" label="Connect wallet" />
                 </div>
               ) : kind === "position" ? (
@@ -441,7 +441,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                     {quote?.priceUsd ? ` · ${fmtUsd(quote.priceUsd * Number(formatUnits(lockAmount, token.decimals)))}` : ""}
                   </Line>
                 )}
-                <Line k="Opens">{preset === "permanent" ? "Never" : `${fmtDate(isoOf(preview!))}, in ${fmtLeft(Number(preview!) - now)}`}</Line>
+                <Line k="Opens">{preset === "permanent" ? "Never" : fmtDate(isoOf(preview!))}</Line>
                 <Line k="Opens with">{preset === "permanent" ? "Nothing" : "Your key file only"}</Line>
                 <Line k="Key fingerprint">
                   <span className="font-mono text-[13px]">{shortAddress(keccak256(keys!.mlDsa))}</span>

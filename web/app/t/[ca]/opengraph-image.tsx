@@ -39,7 +39,7 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
   const locked = status.state === "locked" || status.state === "partly_locked";
   const head = locked ? `${fmtPercent(percent)} locked` : status.state === "unavailable" ? "Lock unknown" : status.state === "not_locked" && status.note ? "Under 1% locked" : "No lock found";
   const until = !locked ? null : judgement!.nearest === null ? "For good" : `Until ${fmtDate(isoOf(judgement!.nearest))}`;
-  const line = !locked ? "Nothing that counts stops the dev from selling" : kind === "quantum" ? "Only a post-quantum key opens it" : "Opens with the owner's wallet key";
+  const line = !locked ? "Nothing that counts stops the dev from selling" : quantum > 0 && quantum < percent ? "Part post-quantum key, part wallet key" : kind === "quantum" ? "Only a post-quantum key opens it" : "Opens with the owner's wallet key";
   return ogImage(
     <div style={{ display: "flex", width: "100%", alignItems: "center", gap: 72 }}>
       <OgLock logo={logo} letters={[...symbol].slice(0, 2).join("").toUpperCase()} kind={kind} state={status.state} size={262} />

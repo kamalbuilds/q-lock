@@ -32,7 +32,7 @@ export function OgLock({ logo, letters, kind, state, size }: { logo: string | nu
   const tone = TONE[kind];
   return (
     <div style={{ display: "flex", position: "relative", width: size, height: size * 1.5 }}>
-      <svg width={size * 1.4} height={size} viewBox="-20 0 140 100" style={{ position: "absolute", top: 0, left: -size * 0.2 }}>
+      <svg width={size * 1.4} height={size * 1.1} viewBox="-20 -10 140 110" style={{ position: "absolute", top: -size * 0.1, left: -size * 0.2 }}>
         <g transform={`rotate(${SWING[state]} 24 52)`}>
           <path d={SHACKLE} fill="none" stroke={tone} strokeWidth="11" strokeLinecap="round" strokeDasharray={state === "unavailable" ? "2 17" : undefined} />
         </g>

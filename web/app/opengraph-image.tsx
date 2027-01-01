@@ -10,7 +10,7 @@ export const contentType = "image/png";
 
 export default async function Image() {
   await connection();
-  const rows = (await readBoard()).rows.sort((a, b) => (b.value ?? -1) - (a.value ?? -1)).slice(0, 3);
+  const rows = (await readBoard()).rows.sort((a, b) => (b.liquidity ?? -1) - (a.liquidity ?? -1)).slice(0, 3);
   const logos = await Promise.all(rows.map((r) => logoData(r.token)));
   return ogImage(
     <div style={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "space-between" }}>

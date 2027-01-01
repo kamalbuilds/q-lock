@@ -32,8 +32,15 @@ const v3Abi = parseAbi([
   "function tokenOfOwnerByIndex(address owner, uint256 index) view returns (uint256)",
   "function positions(uint256 tokenId) view returns (uint96 nonce, address operator, address token0, address token1, uint24 fee, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 feeGrowthInside0LastX128, uint256 feeGrowthInside1LastX128, uint128 tokensOwed0, uint128 tokensOwed1)",
 ]);
-type Side = { address: Address; symbol: string };
+export type Side = { address: Address; symbol: string };
 export type Position = { tokenId: bigint; fee: number; pair: [Side, Side] };
+
+/** The two tokens inside one V3 position, whoever owns it now. */
+export async function readV3Pair(tokenId: bigint): Promise<[Side, Side]> {
+  const p = await publicClient.readContract({ address: NFT_MANAGERS.uniswapV3, abi: v3Abi, functionName: "positions", args: [tokenId] });
+  const side = async (raw: Address): Promise<Side> => ({ address: getAddress(raw), symbol: await publicClient.readContract({ address: raw, abi: erc20Abi, functionName: "symbol" }) });
+  return Promise.all([side(p[2]), side(p[3])]);
+}
 
 /** The wallet's newest Uniswap V3 positions that still hold liquidity. V4 keeps no list per owner, so those are entered by number. */
 export async function readV3Positions(account: Address): Promise<Position[]> {

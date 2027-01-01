@@ -1,27 +1,29 @@
 "use client";
 
-import { ArrowSquareOut, CheckCircle, WarningCircle } from "@phosphor-icons/react";
+import { ArrowSquareOut, CheckCircle, LinkSimple, TelegramLogo, WarningCircle, XLogo } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { erc20Abi, formatUnits, getAddress, isAddress, parseUnits } from "viem";
 import { unlockCall } from "@/lib/vault/calls";
-import { vaultAddress, VaultConfigError } from "@/lib/vault/config";
+import { NFT_MANAGERS, vaultAddress, VaultConfigError } from "@/lib/vault/config";
 import { unlockDigestForLock } from "@/lib/vault/digest";
 import { assertKeysFitLock, wipe, type Seeds } from "@/lib/vault/keys";
 import { buildProof } from "@/lib/vault/proof";
 import { readLock, type LockInfo } from "@/lib/vault/read";
 import { explorerUrl, shortAddress, txUrl } from "../../components/address";
 import { ConnectButton } from "../../components/connect";
-import { CopyButton } from "../../components/copy";
+import { copyText, CopyButton } from "../../components/copy";
 import { Countdown } from "../../components/countdown";
 import { fmtAmount, fmtDate } from "../../components/format";
 import { KeyChip } from "../../components/key-chip";
 import { isoOf } from "../../components/proof";
-import { LockedToken } from "../../components/token-icon";
+import { postUrl, telegramUrl } from "../../components/share";
+import { LockedToken, PairIcon } from "../../components/token-icon";
 import { useWallet } from "../../components/wallet-store";
 import { KeyOpener, type Opened } from "../key-opener";
+import { readV3Pair, type Side } from "../holdings";
 import { Err, Label, VAULT_SOON } from "../ui";
-import { plainError, publicClient, send } from "../wallet";
+import { noAnswer, plainError, publicClient, send } from "../wallet";
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 type Meta = { symbol: string; decimals: number };
@@ -29,6 +31,7 @@ type Meta = { symbol: string; decimals: number };
 export function ReleasePanel({ id }: { id: string }) {
   const [lock, setLock] = useState<LockInfo | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
+  const [pair, setPair] = useState<[Side, Side] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [now, setNow] = useState(0);
   const wallet = useWallet();
@@ -47,6 +50,8 @@ export function ReleasePanel({ id }: { id: string }) {
       const l = await readLock(publicClient, BigInt(id));
       if (!live) return;
       setLock(l);
+      // the pair is only a nicer name, so the page works without it
+      if (l.isNFT && l.token === NFT_MANAGERS.uniswapV3) void readV3Pair(l.tokenId).then((p) => live && setPair(p), () => {});
       if (!l.isNFT) {
         const [symbol, decimals] = await Promise.all([
           publicClient.readContract({ address: l.token, abi: erc20Abi, functionName: "symbol" }),
@@ -55,7 +60,7 @@ export function ReleasePanel({ id }: { id: string }) {
         if (live) setMeta({ symbol, decimals });
       }
     } catch (e) {
-      if (live) setLoadError(e instanceof VaultConfigError ? VAULT_SOON : "This lock could not be read. Check the number in the address, then reload.");
+      if (live) setLoadError(e instanceof VaultConfigError ? VAULT_SOON : noAnswer(e) ? "X Layer did not answer. Reload in a few seconds." : "This lock could not be read. Check the number in the address, then reload.");
     }
     })();
     const tick = () => setNow(nowSec());
@@ -141,7 +146,7 @@ export function ReleasePanel({ id }: { id: string }) {
     );
   if (!lock || !now) return <div className="skeleton h-80 rounded-panel" role="status" aria-label="Reading the lock" />;
 
-  const what = lock.isNFT ? `Uniswap position ${lock.tokenId}` : `${fmtAmount(lock.amount, decimals)} ${meta?.symbol ?? ""}`;
+  const what = lock.isNFT ? (pair ? `${pair[0].symbol} / ${pair[1].symbol} liquidity` : `Uniswap position ${lock.tokenId}`) : `${fmtAmount(lock.amount, decimals)} ${meta?.symbol ?? ""}`;
   const head = lock.released ? "Released" : lock.permanent ? "Locked for good" : early ? "Locked" : "Ready to open";
   const note = lock.released
     ? "Nothing is left in this lock."
@@ -150,14 +155,19 @@ export function ReleasePanel({ id }: { id: string }) {
       : early
         ? `Opens on ${fmtDate(isoOf(lock.unlockTime))}, and only with its key file.`
         : "The date has passed. The key file can open it now.";
+  const url = `${window.location.origin}${lock.isNFT ? `/lock/${lock.id}` : `/t/${lock.token}`}`;
+  const text = `${what} locked in Q-Lock ${lock.permanent ? "for good" : `until ${fmtDate(isoOf(lock.unlockTime))}`}. Opens only with a post-quantum key. A stolen wallet key can't.`;
 
   return (
     <div className="grid gap-4">
       <section className="panel p-5 md:p-8" aria-labelledby="lock-title">
         <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-9">
-          <LockedToken address={lock.isNFT ? null : lock.token} symbol={meta?.symbol} kind="quantum" state={lock.released ? "not_locked" : canOpen ? "partly_locked" : "locked"} size={112} />
+          <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released ? "not_locked" : canOpen ? "partly_locked" : "locked"} size={112} />
           <div className="min-w-0 flex-1">
-            {!lock.released && <KeyChip quantum />}
+            <div className="flex items-center gap-3">
+              {pair && <PairIcon a={pair[0]} b={pair[1]} />}
+              {!lock.released && <KeyChip quantum />}
+            </div>
             <h1 id="lock-title" className="mt-2 text-[32px] leading-9 font-extrabold tracking-[-0.03em] break-words md:text-[40px] md:leading-11">
               {lock.released ? head : what}
             </h1>
@@ -171,7 +181,7 @@ export function ReleasePanel({ id }: { id: string }) {
         )}
         <dl className="mt-6 grid gap-x-6 gap-y-3 border-t border-line pt-5 text-sm sm:grid-cols-3">
           <div>
-            <dt className="text-ink-2">{lock.isNFT ? "Position manager" : "Token"}</dt>
+            <dt className="text-ink-2">{lock.isNFT ? `Position ${lock.tokenId}` : "Token"}</dt>
             <dd className="flex items-center">
               <a className="link font-mono text-[13px]" href={explorerUrl(lock.token)} target="_blank" rel="noopener noreferrer">
                 {shortAddress(lock.token)}
@@ -194,11 +204,26 @@ export function ReleasePanel({ id }: { id: string }) {
             <dd className="flex min-h-8 items-center font-semibold">{lock.dual ? "ML-DSA-65 and SLH-DSA" : "ML-DSA-65"}</dd>
           </div>
         </dl>
-        {!lock.isNFT && (
-          <Link className="btn btn-secondary btn-sm mt-5" href={`/t/${lock.token}`}>
-            Public proof
-          </Link>
-        )}
+        <div className="mt-5 flex flex-wrap gap-2">
+          {!lock.isNFT && (
+            <Link className="btn btn-secondary btn-sm" href={`/t/${lock.token}`}>
+              Public proof
+            </Link>
+          )}
+          {!lock.released && (
+            <>
+              <a className="btn btn-secondary btn-sm" href={postUrl(text, url)} target="_blank" rel="noopener noreferrer">
+                <XLogo size={18} weight="bold" aria-hidden="true" /> Post on X
+              </a>
+              <a className="btn btn-secondary btn-sm" href={telegramUrl(text, url)} target="_blank" rel="noopener noreferrer">
+                <TelegramLogo size={18} weight="fill" aria-hidden="true" /> Telegram
+              </a>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyText(url, "Link")}>
+                <LinkSimple size={18} aria-hidden="true" /> Copy link
+              </button>
+            </>
+          )}
+        </div>
       </section>
 
       {result ? (

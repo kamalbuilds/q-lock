@@ -172,6 +172,12 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
   const kind: LockKind = status.state === "unavailable" ? "unknown" : kindOf(percent, proof.quantumPercent);
   const locked = status.state === "locked" || status.state === "partly_locked";
   const { head, text } = verdict(proof, tag);
+  const chips = (
+    <>
+      {proof.quantumPercent > 0 && <KeyChip quantum />}
+      {percent > proof.quantumPercent && <KeyChip quantum={false} />}
+    </>
+  );
   const counted = proof.locks.filter((l) => !l.skip);
   const others = proof.locks.filter((l) => l.skip);
   const ask = `Dev of ${tag}: holders cannot see a lock on your supply. Lock it with Q-Lock so everyone can check.`;
@@ -212,15 +218,15 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
                   <LockedToken address={address} symbol={symbol} kind={kind} state={status.state} size={156} />
                 </span>
                 {locked && (
-                  <span className="pb-1 sm:hidden">
-                    <KeyChip quantum={kind === "quantum"} />
+                  <span className="flex flex-col items-start gap-2 pb-1 sm:hidden">
+                    {chips}
                   </span>
                 )}
               </div>
               <div className="min-w-0 flex-1">
                 {locked && (
-                  <span className="mb-3 hidden sm:inline-block">
-                    <KeyChip quantum={kind === "quantum"} />
+                  <span className="mb-3 hidden gap-2 sm:flex">
+                    {chips}
                   </span>
                 )}
                 <h2 id="verdict" className={`text-[40px] leading-[1.05] font-extrabold tracking-[-0.03em] md:text-[56px] ${kind === "quantum" ? "text-ice" : kind === "none" ? "text-down" : ""}`}>
