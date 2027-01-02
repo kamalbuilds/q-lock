@@ -54,7 +54,7 @@ Buy is neutral and the same on every coin. On a coin with no lock, "Ask the dev 
 
 ## Numbers
 
-Dollars compact ($2.9K), shares with one decimal from 10% up. A number nobody reports is shown as `--` or left out. A sum with unpriced rows says how many were priced. "No lock found" names the lockers that were read.
+Dollars compact ($2.9K), shares with one decimal from 10% up. A number nobody reports is shown as `--` or left out. A sum with unpriced rows says how many were priced. "No supply lock found" names the lockers that were read.
 
 ## Motion
 

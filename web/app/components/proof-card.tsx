@@ -12,7 +12,7 @@ import { TimeLeft } from "./countdown";
 import { fmtAmount, fmtDate, fmtLeft, fmtPercent, fmtTime, fmtUsd, NONE } from "./format";
 import { KeyCompare } from "./key-compare";
 import { bytesOf } from "./key-plate";
-import { isLoose, isoOf, kindOf, lockingWallets, MIN_DAYS, MIN_PERCENT, percentOf } from "./proof";
+import { isLoose, isoOf, kindOf, lockingWallets, LOOKED_FOR, MIN_DAYS, MIN_PERCENT, NOT_READ, percentOf } from "./proof";
 import { mixedText, postUrl, shareText } from "./share";
 import { ShareButton } from "./share-button";
 import { SharePanel } from "./share-panel";
@@ -391,7 +391,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
               <div className={`grid gap-x-4 md:flex ${mixed ? "grid-cols-3 md:gap-x-10" : "grid-cols-2 md:gap-x-12"}`}>{figures}</div>
             ) : (
               <p className={`text-[28px] leading-8 font-bold tracking-[-0.02em] md:text-[40px] md:leading-11 `}>
-                {noLock ? (status.note ? `Under ${MIN_PERCENT}% locked` : "No lock found") : "Could not read the locks"}
+                {noLock ? (status.note ? `Under ${MIN_PERCENT}% locked` : "No supply lock found") : "Could not read the locks"}
               </p>
             )}
           </div>
@@ -437,7 +437,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
         {noLock && (
           <div className="mt-3">
             <p className="max-w-2xl text-base leading-6 text-ink-2">
-              {status.note ?? `We looked in Q-Lock and PinkLock for ${MIN_PERCENT}% of supply or more, locked for ${MIN_DAYS} days or longer.`}
+              {status.note ?? LOOKED_FOR} {NOT_READ}
             </p>
             <section aria-labelledby="launch" className="mt-6">
               <h2 id="launch" className="sr-only">
