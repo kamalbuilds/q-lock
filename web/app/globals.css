@@ -14,6 +14,8 @@
   --color-ink-3: #868e97;
   --color-ice: #8cd4ff;
   --color-ice-ink: #06202e;
+  --color-ice-panel: #0e1c25;
+  --color-ice-panel-hover: #12242f;
   --color-steel: #c6ccd4;
   --color-up: #35bf63;
   --color-down: #f4587c;
@@ -67,7 +69,11 @@ p { text-wrap: pretty; }
 dialog::backdrop { background: rgb(5 6 8 / 0.72); }
 
 @layer components {
-  /* the gutter every zone shares */
+  /* the column every page but the header sits in */
+  .page { width: 100%; max-width: 1248px; margin-inline: auto; padding-inline: 16px; }
+  @media (width >= 48rem) { .page { padding-inline: 24px; } }
+
+  /* the header and the bar under it run the full width */
   .gut { padding-inline: 16px; }
   @media (width >= 80rem) { .gut { padding-inline: 24px; } }
 

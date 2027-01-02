@@ -3,8 +3,9 @@ import { erc20Abi, formatUnits, parseAbi, type Address, type Hex } from "viem";
 import { client, type TokenScan } from "@/lib/scan";
 import { vaultAbi } from "@/lib/vault/abi";
 import { CHAIN_ID, NFT_MANAGERS, positionKind, VaultConfigError, vaultAddress } from "@/lib/vault/config";
+import { signedLock, type SignedLock } from "@/lib/vault/onchain";
 import { findLockEvent, findLockTx, readAllLocks, readTokenLocks, type AllLocks, type LockInfo } from "@/lib/vault/read";
-import { readListed, trendingCoins, type Listed } from "@/lib/market";
+import { readListed, type Market } from "@/lib/market";
 import { readPinkSnapshot, readPinkToken, RETRY_MS, schedule, type PinkSchedule } from "@/lib/pinklock";
 import { unanswered } from "@/lib/rpc";
 import { shortAddress } from "./address";
@@ -21,7 +22,7 @@ export type LockView = LockLike & {
   tx: Hex | null;
   /** unix seconds the lock was made, null when its block could not be read */
   madeAt: bigint | null;
-  pq?: { id: bigint; hash: Hex; dual: boolean; at: bigint; ours: boolean };
+  pq?: { id: bigint; hash: Hex; creator: Address; dual: boolean; at: bigint; ours: boolean; /** null until its transaction is read, or when the lock came through another contract */ signed: SignedLock | null };
   pink?: { id: bigint; owner: Address; schedule: PinkSchedule };
 };
 
@@ -36,6 +37,13 @@ const unreadable = (what: string, e: unknown): Source => {
 
 /** The vault's deployer. Locks it made are ours, and the pages say so. */
 const vaultAdmin = (vault: Address) => client.readContract({ address: vault, abi: vaultAbi, functionName: "ADMIN" });
+
+/** The key and signature in the transaction that made a lock. Null when they cannot be read: the fingerprint still identifies the key. */
+const readSigned = (hash: Hex, lock: { mlDsaPkHash: Hex; creator: Address }, vault: Address) =>
+  client.getTransaction({ hash }).then(
+    (t) => signedLock(t.input, lock, vault),
+    (e) => (console.error("lock transaction", hash, e), null),
+  );
 
 /** Where to read the vault's verified source, or null unless Sourcify confirms a match. Next keeps the answer for 10 minutes. */
 export async function verifiedSource(vault: Address): Promise<string | null> {
@@ -80,7 +88,7 @@ async function qlockSource(token: Address, now: bigint): Promise<Source> {
         skip: skipReason({ amount: l.amount, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted }, now),
         tx: null,
         madeAt: null,
-        pq: { id: l.id, hash: l.mlDsaPkHash, dual: l.dual, at: l.lockedAtBlock, ours: l.creator === admin },
+        pq: { id: l.id, hash: l.mlDsaPkHash, creator: l.creator, dual: l.dual, at: l.lockedAtBlock, ours: l.creator === admin, signed: null },
       }))
       .sort((a, b) => Number(a.skip !== null) - Number(b.skip !== null) || Number(b.pq!.id - a.pq!.id));
     const shown = views.slice(0, SHOWN);
@@ -91,6 +99,8 @@ async function qlockSource(token: Address, now: bigint): Promise<Source> {
       v.tx = tx.status === "fulfilled" ? tx.value : null;
       v.madeAt = at.status === "fulfilled" ? at.value.timestamp : null;
     });
+    // the page draws one key, the one of the first lock listed
+    if (shown[0]?.tx) shown[0].pq!.signed = await readSigned(shown[0].tx, { mlDsaPkHash: shown[0].pq!.hash, creator: shown[0].pq!.creator }, vault);
     return { ok: true, block, locks: views };
   } catch (e) {
     return unreadable("The Q-Lock vault", e);
@@ -152,8 +162,6 @@ export type BoardRow = {
   symbol: string | null;
   /** share of supply in locks that count, 0 when none was found */
   percent: number;
-  /** a locker did not answer, so "no lock" would be a guess */
-  unread: boolean;
   /** the part of percent that only a post-quantum key opens */
   quantum: number;
   lockers: Locker[];
@@ -164,7 +172,7 @@ export type BoardRow = {
   vesting: boolean;
   /** dollars, null when nobody quotes a price */
   value: number | null;
-  market: Listed | null;
+  market: Market | null;
 };
 export type Side = { address: Address; symbol: string };
 export type PositionRow = { key: string; id: bigint; kind: string; tokenId: bigint; pair: [Side, Side] | null; unlockTime: bigint; permanent: boolean; tx: Hex | null };
@@ -172,11 +180,9 @@ export type PositionRow = { key: string; id: bigint; kind: string; tokenId: bigi
 export type VaultRow = { id: bigint; token: Address; symbol: string | null; what: string; unlockTime: bigint; permanent: boolean; released: boolean; ours: boolean; isNFT: boolean; tx: Hex };
 export type Board = {
   /** null until the vault address is set, or when the vault did not answer */
-  vault: { address: Address; total: bigint; block: bigint; rows: VaultRow[] } | null;
+  vault: { address: Address; total: bigint; block: bigint; rows: VaultRow[]; /** the newest lock's public key */ key: { name: string; publicKey: Hex } | null } | null;
   /** every coin with a lock that counts */
   rows: BoardRow[];
-  /** the coins traded most right now, locked or not. Empty when the market source did not answer. */
-  hot: BoardRow[];
   positions: PositionRow[];
   /** unix seconds: ages and "soon" are measured from here, so a cached page agrees with itself */
   readAt: number;
@@ -286,8 +292,7 @@ async function buildBoard(): Promise<Board> {
   };
 
   const vault = vaultOrNull();
-  const [q, snap, trending] = await Promise.allSettled([vault ? vaultLocks(vault) : Promise.resolve(null), readPinkSnapshot(), trendingCoins()]);
-  const { coins: hits, listed: known } = trending.status === "fulfilled" ? trending.value : { coins: [], listed: new Map<Address, Listed>() };
+  const [q, snap] = await Promise.allSettled([vault ? vaultLocks(vault) : Promise.resolve(null), readPinkSnapshot()]);
   if (q.status === "rejected") {
     console.error("Q-Lock vault", q.reason);
     complete = false;
@@ -314,7 +319,7 @@ async function buildBoard(): Promise<Board> {
     }
   }
 
-  const tokens = [...new Set([...byToken.keys(), ...hits.map((h) => h.address)])];
+  const tokens = [...byToken.keys()];
   const info = await client.multicall({
     allowFailure: true,
     contracts: tokens.flatMap((address) => [
@@ -339,7 +344,7 @@ async function buildBoard(): Promise<Board> {
     const [supply, symbol, name, token0, decimals] = facts;
     // A liquidity token's supply is the pool's, not the project's, so its share says nothing about the dev's coins.
     if (token0.status === "success" || supply.status !== "success") return;
-    const c = byToken.get(token) ?? { token, locks: [], vesting: false };
+    const c = byToken.get(token)!;
     const total = supply.result as bigint;
     const j = judge(c.locks, total, now);
     drafts.set(token, {
@@ -348,7 +353,6 @@ async function buildBoard(): Promise<Board> {
         name: name.status === "success" ? (name.result as string) : null,
         symbol: symbol.status === "success" ? (symbol.result as string) : null,
         percent: j.percent,
-        unread: !complete && j.percent < MIN_PERCENT,
         quantum: judge(c.locks.filter((l) => l.locker === "Q-Lock"), total, now).percent,
         lockers: [...new Set(c.locks.map((l) => l.locker))],
         nearest: j.nearest,
@@ -360,29 +364,27 @@ async function buildBoard(): Promise<Board> {
   });
   // no cut here: the totals and the liquidity order need every token that counts
   const ranked = [...drafts.values()].filter((d) => d.row.percent >= MIN_PERCENT).sort((a, b) => b.row.percent - a.row.percent);
-  const busy = hits.flatMap((h) => drafts.get(h.address) ?? []);
-  const listed = [...new Set([...ranked, ...busy].map((d) => d.row.token))];
-  const markets = await readListed(listed, known);
-  const finish = ({ row, amount }: Draft): BoardRow => {
+  const markets = await readListed(ranked.map((d) => d.row.token));
+  const rows = ranked.map(({ row, amount }): BoardRow => {
     const market = markets.get(row.token) ?? null;
     return { ...row, market, value: market?.priceUsd && amount !== null ? market.priceUsd * amount : null };
-  };
-  const rows = ranked.map(finish);
-  const hot = busy.map(finish);
+  });
 
   let own: Board["vault"] = null;
   let positions: PositionRow[] = [];
   if (vault && q.status === "fulfilled" && q.value) {
     const [newest, held] = await Promise.all([vaultRows(vault, q.value.locks), positionRows(vault, q.value.locks, now)]);
-    own = { address: vault, total: q.value.total, block: q.value.block, rows: newest };
+    const last = newest.find((r) => !r.isNFT && !r.released);
+    const signed = last && (await readSigned(last.tx, q.value.locks.find((l) => l.id === last.id)!, vault));
+    own = { address: vault, total: q.value.total, block: q.value.block, rows: newest, key: signed ? { name: last.symbol ?? shortAddress(last.token), publicKey: signed.publicKey } : null };
     positions = held;
   }
-  return { vault: own, rows, hot, positions, readAt: Number(now), block: snap.status === "fulfilled" ? snap.value.block : null, complete };
+  return { vault: own, rows, positions, readAt: Number(now), block: snap.status === "fulfilled" ? snap.value.block : null, complete };
 }
 
 /**
  * The board every page shares. Cached, so the home page is served with its rows in it and refreshed behind the visitor once a minute.
- * A partial read says it is partial, and it or one without trending coins is replaced after 30 seconds.
+ * A partial read says it is partial, and it or one without any price is replaced after 30 seconds.
  */
 export async function readBoard(): Promise<Board> {
   "use cache";
@@ -391,9 +393,9 @@ export async function readBoard(): Promise<Board> {
     b = await buildBoard();
   } catch (e) {
     console.error("board", e);
-    b = { vault: null, rows: [], hot: [], positions: [], readAt: Math.floor(Date.now() / 1000), block: null, complete: false };
+    b = { vault: null, rows: [], positions: [], readAt: Math.floor(Date.now() / 1000), block: null, complete: false };
   }
-  cacheLife(b.complete && b.hot.length && b.hot.every((r) => r.market) ? { stale: 60, revalidate: 60, expire: 3600 } : { stale: 0, revalidate: RETRY_MS / 1000, expire: 60 });
+  cacheLife(b.complete && b.rows.some((r) => r.market) ? { stale: 60, revalidate: 60, expire: 3600 } : { stale: 0, revalidate: RETRY_MS / 1000, expire: 60 });
   return b;
 }
 

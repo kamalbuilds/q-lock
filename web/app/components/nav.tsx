@@ -1,11 +1,11 @@
 "use client";
 
-import { Coins, LockKey, Plus } from "@phosphor-icons/react";
+import { LockKey, Plus, Ranking } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const TABS = [
-  { href: "/", label: "Market", icon: Coins, on: (p: string) => p === "/" || p.startsWith("/t/") },
+  { href: "/", label: "Board", icon: Ranking, on: (p: string) => p === "/" || p.startsWith("/t/") },
   { href: "/lock", label: "Lock", icon: Plus, on: (p: string) => p === "/lock" },
   { href: "/locks", label: "My locks", icon: LockKey, on: (p: string) => p === "/locks" || p.startsWith("/lock/") },
 ];

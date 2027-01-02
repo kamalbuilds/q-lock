@@ -5,7 +5,7 @@ import Link from "next/link";
 import { cache, Suspense } from "react";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import { getAddress } from "viem";
-import { readListed, readMarket, type Market } from "@/lib/market";
+import { readMarket, type Market } from "@/lib/market";
 import { ScanError, scanToken, type TokenScan } from "@/lib/scan";
 import { NFT_MANAGERS } from "@/lib/vault/config";
 import { diagnoseAddress, shortAddress } from "../../components/address";
@@ -86,7 +86,7 @@ async function Result({ params }: Props) {
   const raw = safeDecode((await params).ca);
   const d = diagnoseAddress(raw);
   let scan: TokenScan | null = null;
-  let read: { proof: Proof; market: Market | null; positions: PositionRow[]; openedAt: number | null } | null = null;
+  let read: { proof: Proof; market: Market | null; positions: PositionRow[] } | null = null;
   let now = 0n;
   let problem: { title: string; text: string; retry: boolean } | null = null;
   if (!d.ok) problem = { title: "That is not an address", text: d.message, retry: false };
@@ -96,8 +96,8 @@ async function Result({ params }: Props) {
     try {
       ({ scan, now } = await scanOnce(d.address));
       const token = getAddress(scan.address);
-      const [proof, market, positions, listed] = await Promise.all([proofOnce(scan, now), readMarket(token), readTokenPositions(token, now), readListed([token])]);
-      read = { proof, market, positions, openedAt: listed.get(token)?.openedAt ?? null };
+      const [proof, market, positions] = await Promise.all([proofOnce(scan, now), readMarket(token), readTokenPositions(token, now)]);
+      read = { proof, market, positions };
     } catch (e) {
       if (!(e instanceof ScanError)) throw e;
       const m = SCAN_ERRORS[e.code];

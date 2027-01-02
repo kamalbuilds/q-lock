@@ -1,58 +1,35 @@
+import { MIN_PERCENT } from "./proof.ts";
 import type { BoardRow } from "./vault-data";
 
-export type Tab = "hot" | "locked" | "soon" | "quantum";
-export type SortKey = "age" | "change" | "cap" | "liquidity" | "volume" | "trades" | "percent" | "nearest";
+export type Order = "share" | "soonest" | "longest" | "value";
 
-/** A month: what "unlocking soon" means. */
-const SOON = 30 * 86_400;
+/** Dollars in the pools under which a coin cannot really be traded, so its lock protects nobody yet. */
+export const REAL_POOL = 1000;
 
-/** Buys and sells together, null when nobody counted them. */
-export const tradesOf = (m: BoardRow["market"]) => (m?.buys24h == null || m.sells24h === null ? null : m.buys24h + m.sells24h);
-
-const VALUE: Record<SortKey, (r: BoardRow) => number | null> = {
-  // newest first when going up: the time since it opened is what the column shows
-  age: (r) => (r.market?.openedAt ? -r.market.openedAt : null),
-  change: (r) => r.market?.change24h ?? null,
-  cap: (r) => r.market?.marketCapUsd ?? r.market?.fdvUsd ?? null,
-  liquidity: (r) => r.market?.liquidityUsd ?? null,
-  volume: (r) => r.market?.volume24hUsd ?? null,
-  trades: (r) => tradesOf(r.market),
-  percent: (r) => (r.unread ? null : r.percent),
-  // a lock that never opens comes after every dated one, a coin without a lock has no date at all
-  nearest: (r) => (r.locks === 0 ? null : r.nearest === null ? Infinity : Number(r.nearest)),
+/** Permanent locks have no date: they open after every dated one. */
+const date = (r: BoardRow) => (r.nearest === null ? Infinity : Number(r.nearest));
+const VALUE: Record<Order, (r: BoardRow) => number> = {
+  share: (r) => -r.percent,
+  soonest: date,
+  longest: (r) => -date(r),
+  value: (r) => -(r.value ?? -1),
 };
 
-/** Which way a column sorts on the first press: dates and ages from the closest, amounts from the largest. */
-export const dirOf = (key: SortKey) => key === "nearest" || key === "age";
-
-/** Sorted copy. Rows without the number go last whichever way it is sorted. */
-export function arrange(rows: BoardRow[], key: SortKey, up: boolean): BoardRow[] {
-  const v = VALUE[key];
-  return [...rows].sort((a, b) => {
-    const [x, y] = [v(a), v(b)];
-    if (x === y) return 0;
-    if (x === null) return 1;
-    if (y === null) return -1;
-    return (x < y ? -1 : 1) * (up ? 1 : -1);
-  });
-}
-
-/** What each list is sorted by before anyone touches a column. */
-export const FIRST: Record<Tab, { key: SortKey; up: boolean }> = {
-  hot: { key: "volume", up: false },
-  locked: { key: "percent", up: false },
-  soon: { key: "nearest", up: true },
-  quantum: { key: "percent", up: false },
+/** Sorted copy, the larger share first between equals. */
+export const arrange = (rows: BoardRow[], order: Order): BoardRow[] => {
+  const v = VALUE[order];
+  return [...rows].sort((a, b) => (v(a) === v(b) ? b.percent - a.percent : v(a) < v(b) ? -1 : 1));
 };
-/** Dollars in the pool under which a coin cannot really be traded, so its lock protects nobody. */
-const REAL_POOL = 1000;
 
-export function inTab(tab: Tab, rows: BoardRow[], hot: BoardRow[], readAt: number): BoardRow[] {
-  const { key, up } = FIRST[tab];
-  if (tab === "hot") return arrange(hot, key, up);
-  if (tab === "soon") return arrange(rows.filter((r) => r.nearest !== null && Number(r.nearest) - readAt <= SOON), key, up);
-  if (tab === "quantum") return arrange(rows.filter((r) => r.quantum > 0), key, up);
-  const real = (r: BoardRow) => (r.market?.liquidityUsd ?? 0) >= REAL_POOL;
-  const all = arrange(rows, key, up);
-  return [...all.filter(real), ...all.filter((r) => !real(r))];
+/**
+ * The board's three groups, each in the chosen order. Coins with a real share behind a post-quantum key lead. Coins with next to
+ * nothing in their pools, or that no market source knows, come last. When no source answered for any coin, none is called empty.
+ */
+export function groups(rows: BoardRow[], order: Order): { quantum: BoardRow[]; wallet: BoardRow[]; thin: BoardRow[] } {
+  const all = arrange(rows, order);
+  const quoted = rows.some((r) => r.market);
+  const quantum = all.filter((r) => r.quantum >= MIN_PERCENT);
+  const rest = all.filter((r) => r.quantum < MIN_PERCENT);
+  const real = (r: BoardRow) => !quoted || (r.market?.liquidityUsd ?? 0) >= REAL_POOL;
+  return { quantum, wallet: rest.filter(real), thin: rest.filter((r) => !real(r)) };
 }

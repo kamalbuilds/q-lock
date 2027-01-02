@@ -1,23 +1,23 @@
 import { ArrowSquareOut, Lightning, ShieldCheck, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import type { ReactNode } from "react";
+import type { Hex } from "viem";
 import type { Market } from "@/lib/market";
 import { PINKLOCK } from "@/lib/pinklock";
 import type { TokenScan } from "@/lib/scan";
 import { explorerUrl, okxBuyUrl, okxTokenUrl, shortAddress, txUrl } from "./address";
+import { AskChain } from "./ask-chain";
 import { PositionLine } from "./board";
 import { CopyButton } from "./copy";
 import { Countdown, TimeLeft } from "./countdown";
-import { PriceChart } from "./chart";
-import { fmtAge, fmtAmount, fmtChange, fmtDate, fmtPercent, fmtPrice, fmtTime, fmtUsd, NONE, toneOf } from "./format";
+import { fmtAmount, fmtDate, fmtPercent, fmtTime, fmtUsd, NONE } from "./format";
 import { KeyChip } from "./key-chip";
+import { bytesOf, KeyPlate } from "./key-plate";
 import { isoOf, kindOf, MIN_DAYS, MIN_PERCENT, percentOf } from "./proof";
 import { postUrl, shareText } from "./share";
 import { ShareButton } from "./share-button";
 import { SharePanel } from "./share-panel";
 import { SupplyBar, SupplyLegend } from "./supply-bar";
-import { Tabs } from "./tabs";
-import { LockedToken, TokenIcon, type LockKind } from "./token-icon";
-import { Trades } from "./trades";
+import { LockedToken, type LockKind } from "./token-icon";
 import type { LockView, PositionRow, Proof } from "./vault-data";
 import { VaultLine } from "./vault-line";
 
@@ -74,7 +74,7 @@ function LockRow({ v, scan, now, url, price }: { v: LockView; scan: TokenScan; n
   const text = lockText(v, scan, now);
   const usd = price !== null ? price * Number(v.amount) * 10 ** -decimals : null;
   return (
-    <li className={`gut grid gap-3 border-b border-line py-4 ${LCOLS}`}>
+    <li className={`grid gap-3 border-t border-line py-4 ${LCOLS}`}>
       <div>
         <p className="text-base leading-5 font-semibold">{fmtAmount(v.amount, decimals)}</p>
         <p className="mt-1 text-xs leading-4 text-ink-3">
@@ -107,35 +107,11 @@ function LockRow({ v, scan, now, url, price }: { v: LockView; scan: TokenScan; n
         )}
       </div>
       <div className="flex gap-4 lg:flex-col lg:items-end lg:gap-0">
-        {v.tx && <Out href={txUrl(v.tx)}>Transaction</Out>}
+        {v.tx && <Out href={txUrl(v.tx)}>Lock transaction</Out>}
         {v.pink && <Out href={explorerUrl(PINKLOCK)}>PinkLock</Out>}
         {text && <Out href={postUrl(text, url)}>Post</Out>}
       </div>
     </li>
-  );
-}
-
-/** Price, then the numbers beside it, in the order OKX shows them. */
-function MarketStrip({ m, age }: { m: Market | null; age: number | null }) {
-  const cells: [string, string, string?, boolean?][] = [
-    m?.fdvUsd && m.marketCapUsd === null ? ["FDV", fmtUsd(m.fdvUsd), "text-warn"] : ["Market cap", fmtUsd(m?.marketCapUsd ?? null), "text-warn"],
-    ["Liquidity", fmtUsd(m?.liquidityUsd ?? null)],
-    ["24h volume", fmtUsd(m?.volume24hUsd ?? null)],
-    ["1h", fmtChange(m?.change1h ?? null), toneOf(m?.change1h)],
-  ];
-  if (m?.holders) cells.push(["Holders", m.holders.toLocaleString("en-US")]);
-  if (age !== null) cells.push(["Age", fmtAge(age), undefined, true]);
-  if (m) cells.push(["Source", m.source, undefined, true]);
-  return (
-    <dl className="stat flex gap-6 overflow-x-auto [scrollbar-width:none] xl:gap-8">
-      {/* a phone has the age beside the address and the source over the chart */}
-      {cells.map(([k, v, c, wide]) => (
-        <div key={k} className={wide ? "max-sm:hidden" : undefined}>
-          <dt>{k}</dt>
-          <dd className={c}>{v}</dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 
@@ -156,28 +132,96 @@ function verdict(p: Proof, tag: string): { head: string; text: string } {
   return { head: `${fmtPercent(s.lockedPercent)} locked`, text: `${s.unlocksAt === null ? "Locked for good." : `Nobody can sell this part ${until}.`} ${key}` };
 }
 
-/** Who holds the coin, only what the market source reports. */
-function Holders({ m }: { m: Market | null }) {
-  const cells: [string, string][] = [];
-  if (m?.top10Percent) cells.push(["Top 10 wallets", fmtPercent(m.top10Percent)]);
-  if (m?.devPercent != null) cells.push(["Dev wallet", fmtPercent(m.devPercent)]);
-  if (m?.holders) cells.push(["Holders", m.holders.toLocaleString("en-US")]);
-  if (!cells.length) return null;
+/** How far along a lock is: from the day it was made, past today, to the day it opens. */
+function Term({ made, opens, now }: { made: bigint; opens: bigint; now: bigint }) {
+  const done = Math.min(100, Math.max(0, Number(((now - made) * 1000n) / (opens - made || 1n)) / 10));
   return (
-    <dl className="stat grid grid-cols-3 gap-4 border-t border-line p-4 xl:px-6">
-      {cells.map(([k, v]) => (
-        <div key={k}>
-          <dt>{k}</dt>
-          <dd>{v}</dd>
-        </div>
-      ))}
-    </dl>
+    <div>
+      <div aria-hidden="true" className="relative h-1.5 rounded-full bg-raised">
+        <span className="absolute inset-y-0 left-0 rounded-full bg-line-strong" style={{ width: `${done}%` }} />
+        <span className="absolute top-1/2 h-3.5 w-1 -translate-1/2 rounded-full bg-ink" style={{ left: `clamp(2px, ${done}%, 100% - 2px)` }} />
+      </div>
+      <p className="mt-2 flex justify-between text-xs leading-4 text-ink-3">
+        <span>Locked {fmtDate(isoOf(made))}</span>
+        <span>Opens {fmtDate(isoOf(opens))}</span>
+      </p>
+    </div>
   );
 }
 
-type Props = { scan: TokenScan; proof: Proof; market: Market | null; positions: PositionRow[]; openedAt: number | null; origin: string; now: bigint; vault: string | null };
+/** The thing that opens the lock, drawn. This is the part no market page has. */
+function TheKey({ lock, token, symbol }: { lock: LockView; token: string; symbol: string }) {
+  if (!lock.pq) {
+    const owner = lock.pink!.owner.toLowerCase() as Hex;
+    return (
+      <section aria-labelledby="key" className="rounded-panel bg-panel p-4 md:p-6">
+        <h2 id="key" className="text-xl font-bold">
+          One wallet opens this lock
+        </h2>
+        <p className="mt-1 max-w-xl text-ink-2">On the date, whoever controls the wallet below takes the tokens. That is the dev, or anyone who got hold of the dev&apos;s seed phrase.</p>
+        <div className="mt-5">
+          <KeyPlate hex={owner} tone="wallet" label="The owner's wallet address, 20 bytes drawn as 20 cells" />
+          <p className="mt-3 flex items-center gap-1">
+            <Address a={lock.pink!.owner} full />
+          </p>
+        </div>
+        <div className="mt-6 rounded-control bg-ice-panel p-4 md:flex md:items-center md:justify-between md:gap-6">
+          <p className="text-ink-2">
+            <strong className="block font-semibold text-ice">Are you the dev?</strong>A Q-Lock on {symbol} needs a 1,952 byte post-quantum key instead. Losing the wallet would not open it.
+          </p>
+          <a className="btn btn-primary max-md:mt-3 max-md:w-full" href={`/lock?token=${token}`}>
+            <ShieldCheck size={16} weight="fill" aria-hidden="true" /> Lock with Q-Lock
+          </a>
+        </div>
+      </section>
+    );
+  }
+  const { signed, hash, dual } = lock.pq;
+  return (
+    <section aria-labelledby="key" className="rounded-panel bg-ice-panel p-4 md:p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <h2 id="key" className="text-xl font-bold text-ice">
+          {lock.permanent ? "Not even this key opens it" : "Only this key opens it"}
+        </h2>
+        {signed && <p className="text-ink-2">ML-DSA-65 public key, {bytesOf(signed.publicKey)} bytes</p>}
+      </div>
+      <p className="mt-1 max-w-xl text-ink-2">
+        {lock.permanent ? "This lock is permanent, so the vault refuses every release." : `The dev's wallet cannot release it, and neither can anyone who steals that wallet.${dual ? " It also needs a second signature, SLH-DSA, built on different mathematics." : ""}`}
+      </p>
+      {signed && (
+        <div className="mt-5">
+          <KeyPlate hex={signed.publicKey} tone="quantum" label="The lock's ML-DSA-65 public key, 1,952 bytes drawn as 1,952 cells" />
+        </div>
+      )}
+      <div className="mt-5 grid gap-5 md:grid-cols-2 md:gap-8">
+        <div className="min-w-0">
+          <h3 className="font-semibold">Fingerprint</h3>
+          <p className="mt-1 font-mono text-xs leading-5 break-all text-ink-2">{hash}</p>
+          <p className="mt-2 flex flex-wrap gap-2">
+            <span className="-ml-1 inline-flex items-center text-xs text-ink-3">
+              <CopyButton text={hash} what="Key fingerprint" /> Fingerprint
+            </span>
+            {signed && (
+              <span className="inline-flex items-center text-xs text-ink-3">
+                <CopyButton text={signed.publicKey} what="Public key" /> Whole public key
+              </span>
+            )}
+          </p>
+        </div>
+        {signed && (
+          <div>
+            <h3 className="mb-1 font-semibold">Do not take our word for it</h3>
+            <AskChain signed={signed} />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
 
-export function ProofCard({ scan, proof, market, positions, openedAt, origin, now, vault }: Props) {
+type Props = { scan: TokenScan; proof: Proof; market: Market | null; positions: PositionRow[]; origin: string; now: bigint; vault: string | null };
+
+export function ProofCard({ scan, proof, market, positions, origin, now, vault }: Props) {
   const { address } = scan;
   const symbol = scan.symbol.value;
   const name = symbol ?? scan.name.value ?? shortAddress(address);
@@ -193,189 +237,155 @@ export function ProofCard({ scan, proof, market, positions, openedAt, origin, no
   const total = proof.judgement?.counted ?? 0;
   const ask = `Dev of ${tag}: holders cannot see a lock on your supply. Lock it with Q-Lock so everyone can check.`;
   const post = locked ? (proof.locks.map((v) => lockText(v, scan, now)).find((t) => t !== null) ?? `${tag} on X Layer: ${head.toLowerCase()}. Checked on Q-Lock.`) : ask;
-  const row = (v: LockView) => <LockRow key={v.key} v={v} scan={scan} now={now} url={url} price={market?.priceUsd ?? null} />;
-  const age = openedAt === null ? null : Number(now) - openedAt;
-  const marks = counted.flatMap((l) => (l.madeAt === null ? [] : [{ at: Number(l.madeAt), quantum: !!l.pq }]));
+  const price = market?.priceUsd ?? null;
+  const worth = price !== null && scan.decimals.value !== null && proof.judgement ? price * Number(proof.judgement.locked) * 10 ** -scan.decimals.value : null;
+  const row = (v: LockView) => <LockRow key={v.key} v={v} scan={scan} now={now} url={url} price={price} />;
+  // the lock whose key is drawn: a post-quantum one when there is one, else the largest
+  const main = counted.find((l) => l.pq) ?? [...counted].sort((a, b) => (a.amount > b.amount ? -1 : 1))[0];
+  const only = total === 1 && main && !main.permanent && main.madeAt !== null ? main : null;
+  const nearest = locked ? (proof.judgement?.nearest ?? null) : null;
   const buy = (
     <a className="btn btn-buy btn-lg w-full" href={okxBuyUrl(address)} target="_blank" rel="noopener noreferrer">
       <Lightning size={16} weight="fill" aria-hidden="true" /> Buy on OKX DEX
     </a>
   );
 
-  const locksPanel = (
-    <>
-      {proof.notes.length > 0 && status.state !== "unavailable" && (
-        <p role="status" className="gut flex items-start gap-2 border-b border-line py-3 text-ink-2">
-          <WarningCircle size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" />
-          {proof.notes.join(" ")} The share shown is a minimum: locks held there are missing from it. Check again in a minute.
-        </p>
-      )}
-      {counted.length > 0 ? (
-        <>
-          <div aria-hidden="true" className={`gut hidden h-10 items-center border-b border-line text-xs text-ink-3 lg:grid ${LCOLS}`}>
-            <span>Amount</span>
-            <span>Unlocks</span>
-            <span>Who can open it</span>
-            <span />
-          </div>
-          <ul>{counted.map(row)}</ul>
-          {total > counted.length && <p className="gut border-b border-line py-3 text-xs text-ink-3">Newest {counted.length} of {total} locks listed. All of them are in the share above.</p>}
-        </>
-      ) : (
-        <div className="gut flex flex-col items-center border-b border-line py-12 text-center">
-          <p className="text-base font-semibold">{head}</p>
-          <p className="mt-1 max-w-md text-ink-2">A lock counts when it holds {MIN_PERCENT}% or more of supply for {MIN_DAYS} days or longer.</p>
-          <a className="btn btn-tint mt-4" href={`/lock?token=${address}`}>
-            <ShieldCheck size={16} weight="fill" aria-hidden="true" /> Are you the dev? Lock {symbol ?? "it"}
-          </a>
-        </div>
-      )}
-      {others.length > 0 && (
-        <details>
-          <summary className="gut min-h-11 cursor-pointer border-b border-line py-3 text-ink-2 hover:text-ink">
-            Left out of the total ({proof.skipped}){proof.skipped > others.length && `, newest ${others.length} listed`}
-          </summary>
-          <ul>{others.map(row)}</ul>
-        </details>
-      )}
-    </>
-  );
-
   const facts: [string, ReactNode][] = [
     ["Token contract", <Address key="t" a={address} />],
     ["Total supply", scan.totalSupply.value && scan.decimals.value !== null ? fmtAmount(BigInt(scan.totalSupply.value.raw), scan.decimals.value) : NONE],
-    ["Read at block", scan.block.toLocaleString("en-US")],
-    ["Read at", `${fmtDate(scan.scannedAt)}, ${fmtTime(scan.scannedAt)}`],
+    ["Read at", `Block ${scan.block.toLocaleString("en-US")}, ${fmtDate(scan.scannedAt)}, ${fmtTime(scan.scannedAt)}`],
     ["PinkLock contract", <Address key="p" a={PINKLOCK} />],
-    ["Market data", market?.source ?? NONE],
-  ];
-  const tabs = [
-    { id: "locks", label: "Locks", count: total, panel: locksPanel },
-    { id: "trades", label: "Trades", panel: <Trades address={address} symbol={name} /> },
-    ...(positions.length ? [{ id: "liquidity", label: "Locked liquidity", count: positions.length, panel: <ul>{positions.map((p) => <PositionLine key={p.key} p={p} />)}</ul> }] : []),
-    {
-      id: "verify",
-      label: "Verify",
-      panel: (
-        <div className="gut py-4">
-          <dl className="grid max-w-xl grid-cols-[160px_minmax(0,1fr)] gap-y-1">
-            {facts.map(([k, v]) => (
-              <div key={k} className="col-span-2 grid min-h-8 grid-cols-subgrid items-center">
-                <dt className="text-ink-3">{k}</dt>
-                <dd>{v}</dd>
-              </div>
-            ))}
-          </dl>
-          {vault && <VaultLine vault={vault} />}
-        </div>
-      ),
-    },
+    ...(market && worth !== null ? [["Price used for value", market.source] as [string, ReactNode]] : []),
   ];
 
   return (
-    <article aria-labelledby="token-title">
-      <header className="gut flex min-h-18 flex-wrap items-center gap-x-10 gap-y-3 border-b border-line py-3">
-        <div className="flex min-w-0 items-center gap-3 max-lg:flex-1">
-          <TokenIcon address={address} symbol={symbol} size={40} eager />
-          <div className="min-w-0">
+    <article aria-labelledby="token-title" className="page grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-8 pt-6 pb-16 md:pt-10 lg:grid-cols-[minmax(0,1fr)_368px]">
+      <div className="min-w-0">
+        <div className="flex items-center gap-5 md:gap-8">
+          <span className="md:hidden">
+            <LockedToken address={address} symbol={symbol} kind={kind} state={status.state} size={84} />
+          </span>
+          <span className="max-md:hidden">
+            <LockedToken address={address} symbol={symbol} kind={kind} state={status.state} size={152} />
+          </span>
+          <div className="min-w-0 flex-1">
             <h1 id="token-title" className="flex min-w-0 items-baseline gap-2 text-xl leading-6 font-bold">
               <span className="truncate">{name}</span>
               {scan.name.value && symbol && scan.name.value !== symbol && <span className="truncate text-sm font-normal text-ink-3 max-sm:hidden">{scan.name.value}</span>}
             </h1>
-            <p className="mt-1 flex items-center gap-2 text-xs leading-4 text-ink-3">
-              {age !== null && <span className="sm:hidden">{fmtAge(age)}</span>}
-              <a className="hit font-mono hover:text-ink" href={explorerUrl(address)} target="_blank" rel="noopener noreferrer">
-                {shortAddress(address)}
-                <span className="sr-only"> (contract, opens the explorer)</span>
-              </a>
-              <span className="-my-1 inline-flex gap-1">
-                <CopyButton text={address} what="Address" />
-                <ShareButton className="icon-btn max-md:hidden" text={post} url={url} />
-              </span>
+            <p className="mt-1 flex items-center gap-1 text-xs leading-4 text-ink-3">
+              <Address a={address} />
             </p>
-          </div>
-        </div>
-        <div className="shrink-0 text-right lg:text-left">
-          <p className="text-xl leading-6 font-bold">{fmtPrice(market?.priceUsd ?? null)}</p>
-          <p className={`mt-1 text-xs leading-4 ${toneOf(market?.change24h)}`}>{fmtChange(market?.change24h ?? null)} (24h)</p>
-        </div>
-        <div className="max-lg:w-full max-lg:min-w-0">
-          <MarketStrip m={market} age={age} />
-        </div>
-      </header>
-
-      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[auto_1fr]">
-        <section aria-labelledby="verdict" className="border-b border-line p-4 lg:col-start-2 lg:row-start-1 lg:border-l xl:p-6">
-          <div className="flex items-center gap-4">
-            <LockedToken address={address} symbol={symbol} kind={kind} state={status.state} size={64} />
-            <div className="min-w-0">
-              <h2 id="verdict" className={`leading-9 font-bold tracking-[-0.02em] ${head.length > 14 ? "text-2xl !leading-7" : "text-[32px]"} ${kind === "quantum" ? "text-ice" : kind === "none" ? "text-down" : ""}`}>
-                {head}
-              </h2>
-              {locked && (
-                <p className="mt-2 flex flex-wrap gap-1">
-                  {[kind === "quantum", kind !== "quantum"].map((q) => (q ? proof.quantumPercent > 0 : percent > proof.quantumPercent) && <KeyChip key={String(q)} quantum={q} />)}
-                </p>
-              )}
-            </div>
-          </div>
-          <p className="mt-3 text-ink-2">
-            {text}
-            {market?.devPercent != null && <span className="text-ink"> The dev wallet still holds {fmtPercent(market.devPercent)}.</span>}
-          </p>
-          {status.state !== "unavailable" && (
-            <div className="mt-4 grid gap-2">
-              <SupplyBar quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} tall />
-              <SupplyLegend quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} />
-            </div>
-          )}
-          {proof.judgement?.nearest != null && locked && (
-            <div className="mt-4">
-              <p className="mb-2 text-xs text-ink-3">{total > 1 ? "First unlock in" : "Unlocks in"}</p>
-              <Countdown until={Number(proof.judgement.nearest)} />
-            </div>
-          )}
-          <div className="mt-4 grid gap-2 max-md:hidden">
-            {buy}
-            {!locked && status.state !== "unavailable" && (
-              <a className="btn btn-secondary btn-lg w-full" href={postUrl(ask, url)} target="_blank" rel="noopener noreferrer">
-                Ask the dev to lock
-              </a>
+            <p className={`mt-2 font-bold tracking-[-0.02em] ${locked ? "text-[40px] leading-11 md:text-[64px] md:leading-16" : "text-[28px] leading-8 md:text-[40px] md:leading-11"} ${kind === "quantum" ? "text-ice" : kind === "none" ? "text-down" : ""}`}>{head}</p>
+            {locked && (
+              <p className="mt-3 flex flex-wrap gap-1">
+                {[true, false].map((q) => (q ? proof.quantumPercent > 0 : percent > proof.quantumPercent) && <KeyChip key={String(q)} quantum={q} />)}
+              </p>
             )}
           </div>
+        </div>
+        <p className="mt-5 max-w-2xl text-base leading-6 text-ink-2">{text}</p>
+
+        {status.state !== "unavailable" && (
+          <div className="mt-6 grid gap-3">
+            <SupplyBar quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} tall />
+            <SupplyLegend quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} />
+          </div>
+        )}
+        {nearest !== null && (
+          <div className="mt-8">
+            <h2 className="mb-3 font-semibold">{total > 1 ? "First unlock in" : "Unlocks in"}</h2>
+            <Countdown until={Number(nearest)} />
+            {only && (
+              <div className="mt-5">
+                <Term made={only.madeAt!} opens={only.unlockTime} now={now} />
+              </div>
+            )}
+          </div>
+        )}
+        {!locked && status.state !== "unavailable" && (
+          <div className="mt-6 grid gap-2 sm:grid-cols-2">
+            <a className="btn btn-primary btn-lg" href={`/lock?token=${address}`}>
+              <ShieldCheck size={18} weight="fill" aria-hidden="true" /> I am the dev, lock {symbol ?? "it"}
+            </a>
+            <a className="btn btn-secondary btn-lg" href={postUrl(ask, url)} target="_blank" rel="noopener noreferrer">
+              Ask the dev to lock
+            </a>
+          </div>
+        )}
+
+        {main && (
+          <div className="mt-10">
+            <TheKey lock={main} token={address} symbol={tag} />
+          </div>
+        )}
+
+        <section aria-labelledby="locks" className="mt-10">
+          <h2 id="locks" className="mb-3 text-xl font-bold">
+            {total === 1 ? "The lock" : total > 1 ? `All ${total} locks` : "What counts as a lock"}
+          </h2>
+          {proof.notes.length > 0 && status.state !== "unavailable" && (
+            <p role="status" className="mb-3 flex items-start gap-2 rounded-control bg-panel px-4 py-3 text-ink-2">
+              <WarningCircle size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" />
+              {proof.notes.join(" ")} The share shown is a minimum: locks held there are missing from it. Check again in a minute.
+            </p>
+          )}
+          {counted.length > 0 ? (
+            <>
+              <ul className="border-b border-line">{counted.map(row)}</ul>
+              {total > counted.length && <p className="mt-3 text-sm text-ink-3">Newest {counted.length} of {total} locks listed. All of them are in the share above.</p>}
+            </>
+          ) : (
+            <p className="max-w-xl text-ink-2">
+              {MIN_PERCENT}% or more of supply, for {MIN_DAYS} days or longer, in Q-Lock or PinkLock. Anything smaller or shorter does not stop a dump.
+            </p>
+          )}
+          {others.length > 0 && (
+            <details>
+              <summary className="min-h-11 cursor-pointer py-3 text-ink-2 hover:text-ink">
+                Left out of the total ({proof.skipped}){proof.skipped > others.length && `, newest ${others.length} listed`}
+              </summary>
+              <ul>{others.map(row)}</ul>
+            </details>
+          )}
         </section>
 
-        <div className="min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1">
-          <PriceChart address={address} symbol={name} ageSec={age} marks={marks} />
-          <Tabs
-            label={`${name} details`}
-            tabs={tabs}
-            side={
-              <a className="inline-flex min-h-11 shrink-0 items-center gap-1 text-xs text-ink-3 hover:text-ink max-sm:hidden" href={okxTokenUrl(address)} target="_blank" rel="noopener noreferrer">
-                Open on OKX <ArrowSquareOut size={14} aria-hidden="true" />
-              </a>
-            }
-          />
-        </div>
-
-        <aside aria-label="Holders and sharing" className="lg:col-start-2 lg:row-start-2 lg:border-l lg:border-line">
-          <div className="-mt-px">
-            <Holders m={market} />
-          </div>
-          <div className="border-t border-line">
-            <SharePanel text={post} url={url} image={`/t/${address}/opengraph-image`} file={`q-lock-${symbol ?? address}.png`} title={locked ? "Share the proof" : "Share what you found"} />
-          </div>
-          {!locked && status.state !== "unavailable" && (
-            <section className="border-t border-line p-4 xl:px-6">
-              <h2 className="font-semibold">Are you the dev?</h2>
-              <p className="mt-1 text-ink-2">Lock {symbol ? `${symbol} ` : ""}supply or liquidity and this page turns into your proof.</p>
-              <a className="btn btn-tint mt-3 w-full" href={`/lock?token=${address}`}>
-                <ShieldCheck size={16} weight="fill" aria-hidden="true" /> Quantum-Lock it
-              </a>
-            </section>
-          )}
-        </aside>
+        {positions.length > 0 && (
+          <section aria-labelledby="liquidity" className="mt-10">
+            <h2 id="liquidity" className="mb-2 text-xl font-bold">
+              Locked liquidity
+            </h2>
+            <ul className="-mx-3">
+              {positions.map((p) => (
+                <PositionLine key={p.key} p={p} />
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
+
+      <aside aria-label="Share, buy and check" className="min-w-0 lg:sticky lg:top-24 lg:self-start">
+        <SharePanel text={post} url={url} image={`/t/${address}/opengraph-image`} file={`q-lock-${symbol ?? address}.png`} title={locked ? "Share the proof" : "Share what you found"} />
+        <div className="mt-6 max-md:hidden">{buy}</div>
+        <p className="mt-3 text-center">
+          <Out href={okxTokenUrl(address)}>Price, holders and liquidity on OKX</Out>
+        </p>
+        <dl className="mt-6 divide-y divide-line border-y border-line">
+          {worth !== null && locked && (
+            <div className="flex min-h-11 items-center justify-between gap-4">
+              <dt className="text-ink-3">Value locked</dt>
+              <dd className="font-semibold">{fmtUsd(worth)}</dd>
+            </div>
+          )}
+          {facts.map(([k, v]) => (
+            <div key={k} className="flex min-h-11 items-center justify-between gap-4 py-1">
+              <dt className="shrink-0 text-ink-3">{k}</dt>
+              <dd className="text-right">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {vault && <VaultLine vault={vault} />}
+      </aside>
 
       <div className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-[1fr_auto] gap-2 border-t border-line bg-ground p-2 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden">
         {buy}
@@ -385,10 +395,10 @@ export function ProofCard({ scan, proof, market, positions, openedAt, origin, no
   );
 }
 
-const Address = ({ a }: { a: string }) => (
-  <span className="flex items-center gap-1">
-    <a className="link hit font-mono text-xs" href={explorerUrl(a)} target="_blank" rel="noopener noreferrer">
-      {shortAddress(a)}
+const Address = ({ a, full = false }: { a: string; full?: boolean }) => (
+  <span className="inline-flex max-w-full items-center gap-1">
+    <a className="link hit font-mono text-xs break-all" href={explorerUrl(a)} target="_blank" rel="noopener noreferrer">
+      {full ? a : shortAddress(a)}
       <span className="sr-only"> (opens the explorer)</span>
     </a>
     <CopyButton text={a} what="Address" />
@@ -397,24 +407,21 @@ const Address = ({ a }: { a: string }) => (
 
 export function ProofSkeleton() {
   return (
-    <div role="status" aria-busy="true">
+    <div role="status" aria-busy="true" className="page grid gap-10 pt-6 pb-16 md:pt-10 lg:grid-cols-[minmax(0,1fr)_368px]">
       <p className="sr-only">Reading the locks on X Layer</p>
-      <div className="gut flex h-18 items-center gap-3 border-b border-line">
-        <div className="skeleton h-10 w-10" />
-        <div className="grid gap-2">
-          <div className="skeleton h-4 w-28" />
-          <div className="skeleton h-3 w-36" />
+      <div>
+        <div className="flex items-end gap-5 md:gap-8">
+          <div className="skeleton h-21 w-21 !rounded-panel md:mt-19 md:h-38 md:w-38" />
+          <div className="grid flex-1 gap-3">
+            <div className="skeleton h-5 w-28" />
+            <div className="skeleton h-12 w-56 max-w-full" />
+          </div>
         </div>
-        <div className="skeleton ml-auto h-6 w-24 lg:ml-10" />
+        <div className="skeleton mt-6 h-2" />
+        <div className="skeleton mt-8 h-16 !rounded-control" />
+        <div className="skeleton mt-10 h-64 !rounded-panel" />
       </div>
-      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="p-4 lg:order-2 lg:border-l lg:border-line xl:p-6">
-          <div className="skeleton h-64" />
-        </div>
-        <div className="p-4">
-          <div className="skeleton h-110" />
-        </div>
-      </div>
+      <div className="skeleton aspect-[1200/630] w-full !rounded-panel" />
     </div>
   );
 }

@@ -1,0 +1,141 @@
+// node test/fork/node.mjs [port]   (run `forge build` in the repo root first)
+//
+// A local copy of X Layer to walk the whole app on: anvil forked from mainnet, the vault deployed on the copy, and an RPC in
+// front of it. Anvil does not have X Layer's two signature precompiles, so the RPC asks the live mainnet precompile about every
+// signature on its way to the vault and hands the answer to the copy. Nothing here is accepted that mainnet would refuse.
+// Prints the environment to start the app with. Only ever writes to the local copy.
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, getAddress, keccak256, parseAbi, toHex } from "viem";
+
+const PORT = Number(process.argv[2] ?? 8591);
+const ANVIL = `http://127.0.0.1:${PORT + 1}`;
+const MAINNET = process.env.XLAYER_RPC_URL || "https://xlayerrpc.okx.com";
+const ML = "0x786c617965720000000000000000000000000100";
+const SLH = "0x786c617965720000000000000000000000000101";
+/** returns storage[keccak256(calldata)] */
+const LOOKUP = "0x365f5f37365f20545f5260205ff3";
+/** the wallet that made IMOK and still holds some of it: a real dev's balance to lock */
+const DEV = getAddress("0x596A8eC448112EEAdFf980189A82321cF3fFA44D");
+
+const artifact = (p) => JSON.parse(readFileSync(new URL(`../../../out/${p}`, import.meta.url), "utf8"));
+const VAULT = artifact("PQLockVault.sol/PQLockVault.json");
+const TAX = artifact("PQLockVault.t.sol/TaxToken.json");
+
+async function ask(url, method, params) {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+  return r.json();
+}
+async function must(method, params, url = ANVIL) {
+  const j = await ask(url, method, params);
+  if (j.error) throw new Error(`${method}: ${j.error.message}`);
+  return j.result;
+}
+
+const anvil = spawn("anvil", ["--fork-url", MAINNET, "--port", String(PORT + 1), "--chain-id", "196", "--compute-units-per-second", "100", "--silent"], { stdio: "inherit" });
+const stop = () => (anvil.kill(), process.exit(0));
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
+process.on("exit", () => anvil.kill());
+for (let i = 0; ; i++) {
+  if (i > 120) throw new Error("anvil did not start");
+  if (await ask(ANVIL, "eth_chainId", []).then((j) => j.result === "0xc4", () => false)) break;
+  await new Promise((r) => setTimeout(r, 500));
+}
+const forkedAt = BigInt(await must("eth_blockNumber", []));
+
+/** the account the test wallet acts as; default the IMOK dev */
+const who = getAddress(process.env.FORK_ACCOUNT ?? DEV);
+await must("anvil_setBalance", [who, toHex(10n ** 19n)]);
+await must("anvil_impersonateAccount", [who]);
+for (const a of [ML, SLH]) await must("anvil_setCode", [a, LOOKUP]);
+
+async function deploy(art, from) {
+  const hash = await must("eth_sendTransaction", [{ from, data: art.bytecode.object, gas: toHex(6_000_000) }]);
+  let r = null;
+  for (let i = 0; !r && i < 100; i++) {
+    await new Promise((done) => setTimeout(done, 200));
+    r = await must("eth_getTransactionReceipt", [hash]);
+  }
+  if (r?.status !== "0x1") throw new Error("deployment failed");
+  return getAddress(r.contractAddress);
+}
+// the vault's admin is another account, so locks made by the test wallet are not labelled as the team's own
+const admin = getAddress("0x00000000000000000000000000000000000ad111");
+await must("anvil_setBalance", [admin, toHex(10n ** 18n)]);
+await must("anvil_impersonateAccount", [admin]);
+const vault = await deploy(VAULT, admin);
+const tax = await deploy(TAX, who);
+
+const proofAbi = parseAbi([
+  "struct Proof { bytes mlDsaPk; bytes mlDsaSig; bytes32 slhDsaPk; bytes slhDsaSig; }",
+  "function lock(address token, uint256 amount, uint64 unlockTime, Proof proof) payable returns (uint256 id)",
+  "function extend(uint256 id, uint64 newUnlockTime, Proof proof)",
+  "function unlock(uint256 id, address to, uint256 amount, Proof proof)",
+  "function lockDigest(address creator, address token, uint256 amount, uint64 unlockTime, bytes32 slhDsaPk) view returns (bytes32)",
+  "function extendDigest(uint256 id, uint64 newUnlockTime, bytes32 slhDsaPk) view returns (bytes32)",
+  "function unlockDigest(uint256 id, address to, uint256 amount) view returns (bytes32)",
+]);
+
+/** Asks mainnet about the signatures in a call to the vault and stores the two answers on the copy. */
+async function settle(tx) {
+  const data = tx.data ?? tx.input;
+  let call;
+  try {
+    call = decodeFunctionData({ abi: proofAbi, data });
+  } catch {
+    return; // not a call that carries a signature
+  }
+  const a = call.args;
+  const proof = a[a.length - 1];
+  const view = { lock: () => ["lockDigest", [tx.from, a[0], a[1], a[2], proof.slhDsaPk]], extend: () => ["extendDigest", [a[0], a[1], proof.slhDsaPk]], unlock: () => ["unlockDigest", [a[0], a[1], a[2]]] }[call.functionName];
+  if (!view) return;
+  const [functionName, args] = view();
+  const digest = await must("eth_call", [{ to: vault, data: encodeFunctionData({ abi: proofAbi, functionName, args }) }, "latest"]);
+  const inputs = [[ML, `0x${[proof.mlDsaPk, proof.mlDsaSig, digest].map((h) => h.slice(2)).join("")}`]];
+  if (BigInt(proof.slhDsaPk) !== 0n) inputs.push([SLH, `0x${[proof.slhDsaPk, digest, proof.slhDsaSig].map((h) => h.slice(2)).join("")}`]);
+  for (const [to, input] of inputs) {
+    const { result } = await ask(MAINNET, "eth_call", [{ to, data: input }, "latest"]);
+    const answer = result && result.length === 66 ? result : encodeAbiParameters([{ type: "uint256" }], [0n]);
+    await must("anvil_setStorageAt", [to, keccak256(input), answer]);
+    console.log(`${call.functionName}: mainnet ${to === ML ? "ML-DSA-65" : "SLH-DSA"} precompile says ${BigInt(answer) === 1n ? "valid" : "INVALID"}`);
+  }
+}
+
+const local = [vault, tax, who].map((a) => a.slice(2).toLowerCase());
+const WRITES = /^(eth_sendTransaction|eth_estimateGas|eth_call)$/;
+async function answer({ id, method, params = [] }) {
+  const tx = params[0];
+  try {
+    if (WRITES.test(method) && tx?.to) {
+      const to = tx.to.toLowerCase();
+      const data = (tx.data ?? tx.input ?? "").toLowerCase();
+      // anything that does not touch the copy's own state is read from mainnet, which is much faster than through the fork
+      if (method === "eth_call" && (to === ML || to === SLH || !local.some((a) => to.includes(a) || data.includes(a)))) {
+        const at = typeof params[1] === "string" && /^0x/.test(params[1]) && BigInt(params[1]) >= forkedAt ? "latest" : params[1];
+        return { ...(await ask(MAINNET, method, [tx, at, ...params.slice(2)])), id };
+      }
+      if (to === vault.toLowerCase()) await settle(tx);
+    }
+    return { ...(await ask(ANVIL, method, params)), id };
+  } catch (e) {
+    return { jsonrpc: "2.0", id, error: { code: -32000, message: String(e.message ?? e) } };
+  }
+}
+
+createServer((req, res) => {
+  res.setHeader("access-control-allow-origin", "*");
+  res.setHeader("access-control-allow-headers", "*");
+  if (req.method !== "POST") return res.end();
+  let body = "";
+  req.on("data", (d) => (body += d));
+  req.on("end", async () => {
+    const q = JSON.parse(body);
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(Array.isArray(q) ? await Promise.all(q.map(answer)) : await answer(q)));
+  });
+}).listen(PORT, "127.0.0.1", () => {
+  const url = `http://127.0.0.1:${PORT}`;
+  console.log(`copy of X Layer from block ${forkedAt}, tax token ${tax}, wallet ${who}\n\nXLAYER_RPC_URL=${url} NEXT_PUBLIC_XLAYER_RPC=${url} NEXT_PUBLIC_VAULT_ADDRESS=${vault} npx next dev`);
+});

@@ -1,48 +1,78 @@
-import { ArrowSquareOut, WarningCircle } from "@phosphor-icons/react/dist/ssr";
+import { ArrowSquareOut, Plus, ShieldCheck, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
+import { bytesToHex, type Hex } from "viem";
+import { keygenFromSeed } from "xlayer-pqc/ml-dsa";
 import { txUrl } from "./address";
-import { BoardTable } from "./board-table";
+import { BoardGrid } from "./board-grid";
 import { TimeLeft } from "./countdown";
-import { fmtDate, fmtUsd, NONE } from "./format";
+import { fmtDate, fmtUsd } from "./format";
 import { KeyChip } from "./key-chip";
+import { bytesOf, KeyPlate } from "./key-plate";
 import { isoOf, MIN_PERCENT } from "./proof";
-import { PairIcon, TokenIcon } from "./token-icon";
-import { readBoard, type PositionRow, type VaultRow } from "./vault-data";
+import { LockedToken, PairIcon, TokenIcon } from "./token-icon";
+import { readBoard, type Board as BoardData, type PositionRow, type VaultRow } from "./vault-data";
 import { VaultLine } from "./vault-line";
 
-/** What the whole list adds up to, in the strip over it. */
-export async function Stats() {
-  const { rows, hot } = await readBoard();
-  if (!rows.length) return null;
-  const read = hot.filter((r) => !r.unread);
-  const safe = read.filter((r) => r.percent >= MIN_PERCENT).length;
-  const priced = rows.flatMap((r) => (r.value === null ? [] : [r.value]));
-  const next = rows.filter((r) => r.nearest !== null).sort((a, b) => Number(a.nearest! - b.nearest!))[0];
+/** A wallet's public key is 33 bytes. This is the best known one: the curve's own base point, the key of secret number 1. */
+const WALLET_KEY = "0x0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+/** Shown until the vault holds a lock: a real ML-DSA-65 key, made from the seed 0, 1, 2 to 31. */
+const SAMPLE_KEY = bytesToHex(keygenFromSeed(Uint8Array.from({ length: 32 }, (_, i) => i)).publicKey);
+
+const KeyLine = ({ name, hex, tone, what }: { name: string; hex: Hex; tone: "quantum" | "wallet"; what: string }) => (
+  <div>
+    <p className="mb-2 flex justify-between gap-4 text-sm leading-5">
+      <span className={`font-semibold ${tone === "quantum" ? "text-ice" : "text-steel"}`}>{name}</span>
+      <span className="text-ink-2">{bytesOf(hex)} bytes</span>
+    </p>
+    <KeyPlate hex={hex} tone={tone} label={what} />
+  </div>
+);
+
+/** The argument of the whole product, in the first tile of the board. */
+function Lead({ board }: { board: BoardData }) {
+  const key = board.vault?.key ?? null;
+  const open = !board.rows.some((r) => r.quantum >= MIN_PERCENT);
   return (
-    <dl className="stat flex gap-6 md:gap-8">
-      {read.length > 0 && (
-        <div>
-          <dt>Trending with a lock</dt>
-          <dd className={safe === 0 ? "text-down" : ""}>
-            {safe} of {read.length}
-          </dd>
+    <div className="flex h-full flex-col rounded-panel bg-ice-panel p-4 md:p-6">
+      <div className="flex items-start gap-4 md:gap-6">
+        <LockedToken address={null} kind="quantum" state={open ? "not_locked" : "locked"} size={72} empty={<Plus size={28} weight="bold" className="text-ice" />} />
+        <div className="min-w-0">
+          <h3 className="text-xl leading-6 font-bold text-ice md:text-[32px] md:leading-9 md:tracking-[-0.02em]">{open ? "The first post-quantum spot is open" : "Lock yours with a post-quantum key"}</h3>
+          <p className="mt-2 text-ink-2 md:text-base md:leading-6">An ordinary lock opens for whoever holds the dev&apos;s wallet. A Q-Lock opens only with a separate key file, and X Layer itself checks it.</p>
         </div>
+      </div>
+      <div className="mt-5 mb-5 grid gap-4 md:my-auto md:py-6">
+        <KeyLine name="What opens an ordinary lock" hex={WALLET_KEY} tone="wallet" what="A wallet's public key, 33 bytes drawn as 33 cells" />
+        <KeyLine name={key ? `What opens the ${key.name} lock` : "What opens a Q-Lock"} hex={key?.publicKey ?? SAMPLE_KEY} tone="quantum" what="An ML-DSA-65 public key, 1,952 bytes drawn as 1,952 cells" />
+      </div>
+      <Link href="/lock" className="btn btn-primary btn-lg w-full">
+        <ShieldCheck size={18} weight="fill" aria-hidden="true" /> Lock your supply
+      </Link>
+    </div>
+  );
+}
+
+/** What the whole list adds up to and how fresh it is, in one line over it. */
+export async function Stats() {
+  const { rows, block } = await readBoard();
+  if (!rows.length) return null;
+  const priced = rows.flatMap((r) => (r.value === null ? [] : [r.value]));
+  return (
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ink-2">
+      <span>
+        <strong className="font-semibold text-ink">{rows.length}</strong> coins locked
+      </span>
+      {priced.length > 0 && (
+        <span>
+          <strong className="font-semibold text-ink">{fmtUsd(priced.reduce((a, b) => a + b, 0))}</strong> behind locks{priced.length < rows.length && `, ${priced.length} of ${rows.length} priced`}
+        </span>
       )}
-      <div>
-        <dt>
-          Value locked{priced.length < rows.length && <span className="max-sm:hidden">{`, ${priced.length} of ${rows.length} priced`}</span>}
-        </dt>
-        <dd>{fmtUsd(priced.length ? priced.reduce((a, b) => a + b, 0) : null)}</dd>
-      </div>
-      <div className="max-md:hidden">
-        <dt>Coins locked</dt>
-        <dd>{rows.length}</dd>
-      </div>
-      <div className="min-w-0">
-        <dt className="truncate">Next unlock{next?.symbol ? `, ${next.symbol}` : ""}</dt>
-        <dd>{next ? <TimeLeft until={Number(next.nearest)} /> : NONE}</dd>
-      </div>
-    </dl>
+      {block !== null && (
+        <span className="flex items-center gap-2 lg:hidden">
+          <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-up" /> Block {block.toLocaleString("en-US")}
+        </span>
+      )}
+    </p>
   );
 }
 
@@ -64,7 +94,7 @@ const TxLink = ({ tx }: { tx: string }) => (
   </a>
 );
 
-const LINE = "gut relative flex min-h-16 items-center gap-3 border-b border-line transition-colors hover:bg-panel";
+const LINE = "relative flex min-h-18 items-center gap-3 rounded-control px-3 transition-colors hover:bg-panel";
 const STRETCH = "after:absolute after:inset-0";
 
 export function PositionLine({ p }: { p: PositionRow }) {
@@ -113,30 +143,31 @@ function VaultLock({ r }: { r: VaultRow }) {
 }
 
 export async function Board() {
-  const { rows, hot, positions, vault, readAt, complete } = await readBoard();
+  const board = await readBoard();
+  const { rows, positions, vault, complete } = board;
   return (
     <>
       {!complete && (
-        <p role="status" className="gut flex items-center gap-2 border-b border-line py-3 text-ink-2">
+        <p role="status" className="mb-4 flex items-center gap-2 rounded-control bg-panel px-4 py-3 text-ink-2">
           <WarningCircle size={16} className="shrink-0 text-warn" aria-hidden="true" />
           One of the lock sources did not answer, so this list may be missing locks. Reload in a minute.
         </p>
       )}
-      <BoardTable rows={rows} hot={hot} readAt={readAt} />
+      <BoardGrid rows={rows} lead={<Lead board={board} />} />
       {vault && vault.rows.length > 0 && (
-        <section aria-labelledby="own">
-          <div className="gut flex flex-wrap items-center gap-x-4 border-b border-line py-3">
+        <section aria-labelledby="own" className="mt-10">
+          <div className="mb-2 flex flex-wrap items-center gap-x-4">
             <h2 id="own" className="text-base font-semibold">
-              Latest Quantum-Locks
+              Latest Q-Locks
             </h2>
-            <p className="text-xs text-ink-3">
+            <p className="text-sm text-ink-3">
               {vault.total.toString()} made so far, read at block {vault.block.toLocaleString("en-US")}
             </p>
             <div className="md:ml-auto">
               <VaultLine vault={vault.address} />
             </div>
           </div>
-          <ul>
+          <ul className="-mx-3">
             {vault.rows.map((r) => (
               <VaultLock key={r.id.toString()} r={r} />
             ))}
@@ -144,11 +175,11 @@ export async function Board() {
         </section>
       )}
       {positions.length > 0 && (
-        <section aria-labelledby="positions">
-          <h2 id="positions" className="gut border-b border-line py-3 text-base font-semibold">
+        <section aria-labelledby="positions" className="mt-10">
+          <h2 id="positions" className="mb-2 text-base font-semibold">
             Locked liquidity
           </h2>
-          <ul>
+          <ul className="-mx-3">
             {positions.map((p) => (
               <PositionLine key={p.key} p={p} />
             ))}
@@ -163,18 +194,16 @@ export function BoardSkeleton() {
   return (
     <div role="status" aria-busy="true">
       <p className="sr-only">Reading the locks on X Layer</p>
-      <div className="gut flex h-12 items-center border-b border-line">
-        <div className="skeleton h-4 w-72" />
+      <div className="mb-4 flex h-11 items-center">
+        <div className="skeleton h-5 w-48" />
       </div>
-      <div className="h-10 border-b border-line bg-panel" />
-      {Array.from({ length: 10 }, (_, i) => (
-        <div key={i} className="gut flex h-16 items-center gap-3 border-b border-line">
-          <div className="skeleton h-9 w-9" />
-          <div className="skeleton h-4 w-28" />
-          <div className="skeleton ml-auto h-4 w-20" />
-          <div className="skeleton h-4 w-20 max-sm:hidden" />
-        </div>
-      ))}
+      <div className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4">
+        <div className="skeleton col-span-2 min-h-96 !rounded-panel lg:row-span-2" />
+        <div className="skeleton col-span-2 h-60 !rounded-panel" />
+        {[0, 1].map((i) => (
+          <div key={i} className="skeleton h-60 !rounded-panel" />
+        ))}
+      </div>
     </div>
   );
 }

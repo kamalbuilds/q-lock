@@ -1,38 +1,32 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arrange, dirOf, inTab } from "./arrange.ts";
+import { arrange, groups } from "./arrange.ts";
 import type { BoardRow } from "./vault-data.ts";
 
-const NOW = 1_800_000_000;
-const row = (symbol: string, o: Partial<BoardRow> & { vol?: number | null; liq?: number | null; d?: number | null; opened?: number } = {}): BoardRow =>
-  ({ symbol, percent: 10, unread: false, quantum: 0, locks: 1, nearest: null, market: { openedAt: o.opened ?? null, volume24hUsd: o.vol ?? null, liquidityUsd: o.liq ?? null, change24h: o.d ?? null }, ...o }) as BoardRow;
+const row = (symbol: string, o: Partial<BoardRow> & { liq?: number | null } = {}): BoardRow => ({ symbol, percent: 10, quantum: 0, nearest: 100n, value: null, market: o.liq === undefined ? null : { liquidityUsd: o.liq }, ...o }) as BoardRow;
 const names = (r: BoardRow[]) => r.map((x) => x.symbol).join("");
 
-test("a row without the number goes last whichever way the column is sorted", () => {
-  const rows = [row("A", { d: null }), row("B", { d: -5 }), row("C", { d: 9 })];
-  assert.equal(names(arrange(rows, "change", false)), "CBA");
-  assert.equal(names(arrange(rows, "change", true)), "BCA");
-  assert.equal(names(rows), "ABC");
+test("the board ranks by share of supply, and a permanent lock is the longest and never the soonest", () => {
+  const rows = [row("A", { percent: 5, nearest: 300n }), row("B", { percent: 9, nearest: null }), row("C", { percent: 7, nearest: 200n })];
+  assert.equal(names(arrange(rows, "share")), "BCA");
+  assert.equal(names(arrange(rows, "soonest")), "CAB");
+  assert.equal(names(arrange(rows, "longest")), "BAC");
+  assert.equal(names(rows), "ABC", "the input is left alone");
 });
 
-test("unlock order: dated locks, then ones that never open, then coins without a lock", () => {
-  const rows = [row("N", { locks: 0, percent: 0 }), row("P"), row("L", { nearest: BigInt(NOW + 900) }), row("S", { nearest: BigInt(NOW + 100) })];
-  assert.equal(names(arrange(rows, "nearest", dirOf("nearest"))), "SLPN");
+test("value puts unpriced coins last, and equals go by share", () => {
+  assert.equal(names(arrange([row("N"), row("L", { value: 1 }), row("H", { value: 9 }), row("M", { percent: 20 })], "value")), "HLMN");
 });
 
-test("age sorts by time since opening, the youngest first", () => {
-  assert.equal(names(arrange([row("O", { opened: 10 }), row("Y", { opened: 99 }), row("U")], "age", dirOf("age"))), "YOU");
+test("post-quantum locks lead whatever the order, but dust behind one does not buy the lead", () => {
+  const rows = [row("W", { percent: 90, liq: 9000 }), row("Q", { percent: 2, quantum: 2, liq: 5 }), row("D", { percent: 30, quantum: 0.01, liq: 9000 })];
+  const g = groups(rows, "share");
+  assert.deepEqual([names(g.quantum), names(g.wallet), names(g.thin)], ["Q", "WD", ""]);
 });
 
-test("unlocking soon is the next 30 days only, and never a permanent lock", () => {
-  const day = 86_400;
-  const rows = [row("P"), row("F", { nearest: BigInt(NOW + 31 * day) }), row("B", { nearest: BigInt(NOW + 29 * day) }), row("A", { nearest: BigInt(NOW + 8 * day) })];
-  assert.equal(names(inTab("soon", rows, [], NOW)), "AB");
-});
-
-test("trending goes by volume, locked by share with empty pools last, quantum only holds quantum", () => {
-  const rows = [row("D", { percent: 90, liq: 14 }), row("N", { percent: 50 }), row("A", { percent: 5, liq: 1000, quantum: 5 }), row("B", { percent: 9, liq: 9000 })];
-  assert.equal(names(inTab("hot", rows, [row("X", { vol: 1 }), row("Y", { vol: 2 })], NOW)), "YX");
-  assert.equal(names(inTab("locked", rows, [], NOW)), "BADN");
-  assert.equal(names(inTab("quantum", rows, [], NOW)), "A");
+test("coins with a nearly empty pool rank apart, unless no market source answered", () => {
+  const rows = [row("T", { percent: 79, liq: 14 }), row("U", { percent: 60 }), row("R", { percent: 20, liq: 1000 })];
+  const g = groups(rows, "share");
+  assert.deepEqual([names(g.wallet), names(g.thin)], ["R", "TU"]);
+  assert.equal(names(groups([row("X"), row("Y", { percent: 50 })], "share").wallet), "YX");
 });
