@@ -18,8 +18,8 @@ export default function ReleasePage({ params }: { params: Promise<{ id: string }
   return (
     <>
       <SiteHeader />
-      <main id="main">
-        <Suspense fallback={<div className="gut py-6"><div className="skeleton h-80" /></div>}>
+      <main id="main" className="page pt-6 pb-16 md:pt-10">
+        <Suspense fallback={<div className="skeleton h-96 !rounded-panel" />}>
           <Body params={params} />
         </Suspense>
       </main>

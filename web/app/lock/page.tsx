@@ -9,20 +9,10 @@ export default function LockPage() {
   return (
     <>
       <SiteHeader />
-      <main id="main">
-        <div className="border-b border-line">
-          <div className="gut mx-auto flex min-h-18 max-w-5xl flex-col justify-center py-3">
-            <h1 className="text-xl font-bold">Lock a token</h1>
-            <p className="mt-1 text-xs leading-4 text-ink-2">Holders get a public proof. Only your key file opens the lock, so a stolen wallet cannot.</p>
-          </div>
-        </div>
-        <Suspense
-          fallback={
-            <div className="gut py-6">
-              <div className="skeleton mx-auto h-96 max-w-4xl" />
-            </div>
-          }
-        >
+      <main id="main" className="page pt-6 pb-16 md:pt-10">
+        <h1 className="text-[28px] leading-8 font-bold tracking-[-0.02em] md:text-[40px] md:leading-11">Lock your supply</h1>
+        <p className="mt-2 mb-6 max-w-xl text-base leading-6 text-ink-2">Holders get a public proof. Your key file opens the lock, so a stolen wallet does not.</p>
+        <Suspense fallback={<div className="skeleton h-96 !rounded-panel" />}>
           <LockWizard />
         </Suspense>
       </main>

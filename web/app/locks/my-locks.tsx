@@ -1,6 +1,6 @@
 "use client";
 
-import { LockKey } from "@phosphor-icons/react";
+import { LockKey, LockKeyOpen } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { erc20Abi } from "viem";
@@ -8,9 +8,9 @@ import { positionKind, VaultConfigError } from "@/lib/vault/config";
 import { readAllLocks, type LockInfo } from "@/lib/vault/read";
 import { ConnectButton } from "../components/connect";
 import { TimeLeft, useNow } from "../components/countdown";
-import { fmtAmount, fmtDate, NONE } from "../components/format";
+import { fmtAmount, fmtDate } from "../components/format";
 import { isoOf } from "../components/proof";
-import { TokenIcon } from "../components/token-icon";
+import { LockedToken } from "../components/token-icon";
 import { useWallet } from "../components/wallet-store";
 import { VAULT_SOON } from "../lock/ui";
 import { publicClient } from "../lock/wallet";
@@ -34,10 +34,10 @@ async function readMine(account: string): Promise<Mine[]> {
   });
 }
 
-const COLS = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_140px]";
+const GRID = "grid gap-2 sm:grid-cols-2 md:gap-3 lg:grid-cols-3";
 
 const Empty = ({ title, text, children }: { title: string; text: string; children: React.ReactNode }) => (
-  <div className="gut flex min-h-96 flex-col items-center justify-center py-12 text-center">
+  <div className="flex min-h-96 flex-col items-center justify-center rounded-panel bg-panel p-6 text-center">
     <LockKey size={40} className="text-ink-3" aria-hidden="true" />
     <p className="mt-4 text-base font-semibold">{title}</p>
     <p className="mt-1 mb-4 max-w-sm text-ink-2">{text}</p>
@@ -70,8 +70,10 @@ export function MyLocks() {
     );
   if (read?.account !== account)
     return (
-      <div className="gut py-4">
-        <div className="skeleton h-40" role="status" aria-label="Reading your locks" />
+      <div role="status" aria-label="Reading your locks" className={GRID}>
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="skeleton h-52 !rounded-panel" />
+        ))}
       </div>
     );
   if (read.error || !read.locks.length)
@@ -82,43 +84,48 @@ export function MyLocks() {
         </Link>
       </Empty>
     );
+  const ready = (l: LockInfo) => !l.released && !l.permanent && Number(l.unlockTime) <= now;
+  // what can be opened today comes first, what is over comes last
+  const order = (l: LockInfo) => (ready(l) ? 0 : l.released ? 2 : 1);
   return (
-    <>
-      <div className={`gut h-10 border-b border-line bg-panel text-xs text-ink-3 ${COLS}`} aria-hidden="true">
-        <span>Lock</span>
-        <span className="max-md:hidden">Unlocks</span>
-        <span className="max-md:hidden">Time left</span>
-        <span className="text-right">Status</span>
-      </div>
-      <ul>
-        {read.locks.map(({ lock, symbol, what }) => {
-          const open = !lock.released && !lock.permanent && Number(lock.unlockTime) <= now;
-          const date = lock.permanent ? "Never" : fmtDate(isoOf(lock.unlockTime));
+    <ul className={GRID}>
+      {[...read.locks]
+        .sort((a, b) => order(a.lock) - order(b.lock))
+        .map(({ lock, symbol, what }) => {
+          const open = ready(lock);
           return (
-            <li key={lock.id.toString()} className={`gut relative min-h-16 border-b border-line transition-colors hover:bg-panel ${COLS}`}>
-              <div className="flex min-w-0 items-center gap-3">
-                {!lock.isNFT && <TokenIcon address={lock.token} symbol={symbol} size={36} />}
+            <li key={lock.id.toString()} className={`relative flex flex-col rounded-panel p-5 transition-colors ${lock.released ? "bg-panel hover:bg-raised" : "bg-ice-panel hover:bg-ice-panel-hover"}`}>
+              <div className="flex items-center gap-4">
+                <LockedToken address={lock.isNFT ? null : lock.token} symbol={symbol} kind={lock.released ? "unknown" : "quantum"} state={open || lock.released ? "not_locked" : "locked"} size={56} empty="LP" />
                 <div className="min-w-0">
-                  <p className="truncate text-base leading-5 font-semibold">
-                    <Link href={`/lock/${lock.id}`} className="after:absolute after:inset-0">
-                      {what}
+                  <h2 className="text-xl leading-6 font-bold break-words">
+                    <Link href={`/lock/${lock.id}`} className="after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ice">
+                      {lock.released ? `${symbol ?? what}, released` : what}
                     </Link>
-                  </p>
-                  <p className="mt-1 text-xs leading-4 text-ink-3">
-                    Lock {lock.id.toString()}
-                    <span className="md:hidden">, {lock.permanent ? "never opens" : date}</span>
-                  </p>
+                  </h2>
+                  <p className="mt-1 text-ink-2">Lock {lock.id.toString()}</p>
                 </div>
               </div>
-              <span className="max-md:hidden">{date}</span>
-              <span className="max-md:hidden">{lock.released || lock.permanent ? NONE : <TimeLeft until={Number(lock.unlockTime)} />}</span>
-              <span className="text-right">
-                {open ? <span className="chip chip-up">Ready to release</span> : lock.released ? <span className="chip">Released</span> : <span className="chip chip-quantum">{lock.permanent ? "Permanent" : "Locked"}</span>}
-              </span>
+              <div className="mt-auto flex min-h-9 items-end justify-between gap-3 pt-5">
+                {lock.released ? (
+                  <span className="text-ink-2">Nothing left in it</span>
+                ) : lock.permanent ? (
+                  <span>Locked for good</span>
+                ) : (
+                  <span>
+                    {open ? "Date passed" : <><TimeLeft until={Number(lock.unlockTime)} /> left</>}
+                    <span className="block text-ink-3">{fmtDate(isoOf(lock.unlockTime))}</span>
+                  </span>
+                )}
+                {open && (
+                  <span className="btn btn-primary" aria-hidden="true">
+                    <LockKeyOpen size={16} weight="fill" /> Release
+                  </span>
+                )}
+              </div>
             </li>
           );
         })}
-      </ul>
-    </>
+    </ul>
   );
 }

@@ -3,22 +3,23 @@
 import { ArrowSquareOut, CheckCircle, LinkSimple, TelegramLogo, WarningCircle, XLogo } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { erc20Abi, formatUnits, getAddress, isAddress, parseUnits } from "viem";
+import { erc20Abi, formatUnits, getAddress, isAddress, keccak256, parseUnits, type Hex } from "viem";
 import { unlockCall } from "@/lib/vault/calls";
 import { NFT_MANAGERS, positionKind, vaultAddress, VaultConfigError } from "@/lib/vault/config";
 import { unlockDigestForLock } from "@/lib/vault/digest";
 import { assertKeysFitLock, wipe, type Seeds } from "@/lib/vault/keys";
 import { buildProof } from "@/lib/vault/proof";
-import { readLock, type LockInfo } from "@/lib/vault/read";
+import { signedLock } from "@/lib/vault/onchain";
+import { findLockTx, readLock, type LockInfo } from "@/lib/vault/read";
 import { explorerUrl, shortAddress, txUrl } from "../../components/address";
 import { ConnectButton } from "../../components/connect";
 import { copyText, CopyButton } from "../../components/copy";
 import { Countdown, useNow } from "../../components/countdown";
 import { fmtAmount, fmtDate } from "../../components/format";
-import { KeyChip } from "../../components/key-chip";
+import { KeyPlate } from "../../components/key-plate";
 import { isoOf } from "../../components/proof";
 import { postUrl, telegramUrl } from "../../components/share";
-import { LockedToken, PairIcon } from "../../components/token-icon";
+import { LockedToken } from "../../components/token-icon";
 import { useWallet } from "../../components/wallet-store";
 import { KeyOpener, type Opened } from "../key-opener";
 import { readV3Pair, type Side } from "../holdings";
@@ -32,6 +33,8 @@ export function ReleasePanel({ id }: { id: string }) {
   const [lock, setLock] = useState<LockInfo | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [pair, setPair] = useState<[Side, Side] | null>(null);
+  // drawn on the page, read from the lock's own transaction
+  const [origin, setOrigin] = useState<{ tx: Hex; key: Hex | null } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // the same clock as the countdown, so the form appears the second it reaches zero
   const now = useNow();
@@ -53,6 +56,11 @@ export function ReleasePanel({ id }: { id: string }) {
       setLock(l);
       // the pair is only a nicer name, so the page works without it
       if (l.isNFT && l.token === NFT_MANAGERS.uniswapV3) void readV3Pair(l.tokenId).then((p) => live && setPair(p), () => {});
+      const vault = vaultAddress();
+      void findLockTx(publicClient, l, vault).then(async (tx) => {
+        const t = await publicClient.getTransaction({ hash: tx });
+        if (live) setOrigin({ tx, key: signedLock(t.input, l, vault)?.publicKey ?? null });
+      }).catch(() => {}); // the fingerprint below identifies the key without it
       if (!l.isNFT) {
         const [symbol, decimals] = await Promise.all([
           publicClient.readContract({ address: l.token, abi: erc20Abi, functionName: "symbol" }),
@@ -136,16 +144,16 @@ export function ReleasePanel({ id }: { id: string }) {
 
   if (loadError)
     return (
-      <div role="alert" className="gut flex min-h-96 flex-col items-center justify-center py-12 text-center">
+      <div role="alert" className="flex min-h-96 flex-col items-center justify-center py-12 text-center">
         <WarningCircle size={32} className="text-warn" aria-hidden="true" />
-        <h1 className="mt-4 text-base font-semibold">Lock {id.slice(0, 20)} is not on screen yet</h1>
+        <h1 className="mt-4 text-xl font-bold">Lock {id.slice(0, 20)} could not be shown</h1>
         <p className="mt-1 mb-4 max-w-sm text-ink-2">{loadError}</p>
         <Link href="/" className="btn btn-secondary">
           See all locks
         </Link>
       </div>
     );
-  if (!lock || !now) return <div className="gut py-6"><div className="skeleton h-80" role="status" aria-label="Reading the lock" /></div>;
+  if (!lock || !now) return <div className="skeleton h-96 !rounded-panel" role="status" aria-label="Reading the lock" />;
 
   const what = lock.isNFT ? (pair ? `${pair[0].symbol} / ${pair[1].symbol} liquidity` : `${positionKind(lock.token) ? `${positionKind(lock.token)} position` : "NFT"} ${lock.tokenId}`) : `${fmtAmount(lock.amount, decimals)} ${meta?.symbol ?? ""}`;
   const head = lock.released ? "Released" : lock.permanent ? "Locked for good" : early ? "Locked" : "Ready to open";
@@ -160,34 +168,55 @@ export function ReleasePanel({ id }: { id: string }) {
   const text = `${what} locked in Q-Lock ${lock.permanent ? "for good" : `until ${fmtDate(isoOf(lock.unlockTime))}`}. Opens only with a post-quantum key. A stolen wallet key can't.`;
 
   return (
-    <div className="mx-auto w-full max-w-5xl border-line lg:grid lg:min-h-[calc(100dvh-88px)] lg:grid-cols-[minmax(0,1fr)_360px] lg:border-x">
-      <section aria-labelledby="lock-title">
-        <div className="gut flex items-center gap-6 border-b border-line py-6">
-          <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released ? "not_locked" : canOpen ? "partly_locked" : "locked"} size={72} />
+    <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_400px]">
+      <section aria-labelledby="lock-title" className="min-w-0">
+        <div className="flex items-center gap-5 md:gap-8">
+          <span className="md:hidden">
+            <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released || canOpen ? "not_locked" : "locked"} size={84} />
+          </span>
+          <span className="max-md:hidden">
+            <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released || canOpen ? "not_locked" : "locked"} size={128} />
+          </span>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-3">
-              {pair && <PairIcon a={pair[0]} b={pair[1]} size={24} />}
-              {!lock.released && <KeyChip quantum />}
-            </div>
-            <h1 id="lock-title" className="mt-2 text-2xl leading-8 font-bold tracking-[-0.02em] break-words md:text-[32px] md:leading-9">
+            <p className="text-ink-2">Lock {lock.id.toString()}</p>
+            <h1 id="lock-title" className="mt-1 text-[28px] leading-8 font-bold tracking-[-0.02em] break-words text-ice md:text-[40px] md:leading-11">
               {lock.released ? head : what}
             </h1>
-            <p className="mt-1 text-ink-2">{note}</p>
+            <p className="mt-2 text-base leading-6 text-ink-2">{note}</p>
           </div>
         </div>
         {early && (
-          <div className="gut border-b border-line py-4">
-            <div className="max-w-sm">
-              <Countdown until={Number(lock.unlockTime)} />
-            </div>
+          <div className="mt-8">
+            <h2 className="mb-3 font-semibold">Unlocks in</h2>
+            <Countdown until={Number(lock.unlockTime)} />
           </div>
         )}
-        <dl className="gut divide-y divide-line border-b border-line">
+        <section aria-labelledby="key" className="mt-8 rounded-panel bg-ice-panel p-4 md:p-6">
+          <h2 id="key" className="text-xl font-bold text-ice">
+            {lock.released ? "The key that opened it" : lock.permanent ? "Not even this key opens it" : "Only this key opens it"}
+          </h2>
+          {origin?.key && <KeyPlate hex={origin.key} tone="quantum" label="The lock's ML-DSA-65 public key, 1,952 bytes drawn as 1,952 cells" className="mt-4" />}
+          <p className="mt-3 flex items-center gap-1 text-xs text-ink-3">
+            Fingerprint <span className="min-w-0 truncate font-mono text-ink-2">{lock.mlDsaPkHash}</span> <CopyButton text={lock.mlDsaPkHash} what="Key fingerprint" />
+          </p>
+        </section>
+        <dl className="mt-6 divide-y divide-line border-y border-line">
           {(
             [
               [lock.isNFT ? `Position ${lock.tokenId}` : "Token", <AddressOut key="t" a={lock.token} />],
               ["Locked by", <AddressOut key="c" a={lock.creator} />],
               ["Signatures needed", lock.dual ? "ML-DSA-65 and SLH-DSA" : "ML-DSA-65"],
+              ...(origin
+                ? [
+                    [
+                      "Made in",
+                      <a key="x" className="link hit font-mono text-xs" href={txUrl(origin.tx)} target="_blank" rel="noopener noreferrer">
+                        {shortAddress(origin.tx)}
+                        <span className="sr-only"> (the transaction, opens in a new tab)</span>
+                      </a>,
+                    ] as const,
+                  ]
+                : []),
             ] as const
           ).map(([k, v]) => (
             <div key={k} className="flex min-h-12 items-center justify-between gap-4">
@@ -196,7 +225,7 @@ export function ReleasePanel({ id }: { id: string }) {
             </div>
           ))}
         </dl>
-        <div className="gut flex flex-wrap gap-2 py-4">
+        <div className="flex flex-wrap gap-2 py-4">
           {!lock.isNFT && (
             <Link className="btn btn-secondary" href={`/t/${lock.token}`}>
               Public proof
@@ -218,9 +247,9 @@ export function ReleasePanel({ id }: { id: string }) {
         </div>
       </section>
 
-      <aside aria-label="Release" className="border-line max-lg:border-t lg:border-l">
+      <aside aria-label="Release" className={`min-w-0 rounded-panel bg-panel lg:sticky lg:top-24 lg:self-start ${canOpen || result ? "max-lg:order-first" : ""}`}>
       {result ? (
-        <section className="gut py-6" role="status">
+        <section className="p-4 md:p-6" role="status">
           <h2 className="flex items-center gap-2 text-base font-semibold">
             <CheckCircle size={20} weight="fill" className="text-up" aria-hidden="true" /> Released
           </h2>
@@ -231,18 +260,23 @@ export function ReleasePanel({ id }: { id: string }) {
         </section>
       ) : canOpen ? (
         <section className="divide-y divide-line">
-          <div className="gut py-6">
+          <div className="p-4 md:p-6">
             <h2 className="mb-4 text-base font-semibold">Open your key file</h2>
             {opened ? (
               <p className="flex items-center gap-2">
                 <CheckCircle size={20} weight="fill" className="text-up" aria-hidden="true" /> This key file fits the lock.
               </p>
             ) : (
-              <KeyOpener onOpen={onOpen} />
+              <KeyOpener
+                check={(k) => {
+                  if (keccak256(k.mlDsa) !== lock.mlDsaPkHash) throw new Error("This key file belongs to another lock. This one needs the file whose name contains " + lock.mlDsaPkHash.slice(2, 10) + ".");
+                }}
+                onOpen={onOpen}
+              />
             )}
             {!opened && <Err>{error}</Err>}
           </div>
-          <div className="gut py-6">
+          <div className="p-4 md:p-6">
             <h2 className="mb-4 text-base font-semibold">Choose where it goes</h2>
             <Label htmlFor="to">Send to</Label>
             <input id="to" className="field font-mono" value={to} onChange={(e) => setTo(e.target.value)} autoComplete="off" spellCheck={false} placeholder="0x..." aria-invalid={!!to && !recipientOk} />
@@ -263,7 +297,7 @@ export function ReleasePanel({ id }: { id: string }) {
               </div>
             )}
           </div>
-          <div className="gut py-6">
+          <div className="p-4 md:p-6">
             <h2 className="mb-2 text-base font-semibold">Sign and release</h2>
             <p className="mb-4 text-sm leading-5 text-ink-2">
               {wallet ? (
@@ -291,7 +325,7 @@ export function ReleasePanel({ id }: { id: string }) {
           </div>
         </section>
       ) : (
-        <div className="gut py-6">
+        <div className="p-4 md:p-6">
           <h2 className="text-base font-semibold">{head}</h2>
           <p className="mt-1 text-ink-2">{early ? `The release form opens here on ${fmtDate(isoOf(lock.unlockTime))}. It asks for the key file made with this lock.` : note}</p>
         </div>
