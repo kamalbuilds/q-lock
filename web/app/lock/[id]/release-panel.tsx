@@ -288,7 +288,7 @@ export function ReleasePanel({ id }: { id: string }) {
               <CheckCircle size={20} weight="fill" className="text-up" aria-hidden="true" /> Released
             </h2>
             <p className="mt-2">
-              <strong>{lock.isNFT ? what : say(result.amount)}</strong> sent to <span className="font-mono text-xs whitespace-nowrap">{shortAddress(result.to)}</span>
+              <strong>{lock.isNFT ? what : say(result.pays)}</strong> sent to <span className="font-mono text-xs whitespace-nowrap">{shortAddress(result.to)}</span>
               {result.at !== null && (
                 <>
                   {" "}
@@ -297,7 +297,7 @@ export function ReleasePanel({ id }: { id: string }) {
               )}
               .
             </p>
-            {result.pays < result.amount && <p className="mt-2 text-warn">The vault had shrunk, so it sent {say(result.pays)} for it.</p>}
+            {result.pays < result.amount && <p className="mt-2 text-warn">{meta?.symbol} had shrunk the vault&apos;s balance, so that is what {say(result.amount)} of the lock paid.</p>}
             {result.arrives !== null && result.arrives < result.pays && <p className="mt-2 text-warn">{meta?.symbol} keeps a fee, so about {fmtAmount(result.arrives, decimals)} arrived.</p>}
           </div>
           <a className="btn btn-secondary mt-4" href={txUrl(result.tx)} target="_blank" rel="noopener noreferrer">

@@ -105,7 +105,7 @@ function Row({ l, twin }: { l: Line; /** another coin here has the same ticker *
             )}
           </p>
         </div>
-        <p className={`shrink-0 text-right text-xl leading-6 font-bold md:hidden ${tone}`}>{l.kind === "none" ? "No lock" : fmtPercent(l.locked)}</p>
+        <p className={`shrink-0 text-right font-bold md:hidden ${l.kind === "none" ? "text-base leading-6" : "text-xl leading-6"} ${tone}`}>{l.kind === "none" ? "No lock found" : fmtPercent(l.locked)}</p>
       </div>
       <div role="cell" className="max-md:hidden">
         <p className={`text-base leading-5 font-semibold ${tone}`}>{l.kind === "none" ? "No lock found" : fmtPercent(l.locked)}</p>
