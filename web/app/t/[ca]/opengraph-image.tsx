@@ -6,7 +6,7 @@ import { type Figure, INK, logoData, MUTED, OG, WARN, OgBar, OgFigures, ogImage,
 import { isLoose, isoOf, kindOf, lockingWallets, lookedFor, nowSec } from "../../components/proof";
 import { noLockTitle, poolLine, soonLine } from "../../components/share";
 import { LOOSE, TONE } from "../../components/token-icon";
-import { byLaunch, readDev, readProof } from "../../components/vault-data";
+import { after, byLaunch, readDev, readProof } from "../../components/vault-data";
 import { LOCKERS } from "../../components/vault-note";
 import { checkedAt } from "../facts";
 
@@ -106,7 +106,7 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
   // the line and the key speak for the whole number above them, so no wallet may open a part of it
   const key = !mixed && quantum > 0 ? proof.locks.find((l) => l.pq?.signed && !l.skip)?.pq?.signed?.publicKey : undefined;
 
-  const launched = proof.makers.length ? await byLaunch(scan.address, proof.makers, LAUNCH_MS) : null;
+  const launched = proof.makers.length ? await byLaunch(scan.address, proof.makers, after(LAUNCH_MS)) : null;
 
   return ogImage(
     <OgProof {...coin} kind={kindOf(percent, quantum)} state={status.state} parts={{ quantum, wallet: pink, free }} beside={<OgFigures figures={figures} tight={!!key} />}>

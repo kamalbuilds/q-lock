@@ -278,9 +278,9 @@ export async function readDev(token: Address, supply: bigint, at: bigint): Promi
   }
 }
 
-/** Whether these makers are the wallet that launched the coin. Null when the launch could not be read in time. */
-export async function byLaunch(token: Address, makers: Address[], ms: number): Promise<boolean | null> {
-  const wallet = await Promise.race([launchOf(token).then((l) => l.wallet, () => null), new Promise<null>((done) => setTimeout(done, ms, null))]);
+/** Whether these makers are the wallet that launched the coin. Null when the launch could not be read before late. */
+export async function byLaunch(token: Address, makers: Address[], late: Promise<null>): Promise<boolean | null> {
+  const wallet = await Promise.race([launchOf(token).then((l) => l.wallet, () => null), late]);
   return wallet && makers.every((m) => m === wallet);
 }
 
@@ -428,7 +428,8 @@ const busiestNow = async () => {
   return Date.now() - last.at < 3_600_000 ? last.coins : [];
 };
 
-/** How long the board waits for launches it has not seen before. What misses it is there on the next build. */
+export const after = (ms: number) => new Promise<null>((done) => setTimeout(done, ms, null));
+/** How long the board waits for launches it has not seen before, all of them together: a page that is built ahead gives up after about a minute. What misses it is there on the next build. */
 const LAUNCH_MS = 25_000;
 
 const lockedOf = (rows: BoardRow[], token: Address) => {
@@ -436,9 +437,8 @@ const lockedOf = (rows: BoardRow[], token: Address) => {
   return { percent: r?.percent ?? 0, quantum: r?.quantum ?? 0 };
 };
 
-async function busyRows(coins: { address: Address; symbol: string; volumeUsd: number }[], rows: BoardRow[], pairs: Pair[], now: bigint, at: bigint): Promise<Busy[]> {
+async function busyRows(coins: { address: Address; symbol: string; volumeUsd: number }[], rows: BoardRow[], pairs: Pair[], now: bigint, at: bigint, late: Promise<null>): Promise<Busy[]> {
   const supplies = await askEach(client, { contracts: coins.map(({ address }) => ({ address, abi: erc20Abi, functionName: "totalSupply" }) as const) });
-  const late = new Promise<null>((done) => setTimeout(done, LAUNCH_MS, null));
   // three at a time: each launch not seen before takes about thirty reads
   const queue = coins.map((_, i) => i);
   const devs: (Dev | null)[] = coins.map(() => null);
@@ -565,11 +565,13 @@ async function buildBoard(): Promise<Board> {
   const ranked = [...drafts.values()].filter((d) => d.row.percent >= MIN_PERCENT).sort((a, b) => b.row.percent - a.row.percent);
   const asked = ranked.flatMap(({ row, supply }) => walletsBehind(byToken.get(row.token)!.locks, now).map((wallet) => ({ token: row.token, wallet, supply })));
   const makers = (token: Address) => walletsBehind(byToken.get(token)!.locks.filter((l) => l.locker === "Q-Lock"), now);
-  const [markets, balances, launched] = await Promise.all([readListed(ranked.map((d) => d.row.token)), at === null ? asked.map(() => null) : heldBy(client, asked, at), Promise.all(ranked.map(({ row }) => (row.quantum > 0 ? byLaunch(row.token, makers(row.token), LAUNCH_MS) : null)))]);
-  const rows = ranked.map(({ row, amount }, n): BoardRow => {
+  const [markets, balances] = await Promise.all([readListed(ranked.map((d) => d.row.token)), at === null ? asked.map(() => null) : heldBy(client, asked, at)]);
+  const late = after(LAUNCH_MS);
+  const launching = Promise.all(ranked.map(({ row }) => (row.quantum > 0 ? byLaunch(row.token, makers(row.token), late) : null)));
+  const found = ranked.map(({ row, amount }): BoardRow => {
     const market = markets.get(row.token) ?? null;
     const held = balances.filter((_, i) => asked[i].token === row.token);
-    return { ...row, market, byLaunch: launched[n], held: sumHeld(held), value: market?.priceUsd && amount !== null ? market.priceUsd * amount : null };
+    return { ...row, market, byLaunch: null, held: sumHeld(held), value: market?.priceUsd && amount !== null ? market.priceUsd * amount : null };
   });
 
   // with a hole in the lock records, "no lock" would be a guess
@@ -578,7 +580,7 @@ async function buildBoard(): Promise<Board> {
   let positions: PositionRow[] = [];
   if (vault && q.status === "fulfilled" && q.value) {
     const [newest, held] = await Promise.all([vaultRows(vault, q.value.locks.filter((l) => l.isNFT || l.released || (backing.get(l.token)?.held ?? 0n) >= (backing.get(l.token)?.owed ?? 1n))), positionRows(vault, q.value, now)]);
-    const lead = rows.filter((r) => r.quantum >= MIN_PERCENT).sort((a, b) => b.quantum - a.quantum)[0];
+    const lead = found.filter((r) => r.quantum >= MIN_PERCENT).sort((a, b) => b.quantum - a.quantum)[0];
     const biggest = lead && q.value.locks.filter((l) => !l.isNFT && l.token === lead.token && skipReason({ ...l, amount: l.isNFT ? 0n : l.amount }, now) === null).sort((a, b) => (!a.isNFT && !b.isNFT && a.amount > b.amount ? -1 : 1))[0];
     const publicKey = biggest ? await readLockKey(biggest, vault) : null;
     own = { address: vault, total: q.value.total, block: q.value.block, rows: newest, key: lead && publicKey ? { name: lead.symbol ?? shortAddress(lead.token), publicKey } : null };
@@ -588,7 +590,9 @@ async function buildBoard(): Promise<Board> {
       complete = false;
     }
   }
-  const busiest = sure && busy.status === "fulfilled" ? await busyRows(busy.value, rows, pairs, now, at).catch((e) => (console.error("busiest", e), [])) : [];
+  const busiest = sure && busy.status === "fulfilled" ? await busyRows(busy.value, found, pairs, now, at, late).catch((e) => (console.error("busiest", e), [])) : [];
+  const launched = await launching;
+  const rows = found.map((r, i) => ({ ...r, byLaunch: launched[i] }));
   const per = new Map<Address, number>();
   if (snap.status === "fulfilled") for (const r of snap.value.records) per.set(r.token, (per.get(r.token) ?? 0) + 1);
   const scanned = snap.status === "fulfilled" ? { records: snap.value.records.length, tokens: per.size, most: Math.max(0, ...per.values()) } : null;

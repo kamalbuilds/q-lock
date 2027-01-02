@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { client } from "@/lib/scan";
 import { readLock } from "@/lib/vault/read";
 import { SiteFooter, SiteHeader } from "../../components/header";
-import { byLaunch, vaultOrNull } from "../../components/vault-data";
+import { after, byLaunch, vaultOrNull } from "../../components/vault-data";
 import { ReleasePanel } from "./release-panel";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -19,7 +19,7 @@ async function Maker({ id }: { id: string }) {
   await connection();
   const vault = vaultOrNull();
   const lock = vault && (await readLock(client, BigInt(id), vault).catch(() => null));
-  const launched = lock && !lock.isNFT ? await byLaunch(lock.token, [lock.creator], 25_000) : null;
+  const launched = lock && !lock.isNFT ? await byLaunch(lock.token, [lock.creator], after(25_000)) : null;
   return launched === null ? null : <span className={`block pb-2 text-xs leading-4 ${launched ? "text-ink-3" : "text-warn"}`}>{launched ? "The launch wallet" : "Not the launch wallet"}</span>;
 }
 
