@@ -128,7 +128,7 @@ export async function Board() {
       <Busiest coins={busiest} />
       <BoardGrid rows={rows} failed={!complete} />
       <details className="mt-3 text-sm leading-5 text-ink-2">
-        <summary className="inline-flex min-h-11 cursor-pointer items-center px-4 hover:text-ink md:min-h-8">How this list is made</summary>
+        <summary className="fold inline-flex min-h-11 cursor-pointer items-center px-4 hover:text-ink md:min-h-8">How this list is made</summary>
         <div className="grid max-w-[65ch] gap-2 px-4 pt-1 pb-2">
           <p>
             It holds every coin with {MIN_PERCENT}% or more of supply locked for {MIN_DAYS} days or longer in Q-Lock or PinkLock. Your coin is not here? Type it in the field above.

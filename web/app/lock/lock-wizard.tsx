@@ -726,7 +726,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                     </p>
                   ))}
                   <details className="mt-4 text-sm leading-5 text-ink-2">
-                    <summary className="inline-flex min-h-11 cursor-pointer items-center hover:text-ink md:min-h-8">{forever ? "Good to know" : "What a release pays, and who signs it"}</summary>
+                    <summary className="fold inline-flex min-h-11 cursor-pointer items-center hover:text-ink md:min-h-8">{forever ? "Good to know" : "What a release pays, and who signs it"}</summary>
                     <div className="grid max-w-xl gap-2 pt-1">
                       {!forever && <p>{BOTH_SIGN}</p>}
                       {kind === "token" && !forever && <p>A release pays back what was locked, without any yield the token added meanwhile: that stays in the vault for good. A token that changes balances by itself, or limits transfers, can pay out less or later.</p>}

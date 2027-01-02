@@ -257,7 +257,7 @@ export function BoardGrid({ rows, failed }: { rows: BoardRow[]; /** a lock sourc
           {wallet.length > 0 && <Rows of="pink">{wallet.map((r) => row(ofRow(r, false)))}</Rows>}
           {thin.length > 0 && (
             <details className="group bg-panel">
-              <summary id="thin" className="flex min-h-11 cursor-pointer items-center px-4 text-sm text-ink-2 hover:text-ink">
+              <summary id="thin" className="fold flex min-h-11 cursor-pointer items-center px-4 text-sm text-ink-2 hover:text-ink">
                 <span className="group-open:hidden">Show {thin.length} more with under {fmtUsd(REAL_POOL)} in their pools</span>
                 <span className="hidden group-open:inline">{thin.length} with under {fmtUsd(REAL_POOL)} in their pools: hard to sell, locked or not</span>
               </summary>

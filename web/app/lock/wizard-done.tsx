@@ -76,10 +76,10 @@ export function Locked({ done, file }: { done: Done; file: KeyCopy | null }) {
         ) : (
           <section aria-labelledby="keep" className="mb-4 rounded-panel border border-warn p-4">
             <h2 id="keep" className="text-base leading-6 font-bold text-warn">
-              Keep your key file and its passphrase
+              Keep your key file
             </h2>
             <p className="mt-1 text-sm leading-5">
-              {file && !file.pasted && <span className="font-mono text-xs break-all">{file.name}</span>} They are the only way to open lock {done.id.toString()}, and there is no recovery. When the date comes, release it from{" "}
+              {file && !file.pasted ? <span className="font-mono text-xs break-all">{file.name}</span> : "The file"} and its passphrase are the only way to open lock {done.id.toString()}. There is no recovery. When the date comes, release it from{" "}
               <Link className="link" href="/locks">
                 My locks
               </Link>
