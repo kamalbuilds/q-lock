@@ -34,7 +34,9 @@ export type PinkRecord = {
 export type PinkSnapshot = { block: bigint; total: number; records: PinkRecord[]; failed: number };
 
 const TTL_MS = 10 * 60_000;
-let cache: { at: number; snap: Promise<PinkSnapshot> } | undefined;
+/** how soon an incomplete read is tried again, here and for the board built on it */
+export const RETRY_MS = 30_000;
+let cache: { until: number; snap: Promise<PinkSnapshot> } | undefined;
 
 async function read(): Promise<PinkSnapshot> {
   const block = await client.getBlockNumber();
@@ -66,9 +68,10 @@ async function read(): Promise<PinkSnapshot> {
 
 /** Every PinkLock record, read at one block and kept for 10 minutes: there are thousands, mostly expired or spam. */
 export function readPinkSnapshot(): Promise<PinkSnapshot> {
-  if (!cache || Date.now() - cache.at > TTL_MS) {
-    const entry = { at: Date.now(), snap: read() };
-    entry.snap.catch(() => cache === entry && (cache = undefined));
+  if (!cache || Date.now() > cache.until) {
+    const entry = { until: Date.now() + TTL_MS, snap: read() };
+    // one with holes in it is read again as soon as the board is
+    entry.snap.then((s) => s.failed && (entry.until = Date.now() + RETRY_MS), () => cache === entry && (cache = undefined));
     cache = entry;
   }
   return cache.snap;

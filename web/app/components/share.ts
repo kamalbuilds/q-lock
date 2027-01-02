@@ -14,7 +14,7 @@ export function shareText(l: Shared, t: { symbol: string; decimals: number; perc
   if (!l.permanent) {
     const at = isoOf(l.unlockTime);
     const when = `${fmtDate(at)} ${at.slice(11, 16)} UTC`;
-    until = l.steps ? `in steps, next opening ${when}` : `until ${when}`;
+    until = l.steps ? `until at least ${when}, then opening in steps` : `until ${when}`;
   }
   const share = t.percent >= 0.01 ? ` (${fmtPercent(t.percent)} of supply)` : "";
   return [

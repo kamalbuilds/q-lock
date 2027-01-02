@@ -70,7 +70,8 @@ export function pinkLike(r: PinkTerms, now: bigint): LockLike {
   const openBps = r.tgeBps + steps * r.cycleBps;
   const needed = (10_000n - r.tgeBps + r.cycleBps - 1n) / r.cycleBps;
   if (openBps >= 10_000n) return { ...like, unlockTime: r.tgeDate + needed * r.cycle };
-  const held = r.amount - (r.amount * openBps) / 10_000n;
+  // PinkLock rounds the first release and each step down on their own
+  const held = r.amount - (r.amount * r.tgeBps) / 10_000n - steps * ((r.amount * r.cycleBps) / 10_000n);
   return { ...like, amount: held < left ? held : left, unlockTime: r.tgeDate + (steps + 1n) * r.cycle };
 }
 

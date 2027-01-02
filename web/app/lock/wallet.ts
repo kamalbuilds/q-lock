@@ -1,5 +1,6 @@
 import { BaseError, createPublicClient, http, HttpRequestError, TimeoutError, type Address, type PublicClient } from "viem";
 import { xLayer } from "viem/chains";
+import { NoAnswerError } from "@/lib/rpc";
 import { txUrl } from "../components/address";
 import { toast } from "../components/toast";
 import { ensureXLayer, type Wallet } from "../components/wallet-store";
@@ -33,7 +34,7 @@ export function plainError(e: unknown): string {
 }
 
 /** True when the chain never replied, which says nothing about the address that was asked for. */
-export const noAnswer = (e: unknown) => e instanceof BaseError && !!e.walk((x) => x instanceof HttpRequestError || x instanceof TimeoutError);
+export const noAnswer = (e: unknown) => e instanceof NoAnswerError || (e instanceof BaseError && !!e.walk((x) => x instanceof HttpRequestError || x instanceof TimeoutError));
 
 type Call = { address: Address; abi: unknown; functionName: string; args: readonly unknown[]; value?: bigint };
 

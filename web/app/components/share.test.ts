@@ -18,6 +18,11 @@ test("a PinkLock share never claims a post-quantum key or a transaction we do no
   assert.doesNotMatch(s, /post-quantum key|Tx:/);
 });
 
+test("a lock that opens in steps names the date this amount is held to, not the next step", () => {
+  const s = shareText({ ...lock, locker: "PinkLock", steps: true, tx: null }, { symbol: "IMOK", decimals: 18, percent: 20 });
+  assert.match(s, /locked in PinkLock until at least 15 Jan 2027 08:00 UTC, then opening in steps\.$/m);
+});
+
 test("the Telegram link carries the page and the text", () => {
   const u = new URL(telegramUrl("IMOK & friends", "https://x.y/t/0x1"));
   assert.equal(u.origin + u.pathname, "https://t.me/share/url");

@@ -5,7 +5,8 @@ import { vaultAbi } from "@/lib/vault/abi";
 import { CHAIN_ID, NFT_MANAGERS, positionKind, VaultConfigError, vaultAddress } from "@/lib/vault/config";
 import { findLockEvent, findLockTx, readAllLocks, readTokenLocks, type AllLocks, type LockInfo } from "@/lib/vault/read";
 import { readMarkets } from "@/lib/market";
-import { readPinkSnapshot, readPinkToken, schedule, type PinkSchedule } from "@/lib/pinklock";
+import { readPinkSnapshot, readPinkToken, RETRY_MS, schedule, type PinkSchedule } from "@/lib/pinklock";
+import { unanswered } from "@/lib/rpc";
 import { shortAddress } from "./address";
 import { fmtAmount } from "./format";
 import { inSteps, judge, MIN_PERCENT, pinkLike, skipReason, tally, toStatus, type Judgement, type LockLike, type LockStatus } from "./proof";
@@ -305,8 +306,15 @@ async function buildBoard(): Promise<Board> {
     ]),
   });
 
+  if (unanswered(info)) {
+    console.error("token details: part of the read was not answered");
+    complete = false;
+  }
+
   const ranked = tokens.flatMap((token, i) => {
-    const [supply, symbol, name, token0, decimals] = info.slice(i * 5, i * 5 + 5);
+    const facts = info.slice(i * 5, i * 5 + 5);
+    if (unanswered(facts)) return [];
+    const [supply, symbol, name, token0, decimals] = facts;
     // A liquidity token's supply is the pool's, not the project's, so its share says nothing about the dev's coins.
     if (token0.status === "success" || supply.status !== "success") return [];
     const c = byToken.get(token)!;
@@ -346,7 +354,7 @@ async function buildBoard(): Promise<Board> {
 
 /**
  * The board every page shares. Cached, so the home page is served with its rows in it and refreshed behind the visitor once a minute.
- * A partial read is never kept: it goes out once and the next visit reads again.
+ * A partial read says it is partial and is replaced after 30 seconds.
  */
 export async function readBoard(): Promise<Board> {
   "use cache";
@@ -357,7 +365,7 @@ export async function readBoard(): Promise<Board> {
     console.error("board", e);
     b = { vault: null, rows: [], positions: [], complete: false };
   }
-  cacheLife(b.complete ? { stale: 60, revalidate: 60, expire: 3600 } : { stale: 0, revalidate: 1, expire: 60 });
+  cacheLife(b.complete ? { stale: 60, revalidate: 60, expire: 3600 } : { stale: 0, revalidate: RETRY_MS / 1000, expire: 60 });
   return b;
 }
 

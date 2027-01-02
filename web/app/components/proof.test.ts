@@ -107,6 +107,8 @@ test("a PinkLock lock that opens in steps keeps counting for what later steps re
   assert.equal(pinkLike({ ...r, unlockedAmount: 300n }, NOW).amount, 700n);
   // not started yet: all of it is held until the first step
   assert.deepEqual([pinkLike({ ...r, tgeDate: NOW + 30n * DAY }, NOW).amount, pinkLike({ ...r, tgeDate: NOW + 30n * DAY }, NOW).unlockTime], [1000n, NOW + 30n * DAY]);
+  // PinkLock rounds every release down by itself: 1 + 8 * 1 of 19 are out, not 90% of 19
+  assert.equal(pinkLike({ amount: 19n, unlockedAmount: 0n, tgeDate: NOW - 76n * DAY, tgeBps: 1000n, cycle: 10n * DAY, cycleBps: 1000n }, NOW).amount, 10n);
   // every step has passed
   assert.match(skipReason(pinkLike({ ...r, tgeDate: NOW - 400n * DAY }, NOW), NOW)!, /Past/);
   // a plain lock past its date still opens at once
