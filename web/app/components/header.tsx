@@ -38,7 +38,7 @@ export function SiteHeader({ search = true }: { search?: boolean }) {
 export function SiteFooter() {
   return (
     <footer className="mt-auto border-t border-line pb-24 md:pb-0">
-      <div className="wrap flex flex-wrap items-center gap-x-6 gap-y-1 py-5 text-sm text-ink-2">
+      <div className="wrap flex flex-wrap items-center gap-x-6 gap-y-1 py-4 text-sm text-ink-2">
         <p className="mr-auto flex items-center gap-2">
           <Mark size={18} color="#a8b0ba" /> Locks on X Layer that a stolen wallet key cannot open.
         </p>

@@ -29,7 +29,7 @@ export function Countdown({ until }: { until: number }) {
     ["sec", left % 60],
   ];
   return (
-    <div role="timer" aria-live="off" aria-label={now ? `${parts[0][1]} days ${parts[1][1]} hours left` : "Time left"} className="grid max-w-sm grid-cols-4 gap-2">
+    <div role="timer" aria-live="off" aria-label={now ? `${parts[0][1]} days ${parts[1][1]} hours ${parts[2][1]} minutes ${parts[3][1]} seconds left` : "Time left"} className="grid max-w-sm grid-cols-4 gap-2">
       {parts.map(([unit, n]) => (
         <span key={unit} aria-hidden="true" className="rounded-control bg-raised py-2 text-center">
           <span className="block text-2xl leading-7 font-bold">{now ? String(n).padStart(2, "0") : "--"}</span>

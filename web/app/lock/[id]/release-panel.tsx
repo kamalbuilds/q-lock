@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { erc20Abi, formatUnits, getAddress, isAddress, parseUnits } from "viem";
 import { unlockCall } from "@/lib/vault/calls";
-import { NFT_MANAGERS, vaultAddress, VaultConfigError } from "@/lib/vault/config";
+import { NFT_MANAGERS, positionKind, vaultAddress, VaultConfigError } from "@/lib/vault/config";
 import { unlockDigestForLock } from "@/lib/vault/digest";
 import { assertKeysFitLock, wipe, type Seeds } from "@/lib/vault/keys";
 import { buildProof } from "@/lib/vault/proof";
@@ -13,7 +13,7 @@ import { readLock, type LockInfo } from "@/lib/vault/read";
 import { explorerUrl, shortAddress, txUrl } from "../../components/address";
 import { ConnectButton } from "../../components/connect";
 import { copyText, CopyButton } from "../../components/copy";
-import { Countdown } from "../../components/countdown";
+import { Countdown, useNow } from "../../components/countdown";
 import { fmtAmount, fmtDate } from "../../components/format";
 import { KeyChip } from "../../components/key-chip";
 import { isoOf } from "../../components/proof";
@@ -33,7 +33,8 @@ export function ReleasePanel({ id }: { id: string }) {
   const [meta, setMeta] = useState<Meta | null>(null);
   const [pair, setPair] = useState<[Side, Side] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [now, setNow] = useState(0);
+  // the same clock as the countdown, so the form appears the second it reaches zero
+  const now = useNow();
   const wallet = useWallet();
   const seedsRef = useRef<Seeds | null>(null);
   const [opened, setOpened] = useState<{ dual: boolean } | null>(null);
@@ -63,13 +64,8 @@ export function ReleasePanel({ id }: { id: string }) {
       if (live) setLoadError(e instanceof VaultConfigError ? VAULT_SOON : noAnswer(e) ? "X Layer did not answer. Reload in a few seconds." : "This lock could not be read. Check the number in the address, then reload.");
     }
     })();
-    const tick = () => setNow(nowSec());
-    const t0 = setTimeout(tick, 0);
-    const t = setInterval(tick, 30_000);
     return () => {
       live = false;
-      clearTimeout(t0);
-      clearInterval(t);
       if (seedsRef.current) wipe(seedsRef.current);
     };
   }, [id]);
@@ -140,13 +136,13 @@ export function ReleasePanel({ id }: { id: string }) {
 
   if (loadError)
     return (
-      <p role="alert" className="panel flex items-start gap-3 p-5 leading-6">
+      <p role="alert" className="panel flex items-start gap-3 p-4 leading-6">
         <WarningCircle size={24} className="shrink-0 text-warn" aria-hidden="true" /> {loadError}
       </p>
     );
   if (!lock || !now) return <div className="skeleton h-80 rounded-panel" role="status" aria-label="Reading the lock" />;
 
-  const what = lock.isNFT ? (pair ? `${pair[0].symbol} / ${pair[1].symbol} liquidity` : `Uniswap position ${lock.tokenId}`) : `${fmtAmount(lock.amount, decimals)} ${meta?.symbol ?? ""}`;
+  const what = lock.isNFT ? (pair ? `${pair[0].symbol} / ${pair[1].symbol} liquidity` : `${positionKind(lock.token) ? `${positionKind(lock.token)} position` : "NFT"} ${lock.tokenId}`) : `${fmtAmount(lock.amount, decimals)} ${meta?.symbol ?? ""}`;
   const head = lock.released ? "Released" : lock.permanent ? "Locked for good" : early ? "Locked" : "Ready to open";
   const note = lock.released
     ? "Nothing is left in this lock."
@@ -160,15 +156,15 @@ export function ReleasePanel({ id }: { id: string }) {
 
   return (
     <div className="grid gap-4">
-      <section className="panel p-5 md:p-8" aria-labelledby="lock-title">
-        <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-9">
+      <section className="panel p-4 md:p-8" aria-labelledby="lock-title">
+        <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-8">
           <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released ? "not_locked" : canOpen ? "partly_locked" : "locked"} size={112} />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-3">
               {pair && <PairIcon a={pair[0]} b={pair[1]} />}
               {!lock.released && <KeyChip quantum />}
             </div>
-            <h1 id="lock-title" className="mt-2 text-[32px] leading-9 font-extrabold tracking-[-0.03em] break-words md:text-[40px] md:leading-11">
+            <h1 id="lock-title" className="mt-2 text-[32px] leading-9 font-extrabold tracking-[-0.03em] break-words md:text-[44px] md:leading-12">
               {lock.released ? head : what}
             </h1>
             <p className="mt-2 text-ink-2">{note}</p>
@@ -179,7 +175,7 @@ export function ReleasePanel({ id }: { id: string }) {
             <Countdown until={Number(lock.unlockTime)} />
           </div>
         )}
-        <dl className="mt-6 grid gap-x-6 gap-y-3 border-t border-line pt-5 text-sm sm:grid-cols-3">
+        <dl className="mt-6 grid gap-x-6 gap-y-3 border-t border-line pt-4 text-sm sm:grid-cols-3">
           <div>
             <dt className="text-ink-2">{lock.isNFT ? `Position ${lock.tokenId}` : "Token"}</dt>
             <dd className="flex items-center">
@@ -204,7 +200,7 @@ export function ReleasePanel({ id }: { id: string }) {
             <dd className="flex min-h-8 items-center font-semibold">{lock.dual ? "ML-DSA-65 and SLH-DSA" : "ML-DSA-65"}</dd>
           </div>
         </dl>
-        <div className="mt-5 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           {!lock.isNFT && (
             <Link className="btn btn-secondary btn-sm" href={`/t/${lock.token}`}>
               Public proof
@@ -227,7 +223,7 @@ export function ReleasePanel({ id }: { id: string }) {
       </section>
 
       {result ? (
-        <section className="panel p-5 md:p-6" role="status">
+        <section className="panel p-4 md:p-6" role="status">
           <h2 className="flex items-center gap-2 text-xl font-bold">
             <CheckCircle size={24} weight="fill" className="text-up" aria-hidden="true" /> Released
           </h2>
@@ -238,7 +234,7 @@ export function ReleasePanel({ id }: { id: string }) {
         </section>
       ) : canOpen ? (
         <section className="panel divide-y divide-line">
-          <div className="p-5 md:p-6">
+          <div className="p-4 md:p-6">
             <h2 className="mb-4 text-xl font-bold">Open your key file</h2>
             {opened ? (
               <p className="flex items-center gap-2">
@@ -249,10 +245,10 @@ export function ReleasePanel({ id }: { id: string }) {
             )}
             {!opened && <Err>{error}</Err>}
           </div>
-          <div className="p-5 md:p-6">
+          <div className="p-4 md:p-6">
             <h2 className="mb-4 text-xl font-bold">Choose where it goes</h2>
             <Label htmlFor="to">Send to</Label>
-            <input id="to" className="field font-mono text-[15px]" value={to} onChange={(e) => setTo(e.target.value)} autoComplete="off" spellCheck={false} placeholder="0x..." aria-invalid={!!to && !recipientOk} />
+            <input id="to" className="field font-mono text-base" value={to} onChange={(e) => setTo(e.target.value)} autoComplete="off" spellCheck={false} placeholder="0x..." aria-invalid={!!to && !recipientOk} />
             <Err>{to && !recipientOk ? "An address starts with 0x and is 42 characters long." : null}</Err>
             {lock.isNFT ? (
               <p className="mt-4 text-sm text-ink-2">The whole position goes out at once.</p>
@@ -270,7 +266,7 @@ export function ReleasePanel({ id }: { id: string }) {
               </div>
             )}
           </div>
-          <div className="p-5 md:p-6">
+          <div className="p-4 md:p-6">
             <h2 className="mb-2 text-xl font-bold">Sign and release</h2>
             <p className="mb-4 text-sm leading-5 text-ink-2">
               {wallet ? (
@@ -283,7 +279,7 @@ export function ReleasePanel({ id }: { id: string }) {
             </p>
             {ready && amount !== null && (
               <p className="mb-4">
-                Sending <strong>{lock.isNFT ? what : `${fmtAmount(amount, decimals)} ${meta?.symbol ?? ""}`}</strong> to <span className="font-mono text-[15px]">{shortAddress(to.trim())}</span>. This cannot be undone.
+                Sending <strong>{lock.isNFT ? what : `${fmtAmount(amount, decimals)} ${meta?.symbol ?? ""}`}</strong> to <span className="font-mono text-base">{shortAddress(to.trim())}</span>. This cannot be undone.
               </p>
             )}
             <div aria-live="polite">{status && <p className="mb-4 text-sm">{status}</p>}</div>

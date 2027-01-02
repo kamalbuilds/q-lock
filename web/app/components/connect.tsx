@@ -36,7 +36,7 @@ export function Account() {
     };
   }, []);
   if (!wallet) return <ConnectButton />;
-  const item = "flex min-h-11 w-full items-center gap-3 rounded-[8px] px-3 text-left text-sm font-semibold text-ink-2 hover:bg-line hover:text-ink";
+  const item = "flex min-h-11 w-full items-center gap-3 rounded-control px-3 text-left text-sm font-semibold text-ink-2 hover:bg-line hover:text-ink";
   return (
     <details ref={menu} className="relative">
       <summary className="btn btn-secondary btn-sm list-none [&::-webkit-details-marker]:hidden">
@@ -44,7 +44,7 @@ export function Account() {
         <span className="font-mono text-[13px]">{shortAddress(wallet.account)}</span>
         <CaretDown size={14} aria-hidden="true" />
       </summary>
-      <div className="fade absolute right-0 z-30 mt-2 w-60 rounded-[12px] border border-line-strong bg-raised p-2 shadow-[0_12px_32px_rgb(0_0_0/0.45)]">
+      <div className="fade absolute right-0 z-30 mt-2 w-60 rounded-panel border border-line-strong bg-raised p-2 shadow-[0_12px_32px_rgb(0_0_0/0.45)]">
         <Link href="/locks" className={item} onClick={() => menu.current && (menu.current.open = false)}>
           <LockKey size={18} aria-hidden="true" /> My locks
         </Link>
@@ -102,7 +102,7 @@ export function ConnectDialog() {
       onClick={(e) => e.target === ref.current && ref.current.close()}
       className="m-auto w-[calc(100%-32px)] max-w-sm rounded-panel border border-line-strong bg-panel p-0 text-ink max-sm:mb-4"
     >
-      <div className="p-5">
+      <div className="p-4">
         <div className="flex items-center justify-between">
           <h2 id="connect-title" className="text-xl font-bold">
             Connect a wallet
@@ -129,7 +129,7 @@ export function ConnectDialog() {
             ))}
           </ul>
         ) : (
-          <NoWallet />
+          open && <NoWallet />
         )}
         {error && (
           <p role="alert" className="mt-3 text-sm leading-5 text-down">
@@ -143,8 +143,8 @@ export function ConnectDialog() {
 }
 
 function NoWallet() {
-  // rendered only inside an opened dialog, so the browser is always there by the time it is seen
-  const phone = typeof navigator !== "undefined" && onPhone();
+  // mounted only once the dialog is open, which never happens on the server
+  const phone = onPhone();
   return (
     <div className="mt-4 rounded-control bg-raised p-4">
       <p className="text-sm leading-5 text-ink-2">{phone ? "Open this page inside the OKX Wallet app to connect." : "No wallet found in this browser. Install OKX Wallet, then reload this page."}</p>

@@ -71,10 +71,10 @@ dialog::backdrop { background: rgb(5 6 8 / 0.72); }
     align-items: center;
     justify-content: center;
     gap: 8px;
-    padding: 0 18px;
+    padding: 0 16px;
     border-radius: var(--radius-control);
     border: 1px solid transparent;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 600;
     line-height: 1;
     white-space: nowrap;
@@ -84,7 +84,7 @@ dialog::backdrop { background: rgb(5 6 8 / 0.72); }
   .btn:active { transform: translateY(1px); }
   .btn:disabled, .btn[aria-disabled="true"] { background: var(--color-raised); color: var(--color-ink-3); border-color: transparent; cursor: not-allowed; }
   .btn[data-busy="true"] { cursor: progress; }
-  .btn-sm { min-height: 44px; padding: 0 14px; font-size: 14px; }
+  .btn-sm { min-height: 44px; padding: 0 12px; font-size: 14px; }
   .btn-primary { background: var(--color-ice); color: var(--color-ice-ink); }
   .btn-primary:hover:not(:disabled) { background: #b0e2ff; }
   .btn-secondary { background: var(--color-raised); color: var(--color-ink); border-color: var(--color-line); }
@@ -92,8 +92,11 @@ dialog::backdrop { background: rgb(5 6 8 / 0.72); }
   .btn-ghost { color: var(--color-ink-2); }
   .btn-ghost:hover { color: var(--color-ink); background: var(--color-raised); }
 
-  .icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--color-ink-3); cursor: pointer; transition: background-color 120ms, color 120ms; position: relative; }
+  .icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-control); color: var(--color-ink-3); cursor: pointer; transition: background-color 120ms, color 120ms; position: relative; }
   .icon-btn::after { content: ""; position: absolute; inset: -6px; }
+  /* a small control inside a 44px field: the whole height of the field answers */
+  .hit { position: relative; }
+  .hit::after { content: ""; position: absolute; inset: -6px 0; }
   .icon-btn:hover { color: var(--color-ink); background: var(--color-raised); }
 
   .panel { border: 1px solid var(--color-line); border-radius: var(--radius-panel); background: var(--color-panel); }
@@ -126,7 +129,7 @@ dialog::backdrop { background: rgb(5 6 8 / 0.72); }
   .link:hover { text-decoration-color: var(--color-ink); }
 
   .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--radius-control); background: var(--color-raised); }
-  .seg button { min-height: 38px; padding: 0 14px; border-radius: 8px; color: var(--color-ink-2); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color 120ms, color 120ms; }
+  .seg button { min-height: 44px; padding: 0 14px; border-radius: var(--radius-control); color: var(--color-ink-2); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color 120ms, color 120ms; }
   .seg button:hover { color: var(--color-ink); }
   .seg button[aria-selected="true"], .seg button[aria-pressed="true"] { background: #363d46; color: var(--color-ink); }
 

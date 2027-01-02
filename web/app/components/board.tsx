@@ -1,6 +1,6 @@
 import { ArrowSquareOut, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
-import { txUrl } from "./address";
+import { shortAddress, txUrl } from "./address";
 import { BoardTable } from "./board-table";
 import { TimeLeft } from "./countdown";
 import { fmtDate, fmtPercent, fmtUsd } from "./format";
@@ -20,7 +20,7 @@ export async function TopLock() {
   const name = top.symbol ?? top.name ?? "Token";
   const lock = { address: top.token, symbol: top.symbol, state: stateOf(top.percent), kind: kindOf(top.percent, top.quantum) as LockKind };
   return (
-    <Link href={`/t/${top.token}`} className="group panel flex items-center gap-5 p-5 transition-colors hover:border-line-strong lg:w-80 lg:flex-col lg:gap-5 lg:p-8 lg:text-center">
+    <Link href={`/t/${top.token}`} className="group panel flex items-center gap-4 p-4 transition-colors hover:border-line-strong lg:w-80 lg:flex-col lg:gap-6 lg:p-8 lg:text-center">
       <span className="lg:hidden">
         <LockedToken {...lock} size={72} />
       </span>
@@ -58,7 +58,7 @@ export async function QuickPicks() {
         <li key={r.token}>
           <Link href={`/t/${r.token}`} prefetch={false} className="inline-flex min-h-11 items-center gap-2 rounded-control bg-raised pr-3.5 pl-2 text-sm font-semibold hover:bg-line">
             <TokenIcon address={r.token} symbol={r.symbol} size={26} />
-            {r.symbol ?? r.name}
+            {r.symbol ?? r.name ?? shortAddress(r.token)}
           </Link>
         </li>
       ))}
@@ -67,14 +67,15 @@ export async function QuickPicks() {
 }
 
 function Stats({ rows }: { rows: BoardRow[] }) {
-  const value = rows.reduce((a, r) => a + (r.value ?? 0), 0);
+  const priced = rows.flatMap((r) => (r.value === null ? [] : [r.value]));
+  const value = priced.length ? priced.reduce((a, b) => a + b, 0) : null;
   const next = rows.filter((r) => r.nearest !== null).sort((a, b) => Number(a.nearest! - b.nearest!))[0];
   const half = rows.filter((r) => r.percent >= 50).length;
-  const stat = "px-4 py-4 md:px-5";
+  const stat = "px-4 py-4 md:px-6";
   return (
     <dl className="panel mb-8 grid grid-cols-2 divide-line max-md:[&>div:nth-child(n+3)]:border-t max-md:[&>div:nth-child(even)]:border-l md:grid-cols-4 md:divide-x">
       <div className={stat}>
-        <dt className="text-sm text-ink-2">Value locked</dt>
+        <dt className="text-sm text-ink-2">Value locked{value !== null && priced.length < rows.length && `, ${priced.length} of ${rows.length} priced`}</dt>
         <dd className="mt-1 text-xl font-bold">{fmtUsd(value)}</dd>
       </div>
       <div className={`${stat} border-line`}>
@@ -100,7 +101,7 @@ const Opens = ({ permanent, unlockTime, released }: { permanent: boolean; unlock
     <>Locked for good</>
   ) : (
     <>
-      <TimeLeft until={Number(unlockTime)} /> left · {fmtDate(isoOf(unlockTime))}
+      <TimeLeft until={Number(unlockTime)} /> · {fmtDate(isoOf(unlockTime))}
     </>
   );
 
@@ -111,7 +112,7 @@ const TxLink = ({ tx }: { tx: string }) => (
   </a>
 );
 
-const LINE = "relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-raised md:px-5";
+const LINE = "relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-raised md:px-6";
 const STRETCH = "after:absolute after:inset-0";
 
 export function PositionLine({ p }: { p: PositionRow }) {
@@ -165,7 +166,7 @@ export async function Board() {
     <>
       {rows.length > 0 && <Stats rows={rows} />}
       {!complete && (
-        <p role="status" className="mb-4 flex items-start gap-3 rounded-[12px] border border-warn/40 p-4 text-sm leading-5">
+        <p role="status" className="mb-4 flex items-start gap-3 rounded-panel border border-warn/40 p-4 text-sm leading-5">
           <WarningCircle size={20} className="shrink-0 text-warn" aria-hidden="true" />
           One of the lock sources did not answer, so this list may be missing tokens. Reload in a minute.
         </p>
@@ -211,8 +212,8 @@ export function BoardSkeleton() {
       <div className="skeleton mb-4 h-11 w-72" />
       <div className="panel divide-y divide-line">
         {Array.from({ length: 7 }, (_, i) => (
-          <div key={i} className="flex h-[72px] items-center gap-3 px-5">
-            <div className="skeleton h-11 w-11 rounded-[10px]" />
+          <div key={i} className="flex h-[72px] items-center gap-3 px-4">
+            <div className="skeleton h-11 w-11 rounded-control" />
             <div className="skeleton h-4 w-32" />
             <div className="skeleton ml-auto h-4 w-24" />
           </div>

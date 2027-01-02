@@ -26,14 +26,14 @@ const by: Record<Sort, (a: BoardRow, b: BoardRow) => number> = {
   percent: (a, b) => b.percent - a.percent,
   nearest: (a, b) => (a.nearest === b.nearest ? 0 : a.nearest === null ? 1 : b.nearest === null ? -1 : a.nearest < b.nearest ? -1 : 1),
 };
-const COLS = "md:grid md:grid-cols-[28px_minmax(0,1.5fr)_minmax(0,1.3fr)_108px_124px_108px_20px] md:items-center md:gap-x-5";
+const COLS = "md:grid md:grid-cols-[28px_minmax(0,1.5fr)_minmax(0,1.3fr)_108px_124px_108px_20px] md:items-center md:gap-x-6";
 
 function Row({ r, rank }: { r: BoardRow; rank: number }) {
   const name = r.symbol ?? r.name ?? shortAddress(r.token);
   const unlock = r.nearest === null ? "Never" : <TimeLeft until={Number(r.nearest)} />;
   const date = r.nearest === null ? "Locked for good" : fmtDate(isoOf(r.nearest));
   return (
-    <li className={`relative px-4 py-3 transition-colors hover:bg-raised md:min-h-[72px] md:px-5 ${COLS}`}>
+    <li className={`relative px-4 py-3 transition-colors hover:bg-raised md:min-h-[72px] md:px-6 ${COLS}`}>
       <span className="hidden text-sm font-semibold text-ink-3 md:block" aria-hidden="true">
         {rank}
       </span>
@@ -41,7 +41,7 @@ function Row({ r, rank }: { r: BoardRow; rank: number }) {
         <TokenIcon address={r.token} symbol={r.symbol} size={44} />
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-base leading-5 font-bold">
-            <Link href={`/t/${r.token}`} prefetch={false} className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-[8px] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ice">
+            <Link href={`/t/${r.token}`} prefetch={false} className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-control focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ice">
               {name}
             </Link>
           </h3>
@@ -115,7 +115,7 @@ export function BoardTable({ rows }: { rows: BoardRow[] }) {
       </div>
       {shown.length ? (
         <div className="panel overflow-hidden">
-          <div className={`hidden bg-raised px-5 text-[13px] font-semibold text-ink-2 ${COLS}`}>
+          <div className={`hidden bg-raised px-4 text-[13px] font-semibold text-ink-2 ${COLS}`}>
             <span aria-hidden="true">#</span>
             <span>Token</span>
             {head("percent", "Share of supply locked", "justify-start")}

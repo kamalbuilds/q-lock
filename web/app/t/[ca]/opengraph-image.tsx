@@ -39,7 +39,7 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
   const locked = status.state === "locked" || status.state === "partly_locked";
   const head = locked ? `${fmtPercent(percent)} locked` : status.state === "unavailable" ? "Lock unknown" : status.state === "not_locked" && status.note ? "Under 1% locked" : "No lock found";
   const until = !locked ? null : judgement!.nearest === null ? "For good" : `Until ${fmtDate(isoOf(judgement!.nearest))}`;
-  const line = !locked ? "Nothing that counts stops the dev from selling" : quantum > 0 && quantum < percent ? "Part post-quantum key, part wallet key" : kind === "quantum" ? "Only a post-quantum key opens it" : "Opens with the owner's wallet key";
+  const line = status.state === "unavailable" ? "Lock records could not be read right now" : !locked ? "Nothing that counts stops the dev from selling" : quantum > 0 && quantum < percent ? "Part post-quantum key, part wallet key" : kind === "quantum" ? "Only a post-quantum key opens it" : "Opens with the owner's wallet key";
   return ogImage(
     <div style={{ display: "flex", width: "100%", alignItems: "center", gap: 72 }}>
       <OgLock logo={logo} letters={[...symbol].slice(0, 2).join("").toUpperCase()} kind={kind} state={status.state} size={262} />
@@ -47,7 +47,7 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
         <div style={{ display: "flex", fontSize: 46, fontWeight: 800, color: MUTED, letterSpacing: -1 }}>${symbol.slice(0, 16)}</div>
         <div style={{ display: "flex", fontSize: head.length > 13 ? 84 : 108, fontWeight: 800, letterSpacing: -4, lineHeight: 1.05, color: TONE[kind] }}>{head}</div>
         {until && <div style={{ display: "flex", fontSize: 42, marginTop: 8 }}>{until}</div>}
-        <div style={{ display: "flex", width: "100%", height: 22, borderRadius: 7, overflow: "hidden", background: "#2b3138", marginTop: 30 }}>
+        <div style={{ display: "flex", width: "100%", height: 22, borderRadius: 7, overflow: "hidden", background: "#1d2126", marginTop: 30 }}>
           <div style={{ display: "flex", width: `${quantum}%`, height: 22, background: TONE.quantum }} />
           <div style={{ display: "flex", width: `${percent - quantum}%`, height: 22, background: TONE.wallet }} />
         </div>

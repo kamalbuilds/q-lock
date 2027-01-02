@@ -16,7 +16,7 @@ export function SupplyBar({ quantum, wallet, tall = false }: { quantum: number; 
 export function SupplyLegend({ quantum, wallet }: { quantum: number; wallet: number }) {
   const tone = ["bg-ice", "bg-steel", "free"];
   return (
-    <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-2">
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-2">
       {supplyParts(quantum, wallet).map(
         ([label, n], i) =>
           n > 0 && (

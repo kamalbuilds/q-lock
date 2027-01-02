@@ -41,7 +41,9 @@ const PHASES = ["Approve in your wallet", "Sign with your post-quantum key", "Co
 const MIN_PASSPHRASE = 12;
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-type Done = { id: bigint; tx: string; unlockTime: bigint; amount: bigint };
+/** A finished lock. Everything the result shows is fixed here, so a wallet switch or a new draft cannot rename it. */
+type Done = { id: bigint; tx: string; unlockTime: bigint; what: string; face: Face; proofPath: string; text: string };
+type Face = { address: string; symbol: string } | null;
 
 function Stepper({ step, reach, onGo }: { step: number; reach: number; onGo: (n: number) => void }) {
   return (
@@ -68,7 +70,7 @@ function Line({ k, children }: { k: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 py-2.5">
       <dt className="shrink-0 text-sm text-ink-2">{k}</dt>
-      <dd className="min-w-0 text-right text-[15px] font-semibold break-words">{children}</dd>
+      <dd className="min-w-0 text-right text-base font-semibold break-words">{children}</dd>
     </div>
   );
 }
@@ -198,7 +200,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
           ? `${position.pair[0].symbol} / ${position.pair[1].symbol} liquidity`
           : `${position.manager === NFT_MANAGERS.uniswapV3 ? "Uniswap V3" : "Uniswap V4"} position ${position.tokenId}`
         : null;
-  const face = kind === "token" ? (token ? { address: token.address as string, symbol: token.symbol } : null) : position?.pair ? position.pair[0] : null;
+  const face: Face = kind === "token" ? (token ? { address: token.address as string, symbol: token.symbol } : null) : position?.pair ? position.pair[0] : null;
 
   async function createKey() {
     setKeyError(null);
@@ -225,7 +227,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   }
 
   async function lock() {
-    if (!wallet || !ready || !lockToken || lockAmount === null || !seedsRef.current || !keys) return;
+    if (!wallet || !ready || !what || !lockToken || lockAmount === null || !seedsRef.current || !keys) return;
     setLockError(null);
     setPhase(0);
     const unlockTime = unlockTimeAt(BigInt(nowSec()))!;
@@ -255,7 +257,14 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       if (stored.creator !== wallet.account || stored.unlockTime !== unlockTime || stored.released) throw new Error("The vault record does not match what you asked for. Check the transaction.");
       wipe(seedsRef.current);
       seedsRef.current = null;
-      setDone({ id, tx: receipt.transactionHash, unlockTime, amount: stored.isNFT ? 0n : stored.amount });
+      const tx = receipt.transactionHash;
+      const permanent = unlockTime === PERMANENT;
+      // what arrived, which is less than what was sent when the token takes a fee on transfers
+      setDone(
+        token && !stored.isNFT
+          ? { id, tx, unlockTime, face, what: `${fmtAmount(stored.amount, token.decimals)} ${token.symbol}`, proofPath: `/t/${token.address}`, text: shareText({ locker: "Q-Lock", amount: stored.amount, unlockTime, permanent, tx }, { symbol: token.symbol, decimals: token.decimals, percent: percentOf(stored.amount, token.supply) }) }
+          : { id, tx, unlockTime, face, what, proofPath: `/lock/${id}`, text: `${what} locked in Q-Lock ${permanent ? "for good" : `until ${fmtDate(isoOf(unlockTime))}`}. Opens only with a post-quantum key.\nTx: ${txUrl(tx)}\n#XLayer #PostQuantum #抗量子` },
+      );
     } catch (e) {
       setLockError(e instanceof VaultConfigError ? VAULT_SOON : plainError(e));
     } finally {
@@ -263,21 +272,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
     }
   }
 
-  if (done && what)
-    return (
-      <Locked
-        done={done}
-        what={what}
-        face={face}
-        file={file}
-        proofPath={kind === "token" ? `/t/${token!.address}` : `/lock/${done.id}`}
-        text={
-          kind === "token"
-            ? shareText({ locker: "Q-Lock", amount: done.amount, unlockTime: done.unlockTime, permanent: done.unlockTime === PERMANENT, tx: done.tx }, { symbol: token!.symbol, decimals: token!.decimals, percent: percentOf(done.amount, token!.supply) })
-            : `${what} locked in Q-Lock ${done.unlockTime === PERMANENT ? "for good" : `until ${fmtDate(isoOf(done.unlockTime))}`}. Opens only with a post-quantum key.\nTx: ${txUrl(done.tx)}\n#XLayer #PostQuantum #抗量子`
-        }
-      />
-    );
+  if (done) return <Locked done={done} file={file} />;
 
   const opens = preset === "permanent" ? "Never" : dateOk ? fmtDate(isoOf(preview!)) : null;
   return (
@@ -285,18 +280,18 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       <div>
         <Stepper step={at} reach={reach} onGo={setStep} />
         {!vaultReady && (
-          <p role="status" className="mt-4 flex items-start gap-3 rounded-[12px] border border-line-strong p-4 text-sm leading-5">
+          <p role="status" className="mt-4 flex items-start gap-3 rounded-panel border border-line-strong p-4 text-sm leading-5">
             <Info size={20} className="shrink-0 text-ice" aria-hidden="true" /> {VAULT_SOON}
           </p>
         )}
         <section aria-labelledby="step" className="panel mt-4 p-4 sm:p-6">
-          <h2 id="step" className="mb-5 text-2xl font-bold tracking-[-0.01em]">
+          <h2 id="step" className="mb-4 text-2xl font-bold tracking-[-0.01em]">
             {["What are you locking?", "When can it open?", keys && !verified ? "Prove your key file works" : "Create your key file", "Check it, then lock"][at]}
           </h2>
 
           {at === 0 && (
             <>
-              <div className="seg mb-5" role="tablist" aria-label="Kind of lock">
+              <div className="seg mb-4" role="tablist" aria-label="Kind of lock">
                 {(["token", "position"] as const).map((k) => (
                   <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}>
                     {k === "token" ? "Token" : "Liquidity"}
@@ -336,19 +331,19 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
             <>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Lock length">
                 {[...PRESETS.map((p) => ({ id: p.id as Preset, label: p.label })), { id: "custom" as Preset, label: "Pick a date" }, { id: "permanent" as Preset, label: "Permanent" }].map((p) => (
-                  <button key={p.id} type="button" role="radio" aria-checked={preset === p.id} onClick={() => setPreset(p.id)} className={`min-h-14 cursor-pointer rounded-control border px-4 text-left font-semibold transition-colors ${preset === p.id ? "border-ice bg-[#12222c] text-ink" : "border-line text-ink-2 hover:border-line-strong hover:text-ink"}`}>
+                  <button key={p.id} type="button" role="radio" aria-checked={preset === p.id} onClick={() => setPreset(p.id)} className={`min-h-14 cursor-pointer rounded-control border px-4 text-left font-semibold transition-colors ${preset === p.id ? "border-ice bg-raised text-ink" : "border-line text-ink-2 hover:border-line-strong hover:text-ink"}`}>
                     {p.label}
                   </button>
                 ))}
               </div>
               {preset === "custom" && (
-                <div className="mt-5">
+                <div className="mt-4">
                   <Label htmlFor="date">Unlock date (UTC)</Label>
                   <input id="date" type="date" min={now ? isoOf(BigInt(now) + DAY).slice(0, 10) : undefined} className="field sm:!w-60" value={customDate} onChange={(e) => setCustomDate(e.target.value)} aria-invalid={!!dateError} />
                   <Err>{dateError}</Err>
                 </div>
               )}
-              <p className={`mt-5 text-sm leading-5 ${preset === "permanent" ? "text-warn" : "text-ink-2"}`}>
+              <p className={`mt-4 text-sm leading-5 ${preset === "permanent" ? "text-warn" : "text-ink-2"}`}>
                 {preset === "permanent"
                   ? "Permanent means nobody can ever take it out. Not you, not us, not with any key."
                   : dateOk
@@ -367,7 +362,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                   void createKey();
                 }}
               >
-                <ul className="space-y-3 text-[15px] leading-6">
+                <ul className="space-y-3 text-base leading-6">
                   {["This file, not your wallet, opens the lock.", "It is made in this browser and encrypted with your passphrase. It is never uploaded.", "Nobody can replace a lost file or passphrase, so keep two copies."].map((t) => (
                     <li key={t} className="flex gap-3">
                       <ShieldCheck size={20} weight="fill" className="mt-0.5 shrink-0 text-ice" aria-hidden="true" /> {t}
@@ -389,7 +384,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                     <input id="pass2" type={show ? "text" : "password"} autoComplete="new-password" className="field" value={pass2} onChange={(e) => setPass2(e.target.value)} />
                   </div>
                 </div>
-                <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
                   {(
                     [
                       [pass.length >= MIN_PASSPHRASE, `${MIN_PASSPHRASE} characters or more`],
@@ -408,7 +403,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
               </form>
             ) : verified ? (
               <>
-                <p className="flex gap-3 text-[15px] leading-6">
+                <p className="flex gap-3 text-base leading-6">
                   <CheckCircle size={22} weight="fill" className="mt-0.5 shrink-0 text-up" aria-hidden="true" /> Your saved file opens with your passphrase. Put a second copy somewhere else before you lock.
                 </p>
                 {file && <SaveAgain file={file} />}
@@ -416,7 +411,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
               </>
             ) : (
               <>
-                <p className="mb-5 text-[15px] leading-6 text-ink-2">
+                <p className="mb-4 text-base leading-6 text-ink-2">
                   <span className="font-mono text-[13px] break-all text-ink">{file?.name}</span> is in your downloads. Open it here once, so you know it works before any token moves.
                 </p>
                 <KeyOpener
@@ -452,10 +447,10 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                 Two wallet prompts: approve, then lock. Once locked, nobody can undo it before the date.{kind === "position" && " Trading fees the position earns stay in it until release."}
               </p>
               {phase !== null && (
-                <ol className="mt-5 space-y-3" aria-live="polite">
+                <ol className="mt-4 space-y-3" aria-live="polite">
                   {PHASES.map((p, i) => (
-                    <li key={p} className={`flex items-center gap-3 text-[15px] ${i === phase ? "font-semibold" : "text-ink-2"}`}>
-                      {i < phase ? <CheckCircle size={20} weight="fill" className="text-up" aria-hidden="true" /> : i === phase ? <CircleNotch size={20} weight="bold" className="text-ice motion-safe:animate-spin" aria-hidden="true" /> : <Circle size={20} aria-hidden="true" />}
+                    <li key={p} className={`flex items-center gap-3 text-base ${i === phase ? "font-semibold" : "text-ink-2"}`}>
+                      {i < phase ? <CheckCircle size={20} weight="fill" className="text-up" aria-hidden="true" /> : i === phase ? <CircleNotch size={20} weight="bold" className="text-ink-2 motion-safe:animate-spin" aria-hidden="true" /> : <Circle size={20} aria-hidden="true" />}
                       {p}
                       <span className="sr-only">{i < phase ? "done" : i === phase ? "in progress" : "waiting"}</span>
                     </li>
@@ -471,8 +466,8 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
         </section>
       </div>
 
-      <aside aria-label="Your lock" className="panel p-5 max-lg:hidden lg:sticky lg:top-6">
-        <div className="flex justify-center pt-3 pb-5">
+      <aside aria-label="Your lock" className="panel p-4 max-lg:hidden lg:sticky lg:top-6">
+        <div className="flex justify-center pt-3 pb-4">
           <LockedToken key={`${face?.address}-${at === 3}`} address={face?.address ?? null} symbol={face?.symbol} kind={what ? "quantum" : "unknown"} state={at === 3 ? "locked" : what ? "partly_locked" : "unavailable"} size={124} />
         </div>
         <dl className="divide-y divide-line">
@@ -491,15 +486,16 @@ const SaveAgain = ({ file }: { file: { name: string; text: string } }) => (
   </button>
 );
 
-function Locked({ done, what, face, file, proofPath, text }: { done: Done; what: string; face: { address: string; symbol: string } | null; file: { name: string; text: string } | null; proofPath: string; text: string }) {
+function Locked({ done, file }: { done: Done; file: { name: string; text: string } | null }) {
+  const { what, face, proofPath, text } = done;
   const url = `${window.location.origin}${proofPath}`;
   return (
     <section className="panel mx-auto max-w-2xl p-6 text-center md:p-10" role="status">
       <div className="flex justify-center">
         <LockedToken address={face?.address ?? null} symbol={face?.symbol} kind="quantum" state="locked" size={140} />
       </div>
-      <h2 className="mt-6 text-[36px] leading-10 font-extrabold tracking-[-0.03em] text-ice">Quantum-Locked</h2>
-      <p className="mt-2 text-lg leading-7">
+      <h2 className="mt-6 text-[32px] leading-10 font-extrabold tracking-[-0.03em] text-ice">Quantum-Locked</h2>
+      <p className="mt-2 text-base leading-6">
         {what}, {done.unlockTime === PERMANENT ? "for good" : `until ${fmtDate(isoOf(done.unlockTime))}`}.
       </p>
       <div className="mx-auto mt-6 grid max-w-md grid-cols-2 gap-2">

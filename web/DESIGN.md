@@ -10,12 +10,13 @@ Category: trading product (OKX Wallet, GMGN, Pump.fun, Uniswap explore) crossed 
 - Shackle position says how much is locked: shut (50% or more), part open (1% to 50%), swung open (nothing that counts), dashed (could not be read).
 - Colour says what opens it: **ice** for a post-quantum key (Quantum-Locked), **steel** for an ordinary wallet key, **red** for no lock.
 
-Used at hero size on the home page, the proof page, the wizard summary and the share image. Lists use the plain logo.
+Used at hero size on the home page, the proof page and the share image, where the shackle is the token's share. On one lock (the wizard summary, its result and the lock's own page) the shackle is that lock: shut while it holds, part open once its date has passed or before it is made, swung open after release. Lists use the plain logo.
 
 ## Type
 
 Hanken Grotesk 400 / 500 / 600 / 700 / 800 for everything, loaded with `next/font/google`. Its default figures are tabular, so numbers line up without a second family. IBM Plex Mono 500 only for addresses, hashes and block numbers.
 Scale: 12 / 13 / 14 / 16 / 20 / 24 / 32 / 44 / 64. Sentence case everywhere. No uppercase labels.
+Share images are 1200x630 pictures seen at a third of that size, so they have their own scale: text 22 / 26 / 30 / 34 / 38 / 42 / 46 / 84 / 92 / 108, frame padding 52 by 64, gaps 8 to 34.
 
 ## Colour (CSS variables in `app/globals.css`)
 
@@ -37,11 +38,11 @@ Spacing 4 / 8 / 12 / 16 / 24 / 32 / 48 / 72. Panels 16px radius, controls 10px, 
 
 ## Layout
 
-Top bar with search and wallet on every page. Phones get a bottom tab bar (Explore, Lock, My locks). Tables become two-line rows on phones, never a sideways scroll.
+Top bar with search and wallet on every page. The home page carries that search at full size right under the bar instead of twice. Phones get a bottom tab bar (Explore, Lock, My locks). Tables become two-line rows on phones, never a sideways scroll.
 
 ## Numbers
 
-Dollars compact ($2.9K), prices with subscript zeros ($0.0₄1481), shares with one decimal from 10% up. A number nobody reports is shown as `--`. Countdowns tick every second on the proof page.
+Dollars compact ($2.9K), prices with subscript zeros ($0.0₄1481), shares with one decimal from 10% up. A number nobody reports is shown as `--`. A diluted value is labelled FDV, never market cap. A sum with unpriced rows says how many were priced. Countdowns tick every second on the proof page.
 
 ## Motion
 

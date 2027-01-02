@@ -7,6 +7,8 @@ export type Market = {
   /** percent over 24 hours */
   change24h: number | null;
   marketCapUsd: number | null;
+  /** price times total supply: a different number from market cap, so it is never shown as one */
+  fdvUsd: number | null;
   liquidityUsd: number | null;
   volume24hUsd: number | null;
   holders: number | null;
@@ -81,7 +83,8 @@ async function geckoMarkets(addresses: Address[]): Promise<Map<Address, Market>>
           source: "GeckoTerminal",
           priceUsd: positive(a.price_usd),
           change24h: isBase ? num(at(pool?.attributes.price_change_percentage, "h24")) : null,
-          marketCapUsd: positive(a.market_cap_usd) ?? positive(a.fdv_usd),
+          marketCapUsd: positive(a.market_cap_usd),
+          fdvUsd: positive(a.fdv_usd),
           liquidityUsd: positive(a.total_reserve_in_usd),
           volume24hUsd: num(at(a.volume_usd, "h24")),
           holders: null,
@@ -100,6 +103,7 @@ function fromOkx(o: Record<string, unknown> | null): Market | null {
     priceUsd: positive(o.price),
     change24h: num(o.change),
     marketCapUsd: positive(o.marketCap),
+    fdvUsd: null,
     liquidityUsd: positive(o.liquidity),
     volume24hUsd: num(o.volume),
     holders: positive(o.holders),
@@ -107,18 +111,20 @@ function fromOkx(o: Record<string, unknown> | null): Market | null {
   };
 }
 
-/** OKX pages are read one per token, so a long list asks OKX about its first entries only. */
-const OKX_MAX = 24;
+/** OKX pages are read one per token, this many at a time. */
+const OKX_AT_ONCE = 12;
 
 /** Same order of sources for one token or fifty, so a price never differs between two pages. */
 export async function readMarkets(addresses: Address[]): Promise<Map<Address, Market>> {
   const out = new Map<Address, Market>();
-  await Promise.all(
-    addresses.slice(0, OKX_MAX).map(async (a) => {
-      const m = fromOkx(await okxInfo(a));
-      if (m) out.set(a, m);
-    }),
-  );
+  for (let i = 0; i < addresses.length; i += OKX_AT_ONCE) {
+    await Promise.all(
+      addresses.slice(i, i + OKX_AT_ONCE).map(async (a) => {
+        const m = fromOkx(await okxInfo(a));
+        if (m) out.set(a, m);
+      }),
+    );
+  }
   const rest = addresses.filter((a) => !out.has(a));
   if (rest.length) for (const [a, m] of await geckoMarkets(rest)) out.set(a, m);
   return out;

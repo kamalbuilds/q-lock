@@ -2,7 +2,7 @@ import { cacheLife } from "next/cache";
 import { erc20Abi, formatUnits, parseAbi, type Address, type Hex } from "viem";
 import { client, type TokenScan } from "@/lib/scan";
 import { vaultAbi } from "@/lib/vault/abi";
-import { CHAIN_ID, NFT_MANAGERS, VaultConfigError, vaultAddress } from "@/lib/vault/config";
+import { CHAIN_ID, NFT_MANAGERS, positionKind, VaultConfigError, vaultAddress } from "@/lib/vault/config";
 import { findLockEvent, findLockTx, readAllLocks, readTokenLocks, type AllLocks, type LockInfo } from "@/lib/vault/read";
 import { readMarkets } from "@/lib/market";
 import { readPinkSnapshot, readPinkToken, schedule, type PinkSchedule } from "@/lib/pinklock";
@@ -125,7 +125,7 @@ export async function readProof(scan: TokenScan, now: bigint): Promise<Proof> {
   const supply = BigInt(scan.totalSupply.value?.raw ?? 0);
   const t = tally(ok.map((s) => s.locks), supply, now, SHOWN);
   const notes = [q, p].flatMap((s) => (!s.ok && !s.quiet ? [s.reason] : []));
-  return { ...t, status: toStatus(t.judgement), blocks: { qlock: q.ok ? q.block : undefined, pink: p.ok ? p.block : undefined }, notes };
+  return { ...t, status: toStatus(t.judgement, notes.join(" ")), blocks: { qlock: q.ok ? q.block : undefined, pink: p.ok ? p.block : undefined }, notes };
 }
 
 const pairAbi = parseAbi([
@@ -166,11 +166,6 @@ export type Board = {
   complete: boolean;
 };
 
-const POSITION_KIND = new Map<string, string>([
-  [NFT_MANAGERS.uniswapV3, "Uniswap V3"],
-  [NFT_MANAGERS.uniswapV4, "Uniswap V4"],
-]);
-
 /** The vault's locks at most 30 seconds old: the board, the proof page and its image all ask. */
 let all: { at: number; p: Promise<AllLocks> } | undefined;
 function vaultLocks(vault: Address): Promise<AllLocks> {
@@ -204,7 +199,7 @@ async function vaultRows(vault: Address, locks: LockInfo[]): Promise<VaultRow[]>
     }
     const [symbol, decimals] = [meta[i * 2], meta[i * 2 + 1]];
     const what = l.isNFT
-      ? `${POSITION_KIND.get(l.token) ?? "Liquidity"} position #${l.tokenId}`
+      ? `${positionKind(l.token) ? `${positionKind(l.token)} position` : "NFT"} #${l.tokenId}`
       : `${decimals.status === "success" ? fmtAmount(e.value.amount, decimals.result as number) : e.value.amount} ${symbol.status === "success" ? symbol.result : shortAddress(l.token)}`;
     return [{ id: l.id, token: l.token, symbol: !l.isNFT && symbol.status === "success" ? (symbol.result as string) : null, what, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, ours: l.creator === admin, isNFT: l.isNFT, tx: e.value.tx }];
   });
@@ -213,7 +208,7 @@ async function vaultRows(vault: Address, locks: LockInfo[]): Promise<VaultRow[]>
 /** The newest 20 locked Uniswap positions that still count, for one token or for all, with the two tokens of each pool. */
 async function positionRows(vault: Address, locks: LockInfo[], now: bigint, token?: Address): Promise<PositionRow[]> {
   const nfts = locks
-    .flatMap((l) => (l.isNFT && POSITION_KIND.has(l.token) && skipReason({ amount: 0n, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted }, now) === null ? [l] : []))
+    .flatMap((l) => (l.isNFT && positionKind(l.token) && skipReason({ amount: 0n, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted }, now) === null ? [l] : []))
     .reverse();
   if (!nfts.length) return [];
   // every position is looked at before the limit when a token is given, so other tokens' newer ones cannot push it out
@@ -241,7 +236,7 @@ async function positionRows(vault: Address, locks: LockInfo[], now: bigint, toke
   };
   return held.map(({ lock: l, pool }, i) => {
     const tx = txs[i];
-    return { key: `n${l.id}`, id: l.id, kind: POSITION_KIND.get(l.token)!, tokenId: l.tokenId, pair: pool && [side(pool[0]), side(pool[1])], unlockTime: l.unlockTime, permanent: l.permanent, tx: tx.status === "fulfilled" ? tx.value : null };
+    return { key: `n${l.id}`, id: l.id, kind: positionKind(l.token)!, tokenId: l.tokenId, pair: pool && [side(pool[0]), side(pool[1])], unlockTime: l.unlockTime, permanent: l.permanent, tx: tx.status === "fulfilled" ? tx.value : null };
   });
 }
 

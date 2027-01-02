@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseOkxPage, tokensOfPools, usableLogo } from "../lib/market.ts";
+import { getAddress, type Address } from "viem";
+import { parseOkxPage, readMarkets, tokensOfPools, usableLogo } from "../lib/market.ts";
 
 const A = "0xaCfC9277254f63Ede9C6Bb0521B20121C8654665";
 const page = (o: unknown) => `<script>window.__INIT_STATE__.appContext = parseData(${JSON.stringify(JSON.stringify(o))}, 'appContext');</script>`;
@@ -29,4 +30,45 @@ test("pools collapse to unique tokens with the deepest liquidity", () => {
   const hits = tokensOfPools({ data: [pool(id, "5"), pool(id, "9"), pool("x-layer_bad", "1")], included: [{ id, type: "token", attributes: { symbol: "IMOK", name: "IM OK", decimals: 18 } }] });
   assert.deepEqual(hits, [{ address: A, symbol: "IMOK", name: "IM OK", decimals: 18, liquidityUsd: 9 }]);
   assert.deepEqual(tokensOfPools(null), []);
+});
+
+/** Both sources up: OKX quotes $1 for every token it knows, GeckoTerminal $2. */
+function upstream(okxKnows: (a: string) => boolean, gecko: Record<string, unknown> = {}) {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: string) => {
+    const url = new URL(input);
+    if (url.hostname === "web3.okx.com") {
+      const a = url.pathname.split("/").at(-1)!;
+      return new Response(okxKnows(a) ? wrap({ tokenContractAddress: a, price: "1", marketCap: "500" }) : "");
+    }
+    const asked = url.pathname.split("/").at(-1)!.split(",");
+    return Response.json({ data: asked.map((address) => ({ id: `x-layer_${address}`, type: "token", attributes: { address, price_usd: "2", ...gecko } })) });
+  }) as typeof fetch;
+  return () => void (globalThis.fetch = real);
+}
+
+test("a token's price comes from the same source alone or anywhere in a long list", async () => {
+  const restore = upstream(() => true);
+  try {
+    const many = Array.from({ length: 40 }, (_, i): Address => getAddress(`0x${(i + 1).toString(16).padStart(40, "0")}`));
+    const list = await readMarkets(many);
+    const alone = await readMarkets([many[39]]);
+    assert.equal(list.size, 40);
+    assert.ok([...list.values()].every((m) => m.source === "OKX" && m.priceUsd === 1));
+    assert.deepEqual(list.get(many[39]), alone.get(many[39]));
+  } finally {
+    restore();
+  }
+});
+
+test("a fully diluted value is never reported as market cap", async () => {
+  const restore = upstream(() => false, { market_cap_usd: null, fdv_usd: "90000000" });
+  try {
+    const m = (await readMarkets([A])).get(A)!;
+    assert.equal(m.source, "GeckoTerminal");
+    assert.equal(m.marketCapUsd, null);
+    assert.equal(m.fdvUsd, 90_000_000);
+  } finally {
+    restore();
+  }
 });

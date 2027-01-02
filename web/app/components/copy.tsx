@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "./toast";
 
 export async function copyText(text: string, what: string): Promise<boolean> {
@@ -10,13 +10,15 @@ export async function copyText(text: string, what: string): Promise<boolean> {
     toast({ kind: "success", title: `${what} copied` });
     return true;
   } catch {
-    toast({ kind: "error", title: "The browser blocked copying", text: "Press and hold the text to copy it yourself." });
+    toast({ kind: "error", title: "The browser blocked copying", text: "Select it here and copy it yourself.", copy: text });
     return false;
   }
 }
 
 export function CopyButton({ text, what }: { text: string; what: string }) {
   const [done, setDone] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <button
       type="button"
@@ -25,7 +27,8 @@ export function CopyButton({ text, what }: { text: string; what: string }) {
       onClick={async () => {
         if (!(await copyText(text, what))) return;
         setDone(true);
-        setTimeout(() => setDone(false), 1500);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setDone(false), 1500);
       }}
     >
       {done ? <Check size={16} className="text-up" aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}

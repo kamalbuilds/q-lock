@@ -4,7 +4,7 @@ import { CaretRight } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { erc20Abi } from "viem";
-import { NFT_MANAGERS, VaultConfigError } from "@/lib/vault/config";
+import { positionKind, VaultConfigError } from "@/lib/vault/config";
 import { readAllLocks, type LockInfo } from "@/lib/vault/read";
 import { ConnectButton } from "../components/connect";
 import { TimeLeft, useNow } from "../components/countdown";
@@ -26,7 +26,7 @@ async function readMine(account: string): Promise<Mine[]> {
     contracts: tokens.flatMap((address) => [{ address, abi: erc20Abi, functionName: "symbol" } as const, { address, abi: erc20Abi, functionName: "decimals" } as const]),
   });
   return mine.map((lock) => {
-    if (lock.isNFT) return { lock, symbol: null, what: `${lock.token === NFT_MANAGERS.uniswapV3 ? "Uniswap V3" : "Uniswap V4"} position ${lock.tokenId}` };
+    if (lock.isNFT) return { lock, symbol: null, what: positionKind(lock.token) ? `${positionKind(lock.token)} position ${lock.tokenId}` : `NFT ${lock.tokenId}` };
     const i = tokens.indexOf(lock.token) * 2;
     const [symbol, decimals] = [meta[i], meta[i + 1]];
     const s = symbol.status === "success" ? (symbol.result as string) : null;
@@ -81,7 +81,7 @@ export function MyLocks() {
       {read.locks.map(({ lock, symbol, what }) => {
         const open = !lock.released && !lock.permanent && Number(lock.unlockTime) <= now;
         return (
-          <li key={lock.id.toString()} className="relative flex min-h-[72px] items-center gap-3 px-4 py-3 transition-colors hover:bg-raised md:px-5">
+          <li key={lock.id.toString()} className="relative flex min-h-[72px] items-center gap-3 px-4 py-3 transition-colors hover:bg-raised md:px-6">
             {!lock.isNFT && <TokenIcon address={lock.token} symbol={symbol} size={44} />}
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">

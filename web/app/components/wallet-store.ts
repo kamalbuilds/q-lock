@@ -25,7 +25,7 @@ type Injected = { okxwallet?: EIP1193Provider; ethereum?: EIP1193Provider };
 const addOption = (o: WalletOption) => {
   if (state.options.some((x) => x.id === o.id || x.provider === o.provider)) return;
   // OKX Wallet is the home wallet of X Layer, so it leads
-  set({ options: [...state.options, o].sort((a, b) => Number(/okx/i.test(b.id)) - Number(/okx/i.test(a.id))) });
+  set({ options: [...state.options, o].sort((a, b) => Number(/okx|okex/i.test(b.id)) - Number(/okx|okex/i.test(a.id))) });
 };
 
 let started = false;
@@ -42,12 +42,14 @@ function start() {
   // wallets that only inject a global, such as older in-app browsers
   setTimeout(() => {
     const w = window as unknown as Injected;
-    if (!state.options.length && (w.okxwallet || w.ethereum)) {
-      const provider = (w.okxwallet ?? w.ethereum)!;
-      const id = w.okxwallet ? "okx-injected" : "injected";
-      addOption({ id, name: w.okxwallet ? "OKX Wallet" : "Browser wallet", icon: null, provider });
+    const inject = (id: string, name: string, provider?: EIP1193Provider) => {
+      if (!provider) return;
+      addOption({ id, name, icon: null, provider });
       if (id === last) void resume(provider, id);
-    }
+    };
+    // one that announced itself is already listed, sometimes under another provider object
+    if (!state.options.some((o) => /okx|okex/i.test(o.id))) inject("okx-injected", "OKX Wallet", w.okxwallet);
+    inject("injected", "Browser wallet", w.ethereum);
   }, 300);
 }
 
@@ -85,11 +87,15 @@ function adopt(provider: EIP1193Provider, account: Address, id: string) {
   });
 }
 
+/** Goes up whenever the user connects or disconnects, so a slow resume cannot overrule them. */
+let intent = 0;
+
 /** Picks up a wallet used before without opening it. */
 async function resume(provider: EIP1193Provider, id: string) {
+  const asked = intent;
   try {
     const [account] = (await provider.request({ method: "eth_accounts" })) as Address[];
-    if (account && !state.wallet) adopt(provider, account, id);
+    if (account && !state.wallet && asked === intent) adopt(provider, account, id);
   } catch {
     // a locked wallet: the connect button is still there
   }
@@ -110,6 +116,7 @@ export async function ensureXLayer(p: EIP1193Provider) {
 }
 
 export async function connect(o: WalletOption) {
+  intent++;
   const [account] = (await o.provider.request({ method: "eth_requestAccounts" })) as Address[];
   if (!account) throw new Error("The wallet did not share an account.");
   await ensureXLayer(o.provider);
@@ -117,6 +124,7 @@ export async function connect(o: WalletOption) {
 }
 
 export const disconnect = () => {
+  intent++;
   remember(null);
   set({ wallet: null });
 };

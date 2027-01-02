@@ -117,3 +117,11 @@ test("a date no calendar can hold does not throw", () => {
   assert.match(isoOf(2n ** 256n - 1n), /^\+275760/);
   assert.equal(isoOf(0n), "1970-01-01T00:00:00.000Z");
 });
+
+test("no lock found is only said when every locker answered", () => {
+  const none = judge([], SUPPLY, NOW);
+  assert.deepEqual(toStatus(none, "PinkLock did not answer."), { state: "unavailable", reason: "PinkLock did not answer." });
+  assert.equal(toStatus(none, "").state, "not_locked");
+  // a share that was found still stands
+  assert.equal(toStatus(judge([lock({ amount: 200n })], SUPPLY, NOW), "PinkLock did not answer.").state, "partly_locked");
+});

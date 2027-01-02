@@ -57,6 +57,8 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
     const d = diagnoseAddress(raw);
     if (d.ok) return visit(d.address);
     if (hits?.length) return visit(hits[0].address);
+    // still searching: the open list says so, and an address error would hide the answer when it comes
+    if (searching && found?.q !== q) return setOpen(true);
     setError(searching && found?.q === q ? `No token called "${q}" trades on X Layer. Paste its 0x address instead.` : d.message);
     input.current?.focus();
   }
@@ -130,23 +132,23 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
             setOpen(true);
             setActive((a) => (e.key === "ArrowDown" ? (a + 1) % hits.length : (a <= 0 ? hits.length : a) - 1));
           }}
-          className={`field ${compact ? "!min-h-11 pr-22 pl-11 text-base md:text-[15px]" : "!min-h-16 pr-34 pl-12 text-base sm:pr-44 sm:pl-13 sm:text-lg"}`}
+          className={`field ${compact ? "!min-h-11 pr-22 pl-11 text-base md:text-base" : "!min-h-16 pr-34 pl-12 text-base sm:pr-44 sm:pl-13 "}`}
         />
         <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1.5">
           {!text && (
-            <button type="button" onClick={paste} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] bg-raised px-3 text-sm font-semibold text-ink-2 hover:text-ink ${compact ? "h-8" : "h-12"}`}>
+            <button type="button" onClick={paste} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control bg-raised px-3 text-sm font-semibold text-ink-2 hover:text-ink ${compact ? "hit h-8" : "h-12"}`}>
               <ClipboardText size={16} aria-hidden="true" /> <span className={compact ? "" : "max-sm:sr-only"}>Paste</span>
             </button>
           )}
           {(!compact || text) && (
-            <button type="submit" disabled={pending} data-busy={pending} className={`btn btn-primary ${compact ? "!min-h-8 !px-3" : "!min-h-[52px] max-sm:!px-4"}`}>
+            <button type="submit" disabled={pending} data-busy={pending} className={`btn btn-primary ${compact ? "hit !min-h-8 !px-3" : "!min-h-[52px] max-sm:!px-4"}`}>
               {compact ? <ArrowRight size={16} weight="bold" aria-label="Check token" /> : pending ? "Checking" : "Check"}
             </button>
           )}
         </div>
       </div>
       {list && (
-        <div className="fade absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-[12px] border border-line-strong bg-raised shadow-[0_12px_32px_rgb(0_0_0/0.45)]">
+        <div className="fade absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-panel border border-line-strong bg-raised shadow-[0_12px_32px_rgb(0_0_0/0.45)]">
           <ul id={`${id}-list`} role="listbox" aria-label="Matching tokens" className="max-h-96 overflow-y-auto p-1.5">
             {hits?.map((t, i) => (
               <li
@@ -158,7 +160,7 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => visit(t.address)}
                 onMouseMove={() => setActive(i)}
-                className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-[8px] px-2.5 ${i === active ? "bg-line" : ""}`}
+                className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-control px-2.5 ${i === active ? "bg-line" : ""}`}
               >
                 <TokenIcon address={t.address} symbol={t.symbol} size={36} />
                 <span className="min-w-0 flex-1 leading-5">

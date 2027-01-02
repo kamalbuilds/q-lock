@@ -32,10 +32,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!d.ok) return { title: "Check a token", robots: { index: false } };
   try {
     const scan = await scanToken(d.address);
-    const { status } = await readProof(scan, nowSec());
+    const { status, notes } = await readProof(scan, nowSec());
     const tag = scan.symbol.value ? `$${scan.symbol.value}` : shortAddress(d.address);
     const title =
-      status.state === "locked" || status.state === "partly_locked" ? `${tag}: ${fmtPercent(status.lockedPercent)} of supply locked ${status.unlocksAt === null ? "for good" : `until ${fmtDate(status.unlocksAt)}`}` : status.state === "not_locked" ? `${tag}: ${status.note ? "under 1% of supply locked" : "no lock found"}` : tag;
+      status.state === "locked" || status.state === "partly_locked" ? `${tag}: ${notes.length ? "at least " : ""}${fmtPercent(status.lockedPercent)} of supply locked ${status.unlocksAt === null ? "for good" : `until ${fmtDate(status.unlocksAt)}`}` : status.state === "not_locked" ? `${tag}: ${status.note ? "under 1% of supply locked" : "no lock found"}` : tag;
     const description = `Can the dev dump ${tag}? See the share locked, the unlock date and what opens the lock, read live from X Layer.`;
     return { title, description, openGraph: { title, description, url: `/t/${d.address}`, siteName: "Q-Lock", type: "website" }, twitter: { card: "summary_large_image", title, description } };
   } catch {
@@ -54,7 +54,7 @@ function Problem({ title, text, input, retry }: { title: string; text: string; i
   return (
     <section role="alert" className="panel mx-auto max-w-xl p-6 md:p-8">
       <WarningCircle size={32} className="text-warn" aria-hidden="true" />
-      <h1 className="mt-4 text-[28px] leading-9 font-extrabold tracking-[-0.02em]">{title}</h1>
+      <h1 className="mt-4 text-2xl leading-8 font-extrabold tracking-[-0.02em]">{title}</h1>
       <p className="mt-2 text-ink-2">{text}</p>
       <div className="mt-6 flex flex-col gap-2 sm:flex-row">
         {retry && (

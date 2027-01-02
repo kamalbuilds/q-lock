@@ -15,7 +15,7 @@ export function TopNav() {
   return (
     <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
       {TABS.map((t) => (
-        <Link key={t.href} href={t.href} aria-current={t.on(path) ? "page" : undefined} className={`inline-flex min-h-11 items-center rounded-[8px] px-3 text-[15px] font-semibold hover:text-ink ${t.on(path) ? "text-ink" : "text-ink-2"}`}>
+        <Link key={t.href} href={t.href} aria-current={t.on(path) ? "page" : undefined} className={`inline-flex min-h-11 items-center rounded-control px-3 text-base font-semibold hover:text-ink ${t.on(path) ? "text-ink" : "text-ink-2"}`}>
           {t.label}
         </Link>
       ))}

@@ -68,7 +68,7 @@ function LockRow({ v, scan, now, vault, url, price }: { v: LockView; scan: Token
   const text = lockText(v, scan, now);
   const usd = price !== null ? price * Number(v.amount) * 10 ** -decimals : null;
   return (
-    <li className="p-4 md:p-5">
+    <li className="p-4 md:p-6">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <div>
           <p className="text-xl font-bold">
@@ -118,7 +118,7 @@ function LockRow({ v, scan, now, vault, url, price }: { v: LockView; scan: Token
           </div>
         )}
       </dl>
-      <div className="mt-2 flex flex-wrap gap-x-5">
+      <div className="mt-2 flex flex-wrap gap-x-4">
         {v.tx && <Out href={txUrl(v.tx)}>Lock transaction</Out>}
         {v.pq && vault && <Out href={explorerUrl(vault)}>Vault contract</Out>}
         {v.pink && <Out href={explorerUrl(PINKLOCK)}>PinkLock contract</Out>}
@@ -132,14 +132,14 @@ function MarketStrip({ m }: { m: Market | null }) {
   const cells: [string, string, string?][] = [
     ["Price", fmtPrice(m?.priceUsd ?? null)],
     ["24h", fmtChange(m?.change24h ?? null), (m?.change24h ?? 0) > 0 ? "text-up" : (m?.change24h ?? 0) < 0 ? "text-down" : undefined],
-    ["Market cap", fmtUsd(m?.marketCapUsd ?? null)],
+    m?.fdvUsd && m.marketCapUsd === null ? ["FDV", fmtUsd(m.fdvUsd)] : ["Market cap", fmtUsd(m?.marketCapUsd ?? null)],
     ["Liquidity", fmtUsd(m?.liquidityUsd ?? null)],
     ["24h volume", fmtUsd(m?.volume24hUsd ?? null)],
   ];
   if (m?.holders) cells.push(["Holders", m.holders.toLocaleString("en-US")]);
   if (m?.top10Percent) cells.push(["Top 10 hold", fmtPercent(m.top10Percent)]);
   return (
-    <dl className="grid grid-cols-3 gap-x-5 gap-y-3 sm:flex sm:flex-wrap sm:gap-x-7">
+    <dl className="grid grid-cols-3 gap-x-4 gap-y-3 sm:flex sm:flex-wrap sm:gap-x-6">
       {cells.map(([k, v, c]) => (
         <div key={k}>
           <dt className="text-[13px] leading-5 text-ink-2">{k}</dt>
@@ -187,16 +187,16 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
 
   return (
     <article aria-labelledby="token-title">
-      <header className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 items-center gap-3">
           <TokenIcon address={address} symbol={symbol} size={52} eager />
           <div className="min-w-0">
-            <h1 id="token-title" className="truncate text-[28px] leading-8 font-extrabold tracking-[-0.02em]">
+            <h1 id="token-title" className="truncate text-2xl leading-8 font-extrabold tracking-[-0.02em]">
               {symbol ?? scan.name.value ?? shortAddress(address)}
             </h1>
             <p className="flex items-center gap-1 text-sm text-ink-2">
               {scan.name.value && symbol && <span className="mr-1 max-w-36 truncate">{scan.name.value}</span>}
-              <a className="inline-flex min-h-8 items-center font-mono text-[13px] hover:text-ink" href={explorerUrl(address)} target="_blank" rel="noopener noreferrer" aria-label={`Contract ${address}, opens the explorer`}>
+              <a className="inline-flex min-h-11 items-center font-mono text-[13px] hover:text-ink" href={explorerUrl(address)} target="_blank" rel="noopener noreferrer" aria-label={`Contract ${address}, opens the explorer`}>
                 {shortAddress(address)}
               </a>
               <CopyButton text={address} what="Address" />
@@ -209,9 +209,9 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
 
       <div className="mt-6 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_368px]">
         <div className="grid gap-4">
-          <section aria-labelledby="verdict" className="panel p-5 md:p-8">
-            <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-9">
-              <div className="flex items-end gap-5">
+          <section aria-labelledby="verdict" className="panel p-4 md:p-8">
+            <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-8">
+              <div className="flex items-end gap-4">
                 <span className="sm:hidden">
                   <LockedToken address={address} symbol={symbol} kind={kind} state={status.state} size={88} />
                 </span>
@@ -230,28 +230,28 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
                     {chips}
                   </span>
                 )}
-                <h2 id="verdict" className={`text-[40px] leading-[1.05] font-extrabold tracking-[-0.03em] md:text-[56px] ${kind === "quantum" ? "text-ice" : kind === "none" ? "text-down" : ""}`}>
+                <h2 id="verdict" className={`text-[44px] leading-[1.05] font-extrabold tracking-[-0.03em] md:text-[64px] ${kind === "quantum" ? "text-ice" : kind === "none" ? "text-down" : ""}`}>
                   {head}
                 </h2>
-                <p className="mt-3 max-w-lg text-base leading-6 text-ink-2 md:text-lg md:leading-7">{text}</p>
+                <p className="mt-3 max-w-lg text-base leading-6 text-ink-2 ">{text}</p>
               </div>
             </div>
 
             {status.state !== "unavailable" && (
-              <div className="mt-7 grid gap-3">
+              <div className="mt-6 grid gap-3">
                 <SupplyBar quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} tall />
                 <SupplyLegend quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} />
               </div>
             )}
 
             {proof.judgement?.nearest != null && locked && (
-              <div className="mt-7">
+              <div className="mt-6">
                 <p className="mb-2 text-sm text-ink-2">{total > 1 ? "First unlock in" : "Unlocks in"}</p>
                 <Countdown until={Number(proof.judgement.nearest)} />
               </div>
             )}
 
-            <div className="mt-7 flex flex-col gap-2 sm:flex-row">
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row">
               {locked ? (
                 <a className="btn btn-primary" href={okxBuyUrl(address)} target="_blank" rel="noopener noreferrer">
                   <Lightning size={18} weight="fill" aria-hidden="true" /> Buy on OKX DEX
@@ -267,10 +267,10 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
             </div>
           </section>
 
-          {proof.notes.length > 0 && (
-            <p role="status" className="flex items-start gap-3 rounded-[12px] border border-warn/40 p-4 text-sm leading-5">
+          {proof.notes.length > 0 && status.state !== "unavailable" && (
+            <p role="status" className="flex items-start gap-3 rounded-panel border border-warn/40 p-4 text-sm leading-5">
               <WarningCircle size={20} className="shrink-0 text-warn" aria-hidden="true" />
-              {proof.notes.join(" ")} The total above may miss locks held there. Check again in a minute.
+              {proof.notes.join(" ")} The share above is a minimum: locks held there are missing from it. Check again in a minute.
             </p>
           )}
 
@@ -297,7 +297,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
           )}
           {others.length > 0 && (
             <details className="panel group">
-              <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-semibold md:px-5">Locks left out of the total ({proof.skipped}){proof.skipped > others.length && `, newest ${others.length} listed`}</summary>
+              <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-semibold md:px-6">Locks left out of the total ({proof.skipped}){proof.skipped > others.length && `, newest ${others.length} listed`}</summary>
               <ul className="divide-y divide-line border-t border-line">{others.map(row)}</ul>
             </details>
           )}
@@ -306,7 +306,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
         <div className="grid gap-4">
           <SharePanel text={locked ? post : ask} url={url} image={image} file={`q-lock-${symbol ?? address}.png`} title={locked ? "Share the proof" : "Share what you found"} lead={false} />
           {!locked && status.state !== "unavailable" && (
-            <section className="panel p-4 md:p-5">
+            <section className="panel p-4 md:p-6">
               <h2 className="text-base font-bold">Are you the dev?</h2>
               <p className="mt-1 text-sm leading-5 text-ink-2">Lock {symbol ? `${symbol} ` : ""}supply or liquidity and this page turns into your proof.</p>
               <a className="btn btn-secondary btn-sm mt-3 w-full" href={`/lock?token=${address}`}>
@@ -314,7 +314,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
               </a>
             </section>
           )}
-          <section className="panel p-4 text-sm leading-5 text-ink-2 md:p-5">
+          <section className="panel p-4 text-sm leading-5 text-ink-2 md:p-6">
             <h2 className="text-base font-bold text-ink">Check it yourself</h2>
             <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5">
               <dt>Total supply</dt>
@@ -348,7 +348,7 @@ export function ProofSkeleton() {
     <div role="status" aria-busy="true">
       <p className="sr-only">Reading the locks on X Layer</p>
       <div className="flex items-center gap-3">
-        <div className="skeleton h-13 w-13 rounded-[12px]" />
+        <div className="skeleton h-13 w-13 rounded-panel" />
         <div>
           <div className="skeleton h-6 w-32" />
           <div className="skeleton mt-2 h-4 w-44" />

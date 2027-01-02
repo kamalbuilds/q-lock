@@ -80,9 +80,9 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
   return (
     <div>
       <Label htmlFor="token">Token address</Label>
-      <input id="token" className="field font-mono text-[15px]" value={text} onChange={(e) => setText(e.target.value)} placeholder="0x..." autoComplete="off" spellCheck={false} aria-invalid={!!error} aria-describedby="token-err" />
+      <input id="token" className="field font-mono text-base" value={text} onChange={(e) => setText(e.target.value)} placeholder="0x..." autoComplete="off" spellCheck={false} aria-invalid={!!error} aria-describedby="token-err" />
       <Err id="token-err">{error}</Err>
-      <p className="mt-5 mb-2 text-sm font-semibold text-ink-2">{typed ? "Token found" : "In your wallet"}</p>
+      <p className="mt-4 mb-2 text-sm font-semibold text-ink-2">{typed ? "Token found" : "In your wallet"}</p>
       <div className="overflow-hidden rounded-control border border-line">
         {list === null || (typed && valid && !hit) ? (
           <Loading label="Reading your tokens" />
