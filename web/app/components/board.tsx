@@ -143,7 +143,7 @@ export async function Board() {
       )}
       <BoardGrid rows={rows} busiest={busiest} failed={!complete} />
       {scanned && block !== null && (
-        <p className="mt-1 px-4 text-sm leading-5 text-ink-3">
+        <p className="mt-1 max-w-[65ch] px-4 text-sm leading-5 text-ink-3">
           Read at block {block.toLocaleString("en-US")}: {scanned.records.toLocaleString("en-US")} PinkLock records for {scanned.tokens.toLocaleString("en-US")} tokens. Busiest means most traded over 24 hours in GeckoTerminal&apos;s list of X Layer pools, without dollars, wrapped majors and tokenised stocks.
         </p>
       )}

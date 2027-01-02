@@ -256,7 +256,7 @@ export function BoardGrid({ rows, busiest, failed }: { rows: BoardRow[]; busiest
           <p className="mt-1 max-w-sm text-ink-2">The locks could not be read, so nothing can be listed yet. Reload in a minute.</p>
         </div>
       )}
-      <p className="bg-ground px-4 pt-3 text-sm leading-5 text-ink-3">
+      <p className="max-w-[65ch] bg-ground px-4 pt-3 text-sm leading-5 text-ink-3">
         Your coin is not listed? Type it in the field above. The list holds every coin with {MIN_PERCENT}% or more of supply locked for {MIN_DAYS} days or longer in Q-Lock or PinkLock{busiest.length > 0 && `, and the ${busiest.length} most traded coins`}. &quot;Dev can sell&quot; is what the wallet behind the lock holds outside it, or the wallet that launched the coin when there is no lock.
       </p>
     </section>
