@@ -26,5 +26,5 @@ export async function GET(req: Request) {
   const seen = new Set(own.map((t) => t.address));
   const rest = (traded ?? []).filter((t) => !seen.has(t.address)).map((t) => ({ address: t.address, symbol: t.symbol, name: t.name, liquidityUsd: t.liquidityUsd, lockedPercent: locked.get(t.address)?.percent ?? (board.complete ? 0 : null), lock: where(locked.get(t.address)), note: locked.has(t.address) ? undefined : note.get(t.address) }));
   const all = [...own, ...rest];
-  return Response.json({ tokens: rank(all, q).slice(0, 8), same: sameName(all, q), partial: !traded }, { headers: { "cache-control": traded ? "public, max-age=30, s-maxage=60" : "no-store" } });
+  return Response.json({ tokens: rank(all, q).slice(0, 8), same: sameName(all, q), lockedOnly: !traded }, { headers: { "cache-control": traded ? "public, max-age=30, s-maxage=60" : "no-store" } });
 }

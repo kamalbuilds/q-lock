@@ -15,7 +15,7 @@ test("coins with the very ticker that was typed are counted, so nobody picks for
 
 test("Enter opens a coin by itself only from a whole list with one coin of that name", () => {
   const rin = hit("RIN", 3470, 2);
-  assert.equal(onlyOne({ tokens: [rin], same: 1, partial: false }), rin);
-  assert.equal(onlyOne({ tokens: [rin], same: 1, partial: true }), undefined, "GeckoTerminal was silent: the deeper RIN is missing");
-  assert.equal(onlyOne({ tokens: [rin], same: 13, partial: false }), undefined);
+  assert.equal(onlyOne({ tokens: [rin], same: 1, lockedOnly: false }), rin);
+  assert.equal(onlyOne({ tokens: [rin], same: 1, lockedOnly: true }), undefined, "GeckoTerminal was silent: the deeper RIN is missing");
+  assert.equal(onlyOne({ tokens: [rin], same: 13, lockedOnly: false }), undefined);
 });

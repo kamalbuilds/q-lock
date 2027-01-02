@@ -53,7 +53,7 @@ export function ScanForm({ big = false }: { big?: boolean }) {
   // why the visitor has to pick: a list with holes in it, or several coins with the very ticker that was typed
   const pick = !answer
     ? null
-    : answer.partial
+    : answer.lockedOnly
       ? "GeckoTerminal did not answer, so only coins with a lock are listed. Paste the 0x address to be sure."
       : answer.same > answer.tokens.length
         ? `At least ${answer.same} coins are called ${q.toUpperCase()}. These have the deepest pools. Pick one by its address, or paste it.`
