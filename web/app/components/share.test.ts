@@ -39,9 +39,9 @@ test("a permanent lock can be shared without formatting its unlock date", () => 
 test("a share says what the same wallet still holds, only when that was read", () => {
   const t = { symbol: "IMOK", decimals: 18, percent: 20 };
   const pink = { ...lock, locker: "PinkLock" as const, tx: null };
-  assert.match(shareText(pink, { ...t, free: { percent: 3.18, wallets: 1 } }), /^The same wallet still holds 3\.18% unlocked\.$/m);
+  assert.match(shareText(pink, { ...t, free: { percent: 3.18, wallets: 1 } }), /^The locking wallet still holds 3\.18% unlocked\.$/m);
   assert.match(shareText(pink, { ...t, free: { percent: 6.18, wallets: 2 } }), /^The 2 locking wallets still hold 6\.18% unlocked\.$/m);
-  assert.match(shareText(pink, { ...t, free: { percent: 0, wallets: 1 } }), /holds nothing else of it/);
+  assert.match(shareText(pink, { ...t, free: { percent: 0, wallets: 1 } }), /^The locking wallet holds nothing else of it\. Other wallets are not checked\.$/m);
   assert.doesNotMatch(shareText(pink, { ...t, free: null }), /wallet still holds/);
 });
 

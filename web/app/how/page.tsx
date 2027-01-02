@@ -22,9 +22,9 @@ const ASKED: [string, ReactNode][] = [
   ["The dev's wallet gets stolen. What happens?", "The locked tokens stay where they are. The thief has the wallet but not the key file, and the vault does not listen to wallets."],
   ["The dev loses the key file. What happens?", "The tokens stay locked for good. Nobody can reset the key, which is also why nobody can be talked into opening a lock early."],
   ["What exactly has to sign?", "Two keys from the one file: ML-DSA-65 and SLH-DSA. They rest on different mathematics, so a break in one leaves the other standing. X Layer checks both before a single token moves."],
-  ["How do I check a lock?", "Open the coin's page. It shows the share, the date and what the dev can still sell, and your own browser asks X Layer whether the lock's signatures are real."],
+  ["How do I check a lock?", "Open the coin's page. It shows the share, the date and what the locking wallet still holds, and your own browser asks X Layer whether the lock's signatures are real."],
   ["Why not a normal signature?", "A lock can run for years. Quantum computers are expected to break the signatures wallets use today, so a long lock should not depend on one."],
-  ["Does a lock make a coin safe?", "It settles one question: this share cannot be sold before this date. We also show what the same wallet holds outside the lock. For linked wallets and bundlers, see the coin's page on OKX."],
+  ["Does a lock make a coin safe?", "It settles one question: this share cannot be sold before this date. We also show what the locking wallet holds outside the lock. Other wallets are not checked. For linked wallets and bundlers, see the coin's page on OKX."],
   [
     "What if this site is gone?",
     <>

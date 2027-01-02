@@ -97,11 +97,14 @@ const printed = (n: number) => Number(n.toFixed(n < 10 ? 2 : 1));
 /** What the wallets behind a coin's locks hold outside them, in percent of supply, added up. */
 export type Held = { percent: number; wallets: number };
 
+/** The wallets a share was read from. No page may call it the dev's: a dev can hold more in a wallet nobody reads. */
+export const lockingWallets = (n: number) => (n > 1 ? `${n} locking wallets` : "locking wallet");
+
 /** The supply bar in words, adding up to 100 as printed. held is null when it was not read. */
 export const supplyParts = (quantum: number, wallet: number, held: Held | null): [string, number][] => [
   ["Post-quantum key", quantum],
   ["Wallet key", wallet],
-  [held && held.wallets > 1 ? `${held.wallets} locking wallets, not locked` : "Same wallet, not locked", held?.percent ?? 0],
+  [held && held.wallets > 1 ? `${lockingWallets(held.wallets)}, not locked` : "Locking wallet, not locked", held?.percent ?? 0],
   [held === null ? "Not counted as locked" : "Everything else", Math.max(0, 100 - printed(quantum) - printed(wallet) - printed(held?.percent ?? 0))],
 ];
 

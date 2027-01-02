@@ -7,7 +7,7 @@ import { shortAddress } from "./address";
 import { groups, REAL_POOL, type Order } from "./arrange";
 import { TimeLeft } from "./countdown";
 import { fmtDate, fmtPercent, fmtUsd, NONE } from "./format";
-import { isoOf, MIN_DAYS, MIN_PERCENT } from "./proof";
+import { isoOf, lockingWallets, MIN_DAYS, MIN_PERCENT } from "./proof";
 import { SupplyBar } from "./supply-bar";
 import { LockedToken } from "./token-icon";
 import type { BoardRow, Busy } from "./vault-data";
@@ -26,8 +26,10 @@ type Line = {
   kind: "quantum" | "wallet" | "none";
   /** percent of supply locked */
   locked: number;
-  /** percent of supply the dev's wallet can sell now, null when it was not read */
+  /** percent of supply that wallet holds outside any lock, null when it was not read */
   free: number | null;
+  /** the wallet it was read from, the only one */
+  who: string;
   /** when the locked part first opens, null when never, undefined when nothing is locked */
   opens: bigint | null | undefined;
   /** dollars locked, null when nobody quotes a price, undefined when nothing is locked */
@@ -37,22 +39,35 @@ type Line = {
   also: string | null;
 };
 
+const LAUNCH = "launch wallet";
+/** A wallet that was read and has nothing: the one case where the number alone could pass for "safe". */
+const empty = (l: Line) => l.free !== null && l.free < 0.01;
+
 const ofRow = (r: BoardRow, quantum: boolean): Line => ({
   token: r.token,
   name: r.symbol ?? r.name ?? shortAddress(r.token),
   kind: quantum ? "quantum" : "wallet",
   locked: quantum ? r.quantum : r.percent,
   free: r.held?.percent ?? null,
+  who: lockingWallets(r.held?.wallets ?? 1),
   opens: quantum ? r.quantumNearest : r.nearest,
   value: r.value === null ? null : quantum ? (r.value * r.quantum) / r.percent : r.value,
   volume: r.market?.volumeUsd ?? null,
   also: quantum && r.percent > r.quantum ? `${fmtPercent(r.percent - r.quantum)} more on PinkLock` : null,
 });
-const ofBusy = (c: Busy): Line => ({ token: c.token, name: c.symbol, kind: "none", locked: 0, free: c.dev?.percent ?? null, opens: undefined, value: undefined, volume: c.volumeUsd, also: null });
+const ofBusy = (c: Busy): Line => ({ token: c.token, name: c.symbol, kind: "none", locked: 0, free: c.dev?.percent ?? null, who: LAUNCH, opens: undefined, value: undefined, volume: c.volumeUsd, also: null });
 
-const COLS = "md:grid md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_96px_104px_96px_96px] md:items-center md:gap-x-5";
+const COLS = "md:grid md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_112px_104px_96px_96px] md:items-center md:gap-x-5";
 
-const Free = ({ n }: { n: number | null }) => (n === null ? <span className="text-ink-3">Not read</span> : <span className={n >= 0.01 ? "font-semibold text-down" : "text-ink-2"}>{n >= 0.01 ? fmtPercent(n) : "0%"}</span>);
+const Free = ({ l }: { l: Line }) => (
+  <>
+    {l.free === null ? <span className="text-ink-3">Not read</span> : <span className={empty(l) ? "text-ink-2" : "font-semibold text-down"}>{empty(l) ? "0%" : fmtPercent(l.free)}</span>}
+    <span className="block text-xs leading-4 whitespace-nowrap text-ink-3 max-md:hidden">
+      {l.who}
+      {empty(l) && <span className="block">others not checked</span>}
+    </span>
+  </>
+);
 const Opens = ({ at }: { at: Line["opens"] }) =>
   at === undefined ? (
     <span className="text-ink-3">{NONE}</span>
@@ -114,9 +129,9 @@ function Row({ l, twin }: { l: Line; /** another coin here has the same ticker *
         </span>
         {l.also && <p className="mt-1 text-xs leading-4 text-ink-2">{l.also}</p>}
       </div>
-      <div className="mt-2 grid grid-cols-[1fr_1.25fr_1.1fr_1fr] gap-x-2 md:contents">
-        <Cell label="Dev can sell" right>
-          <Free n={l.free} />
+      <div className="mt-2 grid grid-cols-[1.25fr_1.2fr_1.05fr_0.95fr] gap-x-2 md:contents">
+        <Cell label={l.who[0].toUpperCase() + l.who.slice(1)} right>
+          <Free l={l} />
         </Cell>
         <Cell label="Opens" right>
           <Opens at={l.opens} />
@@ -128,7 +143,7 @@ function Row({ l, twin }: { l: Line; /** another coin here has the same ticker *
           <Dollars n={l.volume} />
         </Cell>
       </div>
-      {l.also && <p className="mt-1 text-xs leading-4 text-ink-2 md:hidden">{l.also}</p>}
+      {(l.also || empty(l)) && <p className="mt-1 text-xs leading-4 text-ink-2 md:hidden">{[l.also && `${l.also}.`, empty(l) && "Other wallets are not checked."].filter(Boolean).join(" ")}</p>}
     </div>
   );
 }
@@ -146,7 +161,7 @@ const Group = ({ id, title, text, side }: { id: string; title: ReactNode; text?:
   </div>
 );
 
-const HEADS = ["Coin", "Locked", "Dev can sell", "Opens", "Locked value", "24h volume"];
+const HEADS = ["Coin", "Locked", "Wallet holds", "Opens", "Locked value", "24h volume"];
 
 /** One group of the list as a table of its own, named by the heading with this id. The column names over the list are for the eye, these for the ear. */
 const Rows = ({ of, children }: { of: string; children: ReactNode }) => (
@@ -217,7 +232,7 @@ export function BoardGrid({ rows, busiest, failed }: { rows: BoardRow[]; busiest
                 </>
               )
             }
-            text={`${fmtUsd(traded)} of ${open.length === 1 ? "it" : "them"} traded in 24 hours.`}
+            text={`${fmtUsd(traded)} of ${open.length === 1 ? "it" : "them"} traded in 24 hours. We read the wallet that launched each coin and no others.`}
           />
           <Rows of="busy">{open.map((c) => row(ofBusy(c)))}</Rows>
         </div>
@@ -257,7 +272,7 @@ export function BoardGrid({ rows, busiest, failed }: { rows: BoardRow[]; busiest
         </div>
       )}
       <p className="max-w-[65ch] bg-ground px-4 pt-3 text-sm leading-5 text-ink-3">
-        Your coin is not listed? Type it in the field above. The list holds every coin with {MIN_PERCENT}% or more of supply locked for {MIN_DAYS} days or longer in Q-Lock or PinkLock{busiest.length > 0 && `, and the ${busiest.length} most traded coins`}. &quot;Dev can sell&quot; is what the wallet behind the lock holds outside it, or the wallet that launched the coin when there is no lock.
+        Your coin is not listed? Type it in the field above. The list holds every coin with {MIN_PERCENT}% or more of supply locked for {MIN_DAYS} days or longer in Q-Lock or PinkLock{busiest.length > 0 && `, and the ${busiest.length} most traded coins`}. &quot;Wallet holds&quot; is what the wallet behind the lock has outside it, or the wallet that launched the coin when there is no lock. A dev can hold more in other wallets, and those are not checked.
       </p>
     </section>
   );

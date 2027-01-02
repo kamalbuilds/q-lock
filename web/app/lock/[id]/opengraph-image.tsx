@@ -49,7 +49,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const share = lock.isNFT ? `#${lock.tokenId}` : percent >= 0.01 ? fmtPercent(percent) : held !== null && decimals !== null ? fmtAmount(held, decimals) : "Lock";
   const free = supply && balance !== null ? percentOf(balance, supply) : null;
   const loose: Figure[] =
-    free === null ? [] : free >= 0.01 ? [{ n: fmtPercent(free), label: "free to sell", sub: "wallet that locked", color: TONE.none }] : [{ n: "0%", label: "more in that wallet", color: MUTED }];
+    free === null ? [] : free >= 0.01 ? [{ n: fmtPercent(free), label: "free to sell", sub: "in the locking wallet", color: TONE.none }] : [{ n: "0%", label: "more in the locking wallet", sub: "others not checked", color: MUTED }];
   const ours: Figure = lock.released
     ? { n: share, label: "released", sub: "from Q-Lock", color: TONE.quantum }
     : { n: share, label: "locked in Q-Lock", sub: lock.permanent ? "for good" : lock.unlockTime > nowSec() ? `until ${on(lock.unlockTime)}` : `key can open it since ${on(lock.unlockTime)}`, color: TONE.quantum };

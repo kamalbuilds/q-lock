@@ -3,12 +3,12 @@ import { ScanError, scanToken } from "@/lib/scan";
 import { diagnoseAddress, shortAddress } from "../../components/address";
 import { fmtDate, fmtPercent } from "../../components/format";
 import { type Figure, logoData, MUTED, OG, OgBar, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
-import { isoOf, kindOf, MIN_PERCENT, nowSec } from "../../components/proof";
+import { isoOf, kindOf, lockingWallets, MIN_PERCENT, nowSec } from "../../components/proof";
 import { TONE } from "../../components/token-icon";
 import { readDev, readProof } from "../../components/vault-data";
 import { checkedAt } from "../facts";
 
-export const alt = "What is locked of an X Layer coin, and what is free to sell";
+export const alt = "What is locked of an X Layer coin, and what the wallet behind the lock or the launch still holds";
 export const size = OG;
 export const contentType = "image/png";
 
@@ -58,12 +58,13 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
         beside={
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ display: "flex", fontSize: 96, fontWeight: 800, letterSpacing: -4, lineHeight: 1.1, color: TONE.none }}>{status.note ? `Under ${MIN_PERCENT}% locked` : "No lock found"}</div>
-            {sells && <OgFigures figures={[{ n: fmtPercent(dev.percent), label: "free to sell", sub: "held by the wallet that launched it", color: TONE.none }]} />}
+            {sells && <OgFigures figures={[{ n: fmtPercent(dev.percent), label: "free to sell", sub: "in the launch wallet, others not checked", color: TONE.none }]} />}
           </div>
         }
       >
         {sells && <OgBar quantum={0} wallet={0} free={dev.percent} />}
         {dev && !sells && <Line text="The wallet that launched it holds none of it." />}
+        {dev && !sells && <Line text="Other wallets are not checked." size={32} color={MUTED} />}
         {(!sells || status.note) && <Line text={status.note ?? "Nothing in Q-Lock or PinkLock holds it in place."} size={32} color={MUTED} />}
       </OgProof>,
       checked,
@@ -82,12 +83,14 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
     : quantum > 0
       ? [{ n: fmtPercent(percent), label: "locked in Q-Lock", sub: until(proof.opens.quantum), color: TONE.quantum }]
       : [{ n: fmtPercent(percent), label: "locked on PinkLock", sub: until(proof.opens.wallet), color: TONE.wallet }];
+  const held = proof.held?.wallets ?? 1;
+  const theWallets = `${held > 1 ? "" : "the "}${lockingWallets(held)}`;
   const loose: Figure[] =
     free === null
       ? []
       : free >= 0.01
-        ? [{ n: fmtPercent(free), label: "free to sell", sub: proof.held!.wallets > 1 ? `${proof.held!.wallets} locking wallets` : "same wallet", color: TONE.none }]
-        : [{ n: "0%", label: "more in that wallet", color: MUTED }];
+        ? [{ n: fmtPercent(free), label: "free to sell", sub: `in ${theWallets}`, color: TONE.none }]
+        : [{ n: "0%", label: `more in ${theWallets}`, sub: "others not checked", color: MUTED }];
   // the larger share leads, except that a card with both lockers always starts with ours
   const figures = !mixed && free !== null && free > percent ? [...loose, ...lockers] : [...lockers, ...loose];
   // the line and the key speak for the whole number above them, so no wallet may open a part of it

@@ -11,7 +11,7 @@ Category: token lockers (UNCX, PinkLock), dressed for people who live in OKX Wal
 3. **Ice means a post-quantum key, steel means a wallet key.** Ice is the one brand colour. A panel tinted ice is about a post-quantum lock.
 4. **The chain can be asked.** A proof page puts the lock's signature, and a copy with one bit changed, to X Layer's own precompiles. Home and How it works do the same with a sample key made in the visitor's browser, and call it a sample.
 5. **Whose lock it is.** Every share image carries our mark and name as the checker, with the date and block. The padlock shows the state: open and red for no lock found, shut and steel for a wallet-key lock, shut and ice for a Q-Lock. The words name the locker, the date and who can open it from that date, so an ordinary lock never passes for ours.
-6. **Locked and free, side by side.** The share that is locked and the share the same wallet can still sell stand next to each other at one size, on proof pages and cards. The larger one leads, and the free share is always red. A coin in both lockers starts with the Q-Lock share, then PinkLock's, then the free one. Several wallets are never called one.
+6. **Locked and free, side by side.** The share that is locked and the share the same wallet can still sell stand next to each other at one size, on proof pages and cards. The larger one leads, and the free share is always red. A coin in both lockers starts with the Q-Lock share, then PinkLock's, then the free one. Several wallets are never called one. The wallet that was read is always named, the number is never called the dev's, and a zero says that other wallets are not checked.
 
 ## Type
 
@@ -44,7 +44,7 @@ Buy is the one green button, only on a proof page, and only when something is lo
 
 - Header 56px, sticky: mark, tabs, search with `/`, wallet. Status bar 32px from 1024px: block the board was read at, price sources.
 - Home: headline and checker in about 250px, then the list. The key card and the live sample check come under it. No fee text here.
-- List: one dense list with the same facts at both widths: coin, locked, what the dev can sell, when it opens, locked value, 24 hour volume. Groups in order: Q-Locks, the ten busiest coins with no lock, PinkLock's, then coins with under $1,000 to trade against. Until there is a Q-Lock, the first row is an empty ice padlock, "First Q-Lock goes here", with one action.
+- List: one dense list with the same facts at both widths: coin, locked, what the launch or locking wallet holds, when it opens, locked value, 24 hour volume. Groups in order: Q-Locks, the ten busiest coins with no lock, PinkLock's, then coins with under $1,000 to trade against. Until there is a Q-Lock, the first row is an empty ice padlock, "First Q-Lock goes here", with one action.
 - Before the vault has an address, one plain line beside every lock button says so. No date, no sign-up.
 - Proof page: padlock, the shares, supply bar, value, what opens next and who can open it, the locks, the chain's answer, the two keys. Fingerprint, whole key and contracts fold behind "Technical proof". Share image, share buttons and Buy in a 368px rail.
 - Wizard: amount and date, key, lock. The warning about losing the key comes before the key is made, and a second copy is confirmed before locking. The rail shows what holders will see. What a transfer fee keeps is said in amber before anything is signed. The lock button is off until the saved key has been opened, and goes off again when the page is left.

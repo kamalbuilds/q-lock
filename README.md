@@ -14,17 +14,17 @@ On an ordinary locker the answer to the second question is a wallet key. Whoever
 
 ## What Q-Lock does
 
-1. **Lock.** Pick an ERC-20 amount or a Uniswap V3 or V4 position, from any launchpad, choose a date, and create a post-quantum key file in the browser.
+1. **Lock.** Pick an ERC-20 amount or a Uniswap V3 or V4 position, from any launchpad, choose a date, and create a key file with two post-quantum keys in the browser.
 2. **Prove.** Every token gets a public page with the amount, the share of supply, the unlock date and what opens the lock. It comes with an image made for sharing.
-3. **Release.** After the date, the tokens move only with an ML-DSA-65 signature from that key file. The wallet that made the lock cannot release them by itself.
+3. **Release.** After the date, the tokens move only with two signatures from that key file, one ML-DSA-65 and one SLH-DSA. The wallet that made the lock cannot release them by itself.
 
-The leaderboard also reads PinkLock, so traders see current locks from both in one ranking, each labelled with what opens it.
+The board also reads PinkLock, so traders see current locks from both in one list, each labelled with what opens it.
 
 ## Why it is hard to copy
 
-- **The signature check is the lock.** `unlock` has no owner test. It asks X Layer's ML-DSA-65 precompile whether the key file signed this exact release, and moves tokens only on a yes. This is a different release path, not a badge on a wallet-key one.
+- **The signature check is the lock.** `unlock` has no owner test. It asks X Layer's ML-DSA-65 and SLH-DSA precompiles whether the key file signed this exact release, and moves tokens only when both say yes. This is a different release path, not a badge on a wallet-key one.
 - **The whole path is built.** Key creation, an encrypted key file that is reopened before any token moves, in-browser signing for two post-quantum schemes, and release from any wallet.
-- **Locks are comparable.** Q-Lock and PinkLock locks holding at least 1% of supply, and not yet due, sit in one ranking, each labelled with what opens it, so the difference shows at the moment a buyer looks.
+- **Locks are comparable.** Q-Lock and PinkLock locks holding at least 1% of supply, and not yet due, sit in one list, each labelled with what opens it, so the difference shows at the moment a buyer looks.
 
 ## How it fits together
 
@@ -33,7 +33,7 @@ flowchart LR
   subgraph Browser
     W[Lock wizard]
     K[Key file<br/>encrypted with a passphrase]
-    P[Proof page and leaderboard]
+    P[Proof page and board]
   end
   subgraph XLayer[X Layer mainnet]
     V[PQLockVault]
@@ -63,15 +63,15 @@ sequenceDiagram
   Dev->>App: token, amount, date
   App->>App: create keys, encrypt key file
   Dev->>App: reopen the downloaded file to prove it works
-  App->>Vault: approve, then lock(token, amount, date, signature)
-  Vault->>PQ: is this signature valid for this key?
-  PQ-->>Vault: 1
+  App->>Vault: approve, then lock(token, amount, date, both signatures)
+  Vault->>PQ: is each signature valid for its key?
+  PQ-->>Vault: yes, both
   Vault->>Vault: record what actually arrived
   Note over Dev,Vault: the unlock date passes
   Dev->>App: open key file, choose recipient
-  App->>Vault: unlock(id, recipient, amount, signature)
-  Vault->>PQ: verify again
-  PQ-->>Vault: 1
+  App->>Vault: unlock(id, recipient, amount, deadline, both signatures)
+  Vault->>PQ: verify both again
+  PQ-->>Vault: yes, both
   Vault->>Dev: tokens to the signed recipient
 ```
 
@@ -79,10 +79,9 @@ More detail, including the lock lifecycle and what each signature covers: [docs/
 
 ## Why post-quantum is the product, not a badge
 
-- Release is impossible without a signature that X Layer's native ML-DSA-65 precompile accepts.
-- The recipient is part of the signed message, so nobody can redirect a release.
-- Extending a lock, or making it permanent, also needs SLH-DSA-SHA2-128s. The two schemes rest on different mathematics.
-- The vault is non-upgradeable. The admin role covers the fee for new locks, capped in code, and a one-time identity badge address. It has no path to locked tokens.
+- Every lock, extension and release needs two signatures that X Layer's native precompiles accept: ML-DSA-65 and SLH-DSA-SHA2-128s. The two schemes rest on different mathematics, so a break in one leaves the other standing.
+- The recipient, the amount and a deadline are part of the signed message, so nobody can redirect a release or use it later.
+- The vault is non-upgradeable. The owner role covers the fee for new locks, capped in code, and a one-time identity badge address. It has no path to locked tokens.
 
 ## Check it yourself
 
@@ -117,7 +116,7 @@ npm run dev
 | `test/` | Contract tests |
 | `scripts/` | Precompile check, deployment, mainnet run, PinkLock survey |
 | `web/lib/vault/` | Keys, key file, signing and vault reads in the browser |
-| `web/app/` | Leaderboard, proof page, lock wizard, release page |
+| `web/app/` | Board, proof page, lock wizard, release page |
 | `DEPLOYMENTS.md` | Network, addresses, transactions and precompile checks |
 
 Built with [okx/xlayer-sdk](https://github.com/okx/xlayer-sdk), OpenZeppelin, Foundry, viem and Next.js.

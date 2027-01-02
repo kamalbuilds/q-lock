@@ -1,6 +1,6 @@
 import { txUrl } from "./address.ts";
 import { fmtAmount, fmtDate, fmtPercent } from "./format.ts";
-import { isoOf } from "./proof.ts";
+import { isoOf, lockingWallets } from "./proof.ts";
 
 export const postUrl = (text: string, url: string) => `https://x.com/intent/post?${new URLSearchParams({ text, url })}`;
 
@@ -19,8 +19,8 @@ const dateTime = (sec: bigint) => {
 
 const freeLine = (free: Free | undefined) => {
   if (!free) return null;
-  const [who, s] = free.wallets > 1 ? [`The ${free.wallets} locking wallets`, ""] : ["The same wallet", "s"];
-  return free.percent >= 0.01 ? `${who} still hold${s} ${fmtPercent(free.percent)} unlocked.` : `${who} hold${s} nothing else of it.`;
+  const [who, s] = [`The ${lockingWallets(free.wallets)}`, free.wallets > 1 ? "" : "s"];
+  return free.percent >= 0.01 ? `${who} still hold${s} ${fmtPercent(free.percent)} unlocked.` : `${who} hold${s} nothing else of it. Other wallets are not checked.`;
 };
 
 /** The proof as a post: token, amount, unlock time, what the wallet still holds, transaction. */

@@ -12,7 +12,7 @@ import { TimeLeft } from "./countdown";
 import { fmtAmount, fmtDate, fmtLeft, fmtPercent, fmtTime, fmtUsd, NONE } from "./format";
 import { KeyCompare } from "./key-compare";
 import { bytesOf } from "./key-plate";
-import { isoOf, kindOf, MIN_DAYS, MIN_PERCENT, percentOf } from "./proof";
+import { isoOf, kindOf, lockingWallets, MIN_DAYS, MIN_PERCENT, percentOf } from "./proof";
 import { mixedText, postUrl, shareText } from "./share";
 import { ShareButton } from "./share-button";
 import { SharePanel } from "./share-panel";
@@ -164,13 +164,13 @@ export function DevAnswer({ token, symbol, dev }: { token: string; symbol: strin
     <div className="grid gap-3">
       {sells && (
         <>
-          <Figure n={fmtPercent(dev.percent)} label="free to sell" tone="text-down" />
+          <Figure n={fmtPercent(dev.percent)} label="free in the launch wallet" tone="text-down" />
           <SupplyBar quantum={0} wallet={0} held={dev.percent} tall />
         </>
       )}
       {dev ? (
         <p className="text-base leading-6">
-          {sells ? `The wallet that launched ${symbol} holds ${fmtPercent(dev.percent)} and can sell it today.` : `The wallet that launched ${symbol} holds none of it.`}{" "}
+          {sells ? `The wallet that launched ${symbol} holds ${fmtPercent(dev.percent)} and can sell it today.` : `The wallet that launched ${symbol} holds none of it.`} Other wallets are not checked.{" "}
           <span className="text-xs text-ink-3">
             <Address a={dev.wallet} /> <Nw>read at block {dev.block.toLocaleString("en-US")}</Nw>
           </span>
@@ -181,7 +181,7 @@ export function DevAnswer({ token, symbol, dev }: { token: string; symbol: strin
         </p>
       )}
       <p className="text-ink-2">
-        Other wallets may belong to the dev. For linked wallets and bundlers, see <OkxPage token={token}>{symbol}&apos;s page on OKX</OkxPage>.
+        The dev may hold more elsewhere. For linked wallets and bundlers, see <OkxPage token={token}>{symbol}&apos;s page on OKX</OkxPage>.
       </p>
     </div>
   );
@@ -302,8 +302,10 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
 
   const free = proof.held?.percent ?? null;
   const mixed = hasQuantum && hasPink;
+  const held = proof.held?.wallets ?? 1;
+  const theWallets = `${held > 1 ? "" : "the "}${lockingWallets(held)}`;
   const fig = (n: string, label: string, tone: string) => <Figure key={label} n={n} label={label} tone={tone} small={mixed} />;
-  const freeFigure = free !== null && (free >= 0.01 ? fig(fmtPercent(free), "free to sell", "text-down") : fig("0%", "more in that wallet", "text-ink-2"));
+  const freeFigure = free !== null && (free >= 0.01 ? fig(fmtPercent(free), `free in ${theWallets}`, "text-down") : fig("0%", `more in ${theWallets}`, "text-ink-2"));
   const lockedFigure = fig(fmtPercent(percent), hasQuantum ? "locked in Q-Lock" : "locked on PinkLock", hasQuantum ? "text-ice" : "text-steel");
   // the larger share leads, except that a coin in both lockers always starts with ours
   const figures = mixed
@@ -311,7 +313,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
     : free !== null && free > percent
       ? [freeFigure, lockedFigure]
       : [lockedFigure, freeFigure];
-  const wallets = (proof.held?.wallets ?? 1) > 1 ? `the ${proof.held!.wallets} wallets behind these locks` : hasPink && !hasQuantum ? "the wallet that owns the lock" : hasPink ? "the wallet behind these locks" : "the wallet that made the lock";
+  const wallets = held > 1 ? `the ${held} wallets behind these locks` : hasPink && !hasQuantum ? "the wallet that owns the lock" : hasPink ? "the wallet behind these locks" : "the wallet that made the lock";
 
   const askButton = (size: string) => (
     <a className={`btn btn-primary btn-lg ${size}`} href={postUrl(ask, url)} target="_blank" rel="noopener noreferrer">
@@ -388,7 +390,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
               <Opening proof={proof} counted={counted} supply={supply} now={now} quantum={hasQuantum} pink={hasPink} />
             </div>
             <p className="text-sm leading-5 text-ink-2">
-              {free === null ? `We could not read what ${wallets} still holds.` : `We check ${wallets}.`} For linked wallets and bundlers, see <OkxPage token={address}>{symbol ?? "this coin"}&apos;s page on OKX</OkxPage>.
+              {free === null ? `We could not read what ${wallets} still holds.` : `We check ${wallets} and no others.`} For linked wallets and bundlers, see <OkxPage token={address}>{symbol ?? "this coin"}&apos;s page on OKX</OkxPage>.
             </p>
           </div>
         )}
@@ -398,9 +400,9 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
             <p className="max-w-2xl text-base leading-6 text-ink-2">
               {status.note ?? `Nothing in Q-Lock or PinkLock holds ${MIN_PERCENT}% of ${tag} for ${MIN_DAYS} days or longer.`}
             </p>
-            <section aria-labelledby="dump" className="mt-6">
-              <h2 id="dump" className="mb-3 text-xl font-bold">
-                Can the dev dump?
+            <section aria-labelledby="launch" className="mt-6">
+              <h2 id="launch" className="mb-3 text-xl font-bold">
+                What the launch wallet holds
               </h2>
               {dev}
             </section>

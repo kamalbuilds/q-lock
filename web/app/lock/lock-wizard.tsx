@@ -679,7 +679,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
           </div>
           <p className="mt-4 flex justify-between gap-3 border-t border-line-strong pt-4 text-sm leading-5">
             <span className="font-semibold text-ice">{preset === "permanent" ? "Nothing opens it" : "Opens with your key file"}</span>
-            <span className="text-ink-2">{verified ? "Saved and tested" : keys ? "Not tested yet" : "Made in step 2"}</span>
+            <span className="text-ink-2">{verified ? "Saved and tested" : keys ? "Test it next" : "Made in step 2"}</span>
           </p>
         </div>
       </aside>

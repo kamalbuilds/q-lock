@@ -118,7 +118,7 @@ export function FindLock() {
               <button type="button" className="link inline-flex min-h-11 cursor-pointer items-center text-sm text-ink-2" onClick={() => setPaste(paste === null ? "" : null)}>
                 {paste === null ? "I saved it as text, let me paste it" : "Choose a file instead"}
               </button>
-              <p className="text-xs text-ink-3">No passphrase needed. The file is read in your browser and is not sent anywhere.</p>
+              <p className="text-xs text-ink-3">No passphrase needed. The file is read in your browser and stays there.</p>
             </div>
           </div>
           <Err>{error}</Err>
