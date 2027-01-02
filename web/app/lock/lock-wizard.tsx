@@ -11,10 +11,11 @@ import { NFT_MANAGERS, PERMANENT, VaultConfigError, vaultAddress } from "@/lib/v
 import { lockDigest } from "@/lib/vault/digest";
 import { sealKeyFile } from "@/lib/vault/keyfile";
 import { createSeeds, publicKeys, wipe, type PublicKeys } from "@/lib/vault/keys";
+import { readTraits } from "@/lib/vault/traits";
 import { measureArrival } from "@/lib/vault/measure";
 import { readUntil } from "@/lib/rpc";
 import { buildProof } from "@/lib/vault/proof";
-import { readLock, readLockFee } from "@/lib/vault/read";
+import { readLock, readLockFee, signedUntil } from "@/lib/vault/read";
 import { percentOfSupply, plainAmount } from "../components/amount";
 import { explorerUrl, shortAddress, txUrl } from "../components/address";
 import { ConnectButton } from "../components/connect";
@@ -34,7 +35,7 @@ import { Err, Label, Missing, PassField, VAULT_SOON } from "./ui";
 import { downloadText, plainError, publicClient, send } from "./wallet";
 import { Locked, SaveAgain, type Done } from "./wizard-done";
 import { Intro } from "./wizard-intro";
-import { keyFileName, opensAt } from "./wizard-text";
+import { keyFileName, opensAt, traitText } from "./wizard-text";
 
 const DAY = 86_400n;
 const PRESETS = [
@@ -195,6 +196,23 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   }, [address]);
   const quote = market && market.address === address ? market.market : null;
 
+  const [traits, setTraits] = useState<{ address: Address; notes: string[] } | null>(null);
+  const symbol = token?.symbol;
+  const decimals = token?.decimals;
+  const supply = token?.supply;
+  useEffect(() => {
+    if (!address || !symbol || decimals === undefined || supply === undefined) return;
+    let live = true;
+    readTraits(publicClient, address, supply).then(
+      (t) => live && setTraits({ address, notes: traitText(t, symbol, decimals) }),
+      () => {}, // the confirm step says it for every token
+    );
+    return () => {
+      live = false;
+    };
+  }, [address, symbol, decimals, supply]);
+  const traitNotes = traits && traits.address === address && preset !== "permanent" ? traits.notes : [];
+
   const amount = useMemo(() => {
     const plain = plainAmount(amountText);
     if (!token || plain === null) return null;
@@ -295,8 +313,9 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       const vault = vaultAddress();
       const feeNow = await readLockFee(publicClient, vault);
       setFee(feeNow);
-      if (!key.seeds.current) return; // the page was left while the fee was read
-      const digest = lockDigest({ vault, creator: wallet.account, token: lockToken, amount: lockAmount, unlockTime, slhDsaPk: keys.slhDsa });
+      const deadline = await signedUntil(publicClient);
+      if (!key.seeds.current) return; // the page was left while the chain was read
+      const digest = lockDigest({ vault, creator: wallet.account, token: lockToken, amount: lockAmount, unlockTime, mlDsaPkHash: keccak256(keys.mlDsa), slhDsaPk: keys.slhDsa, deadline });
       // Both signatures are made while the approval is being confirmed in the wallet.
       const proofP = buildProof(key.seeds.current, digest);
       proofP.catch(() => {});
@@ -319,7 +338,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       setPhase(1);
       const proof = await proofP;
       setPhase(2);
-      const receipt = await send(wallet, lockCall({ token: lockToken, amount: lockAmount, unlockTime, proof, fee: feeNow, vault }), "Lock");
+      const receipt = await send(wallet, lockCall({ token: lockToken, amount: lockAmount, unlockTime, deadline, proof, fee: feeNow, vault }), "Lock");
       setPhase(3);
       const id = parseEventLogs({ abi: vaultAbi, eventName: "Locked", logs: receipt.logs })[0]?.args.id;
       if (id === undefined) throw new Error("The lock went through but its number could not be read. Check the transaction.");
@@ -419,6 +438,11 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                     amount={amount}
                     error={amountError}
                   />
+                  {traitNotes.map((t) => (
+                    <p key={t} role="status" className="mt-2 text-sm leading-5 text-warn">
+                      {t}
+                    </p>
+                  ))}
                   {taxNote && !amountError && (
                     <p role="status" className="mt-2 text-sm leading-5 text-warn">
                       {taxNote}
@@ -621,10 +645,10 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
               </dl>
               <p className="mt-4 text-sm leading-5">{preset === "permanent" ? `${TWO_KEYS} Nothing releases a permanent lock.` : BOTH_SIGN}</p>
               <p className="mt-3 text-sm leading-5 text-ink-2">
-                Two wallet prompts: approve, then lock. Once locked, nobody can undo it{preset === "permanent" ? "." : " before the date."}{kind === "position" && (preset === "permanent" ? " Trading fees this position earns can never be collected." : " Trading fees the position earns stay in it until release.")}
+                Two wallet prompts: approve {kind === "token" ? `exactly ${what}` : "this one position"}, then lock. Once locked, nobody can undo it{preset === "permanent" ? "." : " before the date."}{kind === "position" && (preset === "permanent" ? " Trading fees this position earns can never be collected." : " Trading fees the position earns stay in it until release.")}
               </p>
               <p className="mt-3 text-sm leading-5 text-ink-2">
-                {kind === "token" && preset !== "permanent" && "A release pays back what was locked. If the token adds to balances by itself, what it adds stays in the vault for good. "}Never send anything straight to the vault&apos;s address: it cannot be taken out.
+                {kind === "token" && preset !== "permanent" && "A release pays back what was locked, without any yield the token added meanwhile: that stays in the vault for good. A token that changes balances by itself, or limits transfers, can pay out less or later. "}Never send anything straight to the vault&apos;s address: it cannot be taken out.
               </p>
               <p className="mt-3 text-sm leading-5 font-semibold text-warn">
                 {preset === "permanent" ? `${gone[0].toUpperCase()}${gone.slice(1)}, whatever key anyone holds.` : `Lose the key file or its passphrase and ${gone}. Nobody can recover that for you.`}
@@ -640,6 +664,11 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                   ))}
                 </ol>
               )}
+              {traitNotes.map((t) => (
+                <p key={t} role="status" className="mt-4 rounded-control border border-warn px-4 py-3 text-base leading-6 font-semibold text-warn">
+                  {t}
+                </p>
+              ))}
               {taxNote && (
                 <p role="status" className="mt-4 rounded-control border border-warn px-4 py-3 text-base leading-6 font-semibold text-warn">
                   {taxNote}

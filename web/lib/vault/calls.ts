@@ -15,8 +15,8 @@ export function approveNftCall(p: { token: Address; tokenId: bigint; vault?: Add
 }
 
 /** amount is the ERC-20 amount, or the token id when token is a position manager. fee is readLockFee() read just before this call: the vault takes exactly that in OKB wei. */
-export const lockCall = (p: { token: Address; amount: bigint; unlockTime: bigint; proof: Proof; fee: bigint; vault?: Address }) =>
-  ({ address: p.vault ?? vaultAddress(), abi: vaultAbi, functionName: "lock", args: [p.token, p.amount, p.unlockTime, p.proof], value: p.fee }) as const;
+export const lockCall = (p: { token: Address; amount: bigint; unlockTime: bigint; deadline: bigint; proof: Proof; fee: bigint; vault?: Address }) =>
+  ({ address: p.vault ?? vaultAddress(), abi: vaultAbi, functionName: "lock", args: [p.token, p.amount, p.unlockTime, p.deadline, p.proof], value: p.fee }) as const;
 
 export const extendCall = (p: { id: bigint; newUnlockTime: bigint; deadline: bigint; proof: Proof; vault?: Address }) =>
   ({ address: p.vault ?? vaultAddress(), abi: vaultAbi, functionName: "extend", args: [p.id, p.newUnlockTime, p.deadline, p.proof] }) as const;

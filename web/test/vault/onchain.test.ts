@@ -11,8 +11,8 @@ import { buildProof } from "../../lib/vault/proof.ts";
 
 const seeds = createSeeds();
 const keys = publicKeys(seeds);
-const terms = { vault: VAULT, token: TOKEN, amount: 5n, unlockTime: 1_900_000_000n };
-const proof = await buildProof(seeds, lockDigest({ ...terms, creator: ALICE, slhDsaPk: keys.slhDsa }));
+const terms = { vault: VAULT, token: TOKEN, amount: 5n, unlockTime: 1_900_000_000n, deadline: 1_899_999_999n };
+const proof = await buildProof(seeds, lockDigest({ ...terms, creator: ALICE, mlDsaPkHash: keccak256(keys.mlDsa), slhDsaPk: keys.slhDsa }));
 const input = encodeFunctionData(lockCall({ ...terms, proof, fee: 0n }));
 const lock = { mlDsaPkHash: keccak256(keys.mlDsa), creator: ALICE };
 

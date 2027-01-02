@@ -10,7 +10,7 @@ const LOCK_TAG = tag("PQLockVault.lock.v1");
 const EXTEND_TAG = tag("PQLockVault.extend.v1");
 const UNLOCK_TAG = tag("PQLockVault.unlock.v1");
 
-const LOCK_T = parseAbiParameters("bytes32, uint256, address, address, address, uint256, uint64, bytes32");
+const LOCK_T = parseAbiParameters("bytes32, uint256, address, address, address, uint256, uint64, bytes32, bytes32, uint64");
 const EXTEND_T = parseAbiParameters("bytes32, uint256, address, uint256, uint64, uint256, uint64, uint64");
 const UNLOCK_T = parseAbiParameters("bytes32, uint256, address, uint256, uint64, uint256, address, uint256, uint64");
 
@@ -18,12 +18,13 @@ const UNLOCK_T = parseAbiParameters("bytes32, uint256, address, uint256, uint64,
 export type Domain = { vault?: Address; chainId?: number | bigint };
 const dom = (d: Domain) => ({ chainId: BigInt(d.chainId ?? CHAIN_ID), vault: d.vault ?? vaultAddress() });
 
-export function lockDigest(p: Domain & { creator: Address; token: Address; amount: bigint; unlockTime: bigint; slhDsaPk: Hex }): Hex {
+/** Names both keys, so neither can be swapped on the way to the vault. */
+export function lockDigest(p: Domain & { creator: Address; token: Address; amount: bigint; unlockTime: bigint; mlDsaPkHash: Hex; slhDsaPk: Hex; deadline: bigint }): Hex {
   const { chainId, vault } = dom(p);
-  return keccak256(encodeAbiParameters(LOCK_T, [LOCK_TAG, chainId, vault, p.creator, p.token, p.amount, p.unlockTime, p.slhDsaPk]));
+  return keccak256(encodeAbiParameters(LOCK_T, [LOCK_TAG, chainId, vault, p.creator, p.token, p.amount, p.unlockTime, p.mlDsaPkHash, p.slhDsaPk, p.deadline]));
 }
 
-/** How long a signature for a release or an extension can be used, in seconds. */
+/** How long a signature can be used, in seconds. For a lock that has to cover the approval too, which is mined after signing. */
 export const SIGNED_FOR = 1800n;
 
 /**

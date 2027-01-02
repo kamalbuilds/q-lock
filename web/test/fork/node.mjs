@@ -130,10 +130,10 @@ const v4 = await give(V4, async (back) => v4Next - back, async (id) => (await re
 
 const proofAbi = parseAbi([
   "struct Proof { bytes mlDsaPk; bytes mlDsaSig; bytes32 slhDsaPk; bytes slhDsaSig; }",
-  "function lock(address token, uint256 amount, uint64 unlockTime, Proof proof) payable returns (uint256 id)",
+  "function lock(address token, uint256 amount, uint64 unlockTime, uint64 deadline, Proof proof) payable returns (uint256 id)",
   "function extend(uint256 id, uint64 newUnlockTime, uint64 deadline, Proof proof)",
   "function unlock(uint256 id, address to, uint256 amount, uint64 deadline, Proof proof)",
-  "function lockDigest(address creator, address token, uint256 amount, uint64 unlockTime, bytes32 slhDsaPk) view returns (bytes32)",
+  "function lockDigest(address creator, address token, uint256 amount, uint64 unlockTime, bytes32 mlDsaPkHash, bytes32 slhDsaPk, uint64 deadline) view returns (bytes32)",
   "function extendDigest(uint256 id, uint64 newUnlockTime, uint64 deadline) view returns (bytes32)",
   "function unlockDigest(uint256 id, address to, uint256 amount, uint64 deadline) view returns (bytes32)",
 ]);
@@ -149,7 +149,7 @@ async function settle(tx) {
   }
   const a = call.args;
   const proof = a[a.length - 1];
-  const view = { lock: () => ["lockDigest", [tx.from, a[0], a[1], a[2], proof.slhDsaPk]], extend: () => ["extendDigest", [a[0], a[1], a[2]]], unlock: () => ["unlockDigest", [a[0], a[1], a[2], a[3]]] }[call.functionName];
+  const view = { lock: () => ["lockDigest", [tx.from, a[0], a[1], a[2], keccak256(proof.mlDsaPk), proof.slhDsaPk, a[3]]], extend: () => ["extendDigest", [a[0], a[1], a[2]]], unlock: () => ["unlockDigest", [a[0], a[1], a[2], a[3]]] }[call.functionName];
   if (!view) return;
   const [functionName, args] = view();
   const digest = await must("eth_call", [{ to: vault, data: encodeFunctionData({ abi: proofAbi, functionName, args }) }, "latest"]);

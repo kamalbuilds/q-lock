@@ -63,7 +63,7 @@ sequenceDiagram
   Dev->>App: token, amount, date
   App->>App: create keys, encrypt key file
   Dev->>App: reopen the downloaded file to prove it works
-  App->>Vault: approve, then lock(token, amount, date, both signatures)
+  App->>Vault: approve, then lock(token, amount, date, deadline, both signatures)
   Vault->>PQ: is each signature valid for its key?
   PQ-->>Vault: yes, both
   Vault->>Vault: record what actually arrived

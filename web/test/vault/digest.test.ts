@@ -34,13 +34,13 @@ test("the vault under test is the one built from src, on chain 196", async () =>
 
 test("lockDigest equals the contract's, fixed and random inputs", async () => {
   const cases = [
-    { creator: ALICE, token: TOKEN, amount: 1n, unlockTime: 1_900_000_000n, slhDsaPk: `0x${"00".repeat(32)}` as Hex },
-    { creator: BOB, token: NFT, amount: 4242n, unlockTime: PERMANENT, slhDsaPk: slh1 },
-    { creator: ALICE, token: TOKEN, amount: 2n ** 256n - 1n, unlockTime: 2n, slhDsaPk: slh1 },
-    ...Array.from({ length: 8 }, () => ({ creator: rndAddr(), token: rndAddr(), amount: rndWord(), unlockTime: rnd64() % (PERMANENT - 1n) + 1n, slhDsaPk: rndHex32() })),
+    { creator: ALICE, token: TOKEN, amount: 1n, unlockTime: 1_900_000_000n, mlDsaPkHash: slh1, slhDsaPk: `0x${"00".repeat(32)}` as Hex, deadline: 1n },
+    { creator: BOB, token: NFT, amount: 4242n, unlockTime: PERMANENT, mlDsaPkHash: rndHex32(), slhDsaPk: slh1, deadline: 2n ** 64n - 1n },
+    { creator: ALICE, token: TOKEN, amount: 2n ** 256n - 1n, unlockTime: 2n, mlDsaPkHash: rndHex32(), slhDsaPk: slh1, deadline: 0n },
+    ...Array.from({ length: 8 }, () => ({ creator: rndAddr(), token: rndAddr(), amount: rndWord(), unlockTime: rnd64() % (PERMANENT - 1n) + 1n, mlDsaPkHash: rndHex32(), slhDsaPk: rndHex32(), deadline: rnd64() })),
   ];
   for (const c of cases) {
-    const want = await read("lockDigest", [c.creator, c.token, c.amount, c.unlockTime, c.slhDsaPk]);
+    const want = await read("lockDigest", [c.creator, c.token, c.amount, c.unlockTime, c.mlDsaPkHash, c.slhDsaPk, c.deadline]);
     assert.equal(lockDigest({ ...c, vault: VAULT }), want);
   }
 });
@@ -67,10 +67,10 @@ test("unlockDigest equals the contract's, whole and partial", async () => {
 });
 
 test("the comparison can fail: changing any input moves the digest away from the contract's", async () => {
-  const l = { creator: ALICE, token: TOKEN, amount: 1000n, unlockTime: 1_900_000_000n, slhDsaPk: slh1 };
-  const want = await read("lockDigest", [l.creator, l.token, l.amount, l.unlockTime, l.slhDsaPk]);
+  const l = { creator: ALICE, token: TOKEN, amount: 1000n, unlockTime: 1_900_000_000n, mlDsaPkHash: rndHex32(), slhDsaPk: slh1, deadline: 1_899_999_999n };
+  const want = await read("lockDigest", [l.creator, l.token, l.amount, l.unlockTime, l.mlDsaPkHash, l.slhDsaPk, l.deadline]);
   assert.equal(lockDigest({ ...l, vault: VAULT }), want);
-  for (const bad of [{ creator: BOB }, { token: NFT }, { amount: 1001n }, { unlockTime: l.unlockTime + 1n }, { slhDsaPk: rndHex32() }, { chainId: 1 }, { vault: ALICE }]) {
+  for (const bad of [{ creator: BOB }, { token: NFT }, { amount: 1001n }, { unlockTime: l.unlockTime + 1n }, { slhDsaPk: rndHex32() }, { mlDsaPkHash: rndHex32() }, { deadline: l.deadline + 1n }, { chainId: 1 }, { vault: ALICE }]) {
     assert.notEqual(lockDigest({ ...l, vault: VAULT, ...bad }), want, JSON.stringify(bad, (_, v) => (typeof v === "bigint" ? String(v) : v)));
   }
   const e = { id: 0n, currentUnlockTime: stored[0].unlockTime, newUnlockTime: stored[0].unlockTime + 10n, locked: stored[0].amount, deadline: 1_899_999_999n };
@@ -88,13 +88,13 @@ test("the comparison can fail: changing any input moves the digest away from the
 test("the three digests published with the contract", () => {
   const at = (b: string) => getAddress(`0x${b.repeat(20)}`);
   const vault = at("11"), slhDsaPk: Hex = `0x${"44".repeat(32)}`, now = { vault, id: 7n, currentUnlockTime: 1_800_000_000n, locked: 1000n, deadline: 1_799_999_999n };
-  assert.equal(lockDigest({ vault, creator: at("22"), token: at("33"), amount: 1000n, unlockTime: 1_800_000_000n, slhDsaPk }), "0x0c3dc829c6e18913d706ffcf27400b52fb3f6480714be7144d8e6510643ed21b");
+  assert.equal(lockDigest({ vault, creator: at("22"), token: at("33"), amount: 1000n, unlockTime: 1_800_000_000n, mlDsaPkHash: `0x${"55".repeat(32)}`, slhDsaPk, deadline: now.deadline }), "0x7268bfae34efeaad16b86bee92c1278279013f16e786ea9b5b366feeb5dec07e");
   assert.equal(extendDigest({ ...now, newUnlockTime: 1_900_000_000n }), "0x51d8d45ee01abb510ffeefd5d8f8aac89e798fd5f800780530fefbb37d666246");
   assert.equal(unlockDigest({ ...now, to: at("22"), amount: 400n }), "0x1896af2599832d8dcf456583533ae03d8ebe7c67ff137e136682e416e67fcbef");
 });
 
 test("digests refuse inputs the vault would reject", () => {
-  const base = { vault: VAULT, creator: ALICE, token: TOKEN, amount: 1n };
+  const base = { vault: VAULT, creator: ALICE, token: TOKEN, amount: 1n, mlDsaPkHash: slh1, deadline: 1n };
   assert.throws(() => extendDigest({ vault: VAULT, id: 0n, currentUnlockTime: 5n, newUnlockTime: 5n, locked: 1n, deadline: 1n }), /later/);
   assert.throws(() => lockDigest({ ...base, unlockTime: 2n ** 64n, slhDsaPk: slh1 }));
 });

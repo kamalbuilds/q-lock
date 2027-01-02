@@ -149,7 +149,7 @@ export async function readAllLocks(client: PublicClient, o: { vault?: Address } 
 /** Whether a release took its amount out of the lock. A token that charges the sender on top takes more out than was asked for. */
 export const wasReleased = (before: LockInfo, after: LockInfo, amount: bigint) => after.released || (!after.isNFT && !before.isNFT && after.amount <= before.amount - amount);
 
-/** The deadline to sign into a release: counted from the chain's clock, which is the one the vault checks. */
+/** The deadline to sign into a lock or a release: counted from the chain's clock, which is the one the vault checks. */
 export const signedUntil = async (client: PublicClient) => (await client.getBlock()).timestamp + SIGNED_FOR;
 
 /** What a token's locks add up to, what the vault has of it, and so what a release of amount pays. A token can shrink the vault's balance by itself; then every release pays its share of what is left. */

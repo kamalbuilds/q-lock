@@ -26,9 +26,9 @@ export function signedLock(input: Hex, lock: { mlDsaPkHash: Hex; creator: Addres
     return null;
   }
   if (call.functionName !== "lock") return null;
-  const [token, amount, unlockTime, proof] = call.args;
+  const [token, amount, unlockTime, deadline, proof] = call.args;
   if (keccak256(proof.mlDsaPk) !== lock.mlDsaPkHash) return null;
-  return { publicKey: proof.mlDsaPk, signature: proof.mlDsaSig, digest: lockDigest({ vault, creator: lock.creator, token, amount, unlockTime, slhDsaPk: proof.slhDsaPk }), slh: slhOf(proof) };
+  return { publicKey: proof.mlDsaPk, signature: proof.mlDsaSig, digest: lockDigest({ vault, creator: lock.creator, token, amount, unlockTime, mlDsaPkHash: lock.mlDsaPkHash, slhDsaPk: proof.slhDsaPk, deadline }), slh: slhOf(proof) };
 }
 
 export const slhOf = (p: Proof): SignedLock["slh"] => ({ publicKey: p.slhDsaPk, signature: p.slhDsaSig });

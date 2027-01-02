@@ -57,7 +57,7 @@ async function run(overrides: Parameters<typeof clientWith>[0], call: Call, acco
 /** what a proof without the second key looked like */
 const ONE_KEY = { slhDsaPk: `0x${"00".repeat(32)}`, slhDsaSig: "0x" } as const;
 const funded = erc20State([[ALICE, 10n * D]], [[ALICE, VAULT, 10n * D]]);
-const lockAt = (unlockTime: bigint, slhDsaPk: Hex) => lockDigest({ vault: VAULT, creator: ALICE, token: TOKEN, amount: D, unlockTime, slhDsaPk });
+const lockAt = (unlockTime: bigint, slhDsaPk: Hex) => lockDigest({ vault: VAULT, creator: ALICE, token: TOKEN, amount: D, unlockTime, mlDsaPkHash: mlHash, slhDsaPk, deadline: SOON });
 
 test("both precompiles accept a built proof and refuse a changed one", async () => {
   const digest = lockAt(FUTURE, pk.slhDsa);
@@ -96,7 +96,7 @@ test("the SLH-DSA worker produces the same kind of proof", async () => {
 
 test("lock: the vault accepts the proofs and refuses altered ones", async () => {
   const dual = await buildProof(seeds, lockAt(FUTURE, pk.slhDsa));
-  const call = (proof: Proof, o: Partial<{ amount: bigint; unlockTime: bigint }> = {}) => lockCall({ vault: VAULT, token: TOKEN, amount: o.amount ?? D, unlockTime: o.unlockTime ?? FUTURE, proof, fee: 0n });
+  const call = (proof: Proof, o: Partial<{ amount: bigint; unlockTime: bigint; deadline: bigint }> = {}) => lockCall({ vault: VAULT, token: TOKEN, amount: o.amount ?? D, unlockTime: o.unlockTime ?? FUTURE, deadline: o.deadline ?? SOON, proof, fee: 0n });
   const o = { [VAULT]: seedVault([]), [TOKEN]: funded };
 
   assert.equal(await run(o, call(dual)), "ok");
@@ -104,15 +104,19 @@ test("lock: the vault accepts the proofs and refuses altered ones", async () => 
   assert.equal(await run(o, call({ ...dual, slhDsaSig: flip(dual.slhDsaSig, 4000) })), "BadSlhDsaSignature");
   assert.equal(await run(o, call(dual, { amount: D + 1n })), "BadMlDsaSignature");
   assert.equal(await run(o, call(dual, { unlockTime: FUTURE + 1n })), "BadMlDsaSignature");
+  assert.equal(await run(o, call(dual, { deadline: SOON + 1n })), "BadMlDsaSignature", "the deadline is signed");
+  assert.equal(await run(o, call(dual, { deadline: GONE })), "Expired");
+  const swapped = await buildProof({ ml: other.ml, slh: seeds.slh }, lockAt(FUTURE, pk.slhDsa));
+  assert.equal(await run(o, call({ ...dual, mlDsaPk: swapped.mlDsaPk, mlDsaSig: swapped.mlDsaSig })), "BadMlDsaSignature", "another ML-DSA key cannot be slipped in beside ours");
   assert.equal(await run(o, call(dual), BOB), "BadMlDsaSignature", "a proof signed for ALICE cannot be used by another creator");
 
   assert.equal(await run(o, call({ ...dual, ...ONE_KEY })), "SlhDsaRequired");
 });
 
 test("lock: an NFT goes in by token id once approved", async () => {
-  const digest = lockDigest({ vault: VAULT, creator: ALICE, token: NFT, amount: 4242n, unlockTime: FUTURE, slhDsaPk: pk.slhDsa });
+  const digest = lockDigest({ vault: VAULT, creator: ALICE, token: NFT, amount: 4242n, unlockTime: FUTURE, mlDsaPkHash: mlHash, slhDsaPk: pk.slhDsa, deadline: SOON });
   const proof = await buildProof(seeds, digest);
-  const call = lockCall({ vault: VAULT, token: NFT, amount: 4242n, unlockTime: FUTURE, proof, fee: 0n });
+  const call = lockCall({ vault: VAULT, token: NFT, amount: 4242n, unlockTime: FUTURE, deadline: SOON, proof, fee: 0n });
   assert.equal(await run({ [VAULT]: seedVault([]), [NFT]: nftState([[4242n, ALICE]], [[4242n, VAULT]]) }, call), "ok");
   // without the approval the position cannot be pulled, and without owning it the vault says NotAllowed
   assert.notEqual(await run({ [VAULT]: seedVault([]), [NFT]: nftState([[4242n, ALICE]]) }, call), "ok");
@@ -123,7 +127,7 @@ test("lock: the fee must be exactly what the vault asks, in OKB", async () => {
   const FEE = 10n ** 15n;
   const proof = await buildProof(seeds, lockAt(FUTURE, pk.slhDsa));
   const o = { [VAULT]: seedVault([], FEE), [TOKEN]: funded, [ALICE]: { balance: "0x" + (10n ** 18n).toString(16) as Hex } };
-  const lockWith = (fee: bigint) => lockCall({ vault: VAULT, token: TOKEN, amount: D, unlockTime: FUTURE, proof, fee });
+  const lockWith = (fee: bigint) => lockCall({ vault: VAULT, token: TOKEN, amount: D, unlockTime: FUTURE, deadline: SOON, proof, fee });
   assert.equal(await run(o, lockWith(0n)), "WrongFee");
   assert.equal(await run(o, lockWith(FEE + 1n)), "WrongFee");
   assert.equal(await run(o, lockWith(FEE)), "ok");
@@ -217,8 +221,8 @@ test("a key file made before the vault exists makes and opens a lock once it doe
   // later: the vault has an address, and only the file and its passphrase are left
   const later = await openKeyFile(text, "correct horse battery");
   const keys = publicKeys(later);
-  const proof = await buildProof(later, lockDigest({ vault: VAULT, creator: ALICE, token: TOKEN, amount: D, unlockTime: FUTURE, slhDsaPk: keys.slhDsa }));
-  assert.equal(await run({ [VAULT]: seedVault([]), [TOKEN]: funded }, lockCall({ vault: VAULT, token: TOKEN, amount: D, unlockTime: FUTURE, proof, fee: 0n })), "ok");
+  const proof = await buildProof(later, lockDigest({ vault: VAULT, creator: ALICE, token: TOKEN, amount: D, unlockTime: FUTURE, mlDsaPkHash: keccak256(keys.mlDsa), slhDsaPk: keys.slhDsa, deadline: SOON }));
+  assert.equal(await run({ [VAULT]: seedVault([]), [TOKEN]: funded }, lockCall({ vault: VAULT, token: TOKEN, amount: D, unlockTime: FUTURE, deadline: SOON, proof, fee: 0n })), "ok");
 
   const past = 1_700_000_000n;
   const held = { [VAULT]: seedVault([{ token: TOKEN, unlockTime: past, creator: ALICE, amount: D, mlDsaPkHash: keccak256(keys.mlDsa), slhDsaPk: keys.slhDsa }]), [TOKEN]: erc20State([[VAULT, D]]) };

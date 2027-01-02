@@ -33,10 +33,10 @@ test("call builders encode to what the contract decodes, with the fee as value",
     assert.equal(back.functionName, c.functionName);
     return back.args as readonly unknown[];
   };
-  const lock = lockCall({ vault: VAULT, token: TOKEN, amount: 5n, unlockTime: 1_900_000_000n, proof, fee: 7n });
+  const lock = lockCall({ vault: VAULT, token: TOKEN, amount: 5n, unlockTime: 1_900_000_000n, deadline: 9n, proof, fee: 7n });
   assert.equal(lock.address, VAULT);
   assert.equal(lock.value, 7n);
-  assert.deepEqual(roundtrip(lock), [TOKEN, 5n, 1_900_000_000n, proof]);
+  assert.deepEqual(roundtrip(lock), [TOKEN, 5n, 1_900_000_000n, 9n, proof]);
   const ext = extendCall({ vault: VAULT, id: 3n, newUnlockTime: 1_950_000_000n, deadline: 9n, proof });
   assert.deepEqual(roundtrip(ext), [3n, 1_950_000_000n, 9n, proof]);
   const unl = unlockCall({ vault: VAULT, id: 3n, to: BOB, amount: 2n, deadline: 9n, proof });
@@ -61,7 +61,7 @@ test("the vault address comes from NEXT_PUBLIC_VAULT_ADDRESS and fails clearly w
   try {
     delete process.env.NEXT_PUBLIC_VAULT_ADDRESS;
     assert.throws(() => vaultAddress(), (e) => e instanceof VaultConfigError && /NEXT_PUBLIC_VAULT_ADDRESS is not set/.test(e.message));
-    assert.throws(() => lockCall({ token: TOKEN, amount: 1n, unlockTime: 1n, proof, fee: 0n }), VaultConfigError);
+    assert.throws(() => lockCall({ token: TOKEN, amount: 1n, unlockTime: 1n, deadline: 9n, proof, fee: 0n }), VaultConfigError);
     process.env.NEXT_PUBLIC_VAULT_ADDRESS = "0x1234";
     assert.throws(() => vaultAddress(), VaultConfigError);
     process.env.NEXT_PUBLIC_VAULT_ADDRESS = "0x" + "0".repeat(40);
