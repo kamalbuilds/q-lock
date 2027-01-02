@@ -32,6 +32,8 @@
 
 html {
   background: var(--color-ground);
+  /* what has focus stays clear of the sticky heads and the bars at the bottom */
+  scroll-padding: 104px 0 72px;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -46,10 +48,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-ice);
-  outline-offset: 2px;
-  border-radius: 4px;
+/* in a layer, so a component can draw its own focus */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-ice);
+    outline-offset: 2px;
+  }
 }
 
 ::selection {
@@ -105,11 +109,16 @@ dialog::backdrop { background: rgb(5 6 8 / 0.72); }
     .icon-btn::after { inset: -4px; }
   }
 
+  /* a short text link with a finger-sized target */
+  .hit { position: relative; }
+  .hit::after { content: ""; position: absolute; inset: -14px 0; }
+  @media (pointer: fine) { .hit::after { inset: -4px 0; } }
+
   .field {
     width: 100%;
     min-height: 48px;
     padding: 0 16px;
-    border: 1px solid var(--color-line-strong);
+    border: 1px solid #59616b;
     border-radius: var(--radius-control);
     background: var(--color-panel);
     color: var(--color-ink);
@@ -117,7 +126,7 @@ dialog::backdrop { background: rgb(5 6 8 / 0.72); }
     transition: border-color 120ms;
   }
   .field::placeholder { color: var(--color-ink-3); opacity: 1; }
-  .field:hover:not(:disabled) { border-color: #55606c; }
+  .field:hover:not(:disabled) { border-color: #76808c; }
   .field:focus { outline: none; border-color: var(--color-ice); box-shadow: 0 0 0 1px var(--color-ice); }
   .field[aria-invalid="true"] { border-color: var(--color-down); }
   .field:disabled { opacity: 0.6; }
@@ -132,14 +141,14 @@ dialog::backdrop { background: rgb(5 6 8 / 0.72); }
 
   /* words above a list, the open one white with a line under it */
   .tabs { display: flex; gap: 24px; overflow-x: auto; scrollbar-width: none; }
-  .tabs button { position: relative; min-height: 48px; color: var(--color-ink-3); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color 120ms; }
+  .tabs button { position: relative; min-width: 44px; min-height: 48px; color: var(--color-ink-3); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color 120ms; }
   .tabs button:hover { color: var(--color-ink); }
   .tabs button:is([aria-selected="true"], [aria-pressed="true"], [aria-current="step"]) { color: var(--color-ink); }
   .tabs button:is([aria-selected="true"], [aria-pressed="true"], [aria-current="step"])::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: var(--color-ink); }
   .tabs button:focus-visible { outline-offset: -2px; }
 
   .seg { display: inline-flex; gap: 4px; }
-  .seg button { min-height: 44px; padding: 0 12px; border-radius: var(--radius-control); color: var(--color-ink-3); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color 120ms, color 120ms; }
+  .seg button { min-width: 44px; min-height: 44px; padding: 0 12px; border-radius: var(--radius-control); color: var(--color-ink-3); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color 120ms, color 120ms; }
   @media (pointer: fine) { .seg button { min-height: 32px; } }
   .seg button:hover { color: var(--color-ink); }
   .seg button[aria-pressed="true"] { background: var(--color-raised); color: var(--color-ink); }

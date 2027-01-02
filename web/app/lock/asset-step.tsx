@@ -141,7 +141,7 @@ export function AmountField({ connected, token, market, text, onText, error }: {
           <label htmlFor="amount" className="sr-only">
             Amount of {token.symbol} to lock
           </label>
-          <input id="amount" className="w-full min-w-0 bg-transparent text-[32px] leading-10 font-semibold placeholder:text-ink-3 focus:outline-none" inputMode="decimal" value={text} onChange={(e) => onText(e.target.value.replace(",", "."))} placeholder="0" autoComplete="off" aria-invalid={!!error} aria-describedby="amount-note" />
+          <input id="amount" className="w-full min-w-0 bg-transparent text-[32px] leading-10 font-semibold placeholder:text-ink-3 focus:outline-none" inputMode="decimal" value={text} onChange={(e) => onText(e.target.value.replace(",", "."))} placeholder="0" autoComplete="off" aria-invalid={!!error} aria-describedby="amount-note amount-err" />
           <span className="flex shrink-0 items-center gap-2 rounded-control bg-raised py-2 pr-3 pl-2 font-semibold">
             <TokenIcon address={token.address} symbol={token.symbol} size={28} />
             <span className="max-w-28 truncate">{token.symbol}</span>
@@ -161,7 +161,7 @@ export function AmountField({ connected, token, market, text, onText, error }: {
           </button>
         ))}
       </div>
-      <Err>{error}</Err>
+      <Err id="amount-err">{error}</Err>
       {!error && value > 0 && pct < MIN_PERCENT && <p className="mt-2 text-sm leading-5 text-warn">Under {MIN_PERCENT}% of supply does not rank on the board. Traders still see the lock on the proof page.</p>}
     </div>
   );
@@ -243,9 +243,9 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
             <option value={NFT_MANAGERS.uniswapV4}>Uniswap V4</option>
             <option value={NFT_MANAGERS.uniswapV3}>Uniswap V3</option>
           </select>
-          <input id="posid" className="field min-w-0" inputMode="numeric" value={idText} onChange={(e) => setIdText(e.target.value)} placeholder="12345" autoComplete="off" aria-invalid={!!error} />
+          <input id="posid" className="field min-w-0" inputMode="numeric" value={idText} onChange={(e) => setIdText(e.target.value)} placeholder="12345" autoComplete="off" aria-invalid={!!error} aria-describedby="posid-err" />
         </div>
-        <Err>{error}</Err>
+        <Err id="posid-err">{error}</Err>
         {hit && !error && tokenId !== null && (
           <button type="button" className="btn btn-secondary mt-3" onClick={() => onPick({ manager, tokenId, pair: null })}>
             Use position {typed}

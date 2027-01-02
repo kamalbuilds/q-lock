@@ -303,7 +303,7 @@ export function ReleasePanel({ id }: { id: string }) {
 
 const AddressOut = ({ a }: { a: string }) => (
   <span className="flex items-center gap-1">
-    <a className="link font-mono text-xs" href={explorerUrl(a)} target="_blank" rel="noopener noreferrer">
+    <a className="link hit font-mono text-xs" href={explorerUrl(a)} target="_blank" rel="noopener noreferrer">
       {shortAddress(a)}
       <span className="sr-only"> (opens in a new tab)</span>
     </a>

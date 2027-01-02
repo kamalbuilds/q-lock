@@ -4,7 +4,7 @@
 
 Live app: https://qlock-xlayer.vercel.app
 
-![Leaderboard of locked supply on X Layer](docs/img/leaderboard.png)
+![Trending X Layer coins with their locked supply beside price, market cap and volume](docs/img/market.png)
 
 ## The problem
 
@@ -18,9 +18,17 @@ On an ordinary locker the answer to the second question is a wallet key. Whoever
 2. **Prove.** Every token gets a public page with the amount, the share of supply, the unlock date and what opens the lock. It comes with an image made for sharing.
 3. **Release.** After the date, the tokens move only with an ML-DSA-65 signature from that key file. The wallet that made the lock cannot release them by itself.
 
-The leaderboard also reads PinkLock, so traders see locks from both in one ranking, each labelled with what opens it.
+## Built for the trader who has GMGN or OKX DEX open
 
-![Proof page for a token with 20% of supply locked](docs/img/proof.png)
+- **Market.** Trending X Layer coins with the locked share, the unlock date and the key that opens it, next to price, market cap, liquidity, volume and trades. Tabs for every locked coin, the ones unlocking this month and the Quantum-Locked ones.
+- **Token page.** Live candles with each lock drawn on the candle it was made in, the latest trades, and the lock where an order form usually sits: share of supply, who can open it, countdown.
+- **Both lockers in one place.** Locks are read from Q-Lock and PinkLock straight from the chain, each labelled with what opens it.
+
+![Token page for a coin with 20% of supply locked, with the lock marked on its price chart](docs/img/proof.png)
+
+Creating a lock works like a swap form, and the panel beside it shows what holders will see.
+
+![Lock form with the amount, its share of supply and a live summary](docs/img/lock.png)
 
 ## How it fits together
 
@@ -29,7 +37,7 @@ flowchart LR
   subgraph Browser
     W[Lock wizard]
     K[Key file<br/>encrypted with a passphrase]
-    P[Proof page and leaderboard]
+    P[Market and token pages]
   end
   subgraph XLayer[X Layer mainnet]
     V[PQLockVault]

@@ -142,7 +142,9 @@ export function ScanForm() {
             if (!hits?.length || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
             e.preventDefault();
             setOpen(true);
-            setActive((a) => (e.key === "ArrowDown" ? (a + 1) % hits.length : (a <= 0 ? hits.length : a) - 1));
+            const next = e.key === "ArrowDown" ? (active + 1) % hits.length : (active <= 0 ? hits.length : active) - 1;
+            setActive(next);
+            document.getElementById(`${id}-${next}`)?.scrollIntoView({ block: "nearest" });
           }}
           className="field !min-h-11 !border-transparent !bg-raised !pr-11 !pl-9 lg:!pr-18 max-sm:!text-base sm:text-sm md:!min-h-9"
         />
@@ -176,7 +178,7 @@ export function ScanForm() {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => visit(t.address)}
                 onMouseMove={() => setActive(i)}
-                className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-control px-2 ${i === active ? "bg-line" : ""}`}
+                className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-control px-2 ${i === active ? "bg-line ring-1 ring-ice ring-inset" : ""}`}
               >
                 <TokenIcon address={t.address} symbol={t.symbol} size={36} />
                 <span className="min-w-0 flex-1 leading-5">
@@ -190,10 +192,13 @@ export function ScanForm() {
               </li>
             ))}
           </ul>
-          {!hits && <p className="px-4 pb-4 text-sm text-ink-2">Searching X Layer</p>}
-          {hits?.length === 0 && <p className="px-4 pb-4 text-sm leading-5 text-ink-2">No token called &quot;{q}&quot; trades on X Layer. Paste its 0x address to check it anyway.</p>}
+          {!hits && <p aria-hidden="true" className="px-4 pb-4 text-sm text-ink-2">Searching X Layer</p>}
+          {hits?.length === 0 && <p aria-hidden="true" className="px-4 pb-4 text-sm leading-5 text-ink-2">No token called &quot;{q}&quot; trades on X Layer. Paste its 0x address to check it anyway.</p>}
         </div>
       )}
+      <p aria-live="polite" className="sr-only">
+        {list && (!hits ? "Searching X Layer" : hits.length ? `${hits.length} ${hits.length === 1 ? "token" : "tokens"} found` : `No token called "${q}" trades on X Layer. Paste its address to check it anyway.`)}
+      </p>
       <div aria-live="polite" className="absolute inset-x-0 top-full z-30 max-md:fixed max-md:inset-x-4 max-md:top-14">
         {error && (
           <p id={`${id}-err`} className="mt-2 rounded-control border border-line-strong bg-raised p-3 text-sm leading-5 text-down">

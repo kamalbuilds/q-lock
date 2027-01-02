@@ -32,7 +32,7 @@ export function Trades({ address, symbol }: { address: string; symbol: string })
           <span role="columnheader" className="sr-only">Transaction</span>
         </div>
         {data.trades.slice(0, all ? undefined : FIRST).map((t, i) => (
-          <div role="row" key={`${t.tx}${i}`} className={`gut h-10 border-b border-line hover:bg-panel ${COLS}`}>
+          <div role="row" key={`${t.tx}${i}`} className={`gut h-11 border-b border-line hover:bg-panel md:h-10 ${COLS}`}>
             <span role="cell" className="text-ink-3">{now ? fmtAge(now - t.at) : ""}</span>
             <span role="cell" className={t.buy ? "text-up" : "text-down"}>{t.buy ? "Buy" : "Sell"}</span>
             <span role="cell" className={`text-right ${t.buy ? "text-up" : "text-down"}`}>{fmtUsd(t.usd)}</span>

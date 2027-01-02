@@ -69,8 +69,10 @@ export function PriceChart({ address, symbol, ageSec, marks }: { address: string
       // the last 120 candles, or further back when a lock was made earlier, with room for its label
       const first = placed.length ? candles.findIndex((c) => c[0] === placed[0].time) : candles.length;
       const from = Math.max(Math.min(candles.length - 120, first), 0);
-      const label = Math.ceil((candles.length + 3 - from) * (20 / Math.max(drawn.chart.timeScale().width(), 200)));
-      drawn.chart.timeScale().setVisibleLogicalRange({ from: Math.min(from, first - label), to: candles.length + 3 });
+      // half a label, in candles
+      const label = Math.ceil((candles.length + 3 - from) * (24 / Math.max(drawn.chart.timeScale().width(), 200)));
+      const newest = placed.length ? candles.findIndex((c) => c[0] === placed.at(-1)!.time) : 0;
+      drawn.chart.timeScale().setVisibleLogicalRange({ from: Math.min(from, first - label), to: Math.max(candles.length + 3, newest + label) });
       fitted.current = bar;
     }
   }, [drawn, candles, marks, bar]);

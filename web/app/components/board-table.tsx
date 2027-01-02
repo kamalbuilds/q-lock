@@ -78,12 +78,12 @@ const Opens = ({ r }: { r: BoardRow }) => (r.percent < MIN_PERCENT ? <span class
 function Row({ r, rank, readAt, trades }: { r: BoardRow; rank: number; readAt: number; trades: boolean }) {
   const name = r.symbol ?? r.name ?? shortAddress(r.token);
   return (
-    <li className={`gut relative min-h-16 border-b border-line transition-colors hover:bg-panel ${COLS} ${trades ? TRADES : NO_TRADES}`}>
+    <div role="row" className={`gut relative min-h-16 border-b border-line transition-colors hover:bg-panel ${COLS} ${trades ? TRADES : NO_TRADES}`}>
       <span className="hidden text-xs text-ink-3 xl:block" aria-hidden="true">
         {rank}
       </span>
-      <div className="flex min-w-0 items-center gap-3">
-        <TokenIcon address={r.token} symbol={r.symbol} size={36} />
+      <div role="cell" className="flex min-w-0 items-center gap-3">
+        <TokenIcon address={r.token} symbol={r.symbol} size={36} className="max-[340px]:hidden" />
         <div className="min-w-0">
           <h2 className="flex min-w-0 items-baseline gap-2 text-base leading-5 font-semibold">
             <Link href={`/t/${r.token}`} prefetch={false} className="truncate after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ice">
@@ -93,7 +93,7 @@ function Row({ r, rank, readAt, trades }: { r: BoardRow; rank: number; readAt: n
           </h2>
           <p className="mt-1 flex items-center gap-2 text-xs leading-4 text-ink-3">
             {r.market?.openedAt != null && <span title="Since its first known pool opened">{fmtAge(readAt - r.market.openedAt)}</span>}
-            <span className="font-mono sm:hidden">{r.token.slice(0, 6)}</span>
+            <span className="font-mono max-[390px]:hidden sm:hidden">{r.token.slice(0, 6)}</span>
             <span className="font-mono max-sm:hidden">{shortAddress(r.token)}</span>
             <span className="relative z-1 -my-1 inline-flex">
               <CopyButton text={r.token} what="Address" />
@@ -101,7 +101,7 @@ function Row({ r, rank, readAt, trades }: { r: BoardRow; rank: number; readAt: n
           </p>
         </div>
       </div>
-      <div className="text-right md:text-left">
+      <div role="cell" className="text-right md:text-left">
         <Locked r={r} />
         {r.percent >= MIN_PERCENT && (
           <p className="text-xs leading-4 text-ink-3 md:hidden">
@@ -109,25 +109,25 @@ function Row({ r, rank, readAt, trades }: { r: BoardRow; rank: number; readAt: n
           </p>
         )}
       </div>
-      <div className="hidden text-right md:block">
+      <div role="cell" className="hidden text-right md:block">
         <p>
           <Opens r={r} />
         </p>
         {r.nearest !== null && r.percent >= MIN_PERCENT && <p className="text-xs leading-4 text-ink-3">{fmtDate(isoOf(r.nearest))}</p>}
       </div>
-      <div className="hidden text-right md:block">
+      <div role="cell" className="hidden text-right md:block">
         <p>{fmtPrice(r.market?.priceUsd ?? null)}</p>
         <Change n={r.market?.change24h ?? null} />
       </div>
-      <div className="text-right">
+      <div role="cell" className="text-right">
         <Cap r={r} />
         <span className="md:hidden">
           <Change n={r.market?.change24h ?? null} />
         </span>
       </div>
-      <p className="hidden text-right lg:block">{fmtUsd(r.market?.liquidityUsd ?? null)}</p>
-      <p className="hidden text-right lg:block">{fmtUsd(r.market?.volume24hUsd ?? null)}</p>
-      <div className={`hidden text-right ${trades ? "xl:block" : ""}`}>
+      <p role="cell" className="hidden text-right lg:block">{fmtUsd(r.market?.liquidityUsd ?? null)}</p>
+      <p role="cell" className="hidden text-right lg:block">{fmtUsd(r.market?.volume24hUsd ?? null)}</p>
+      <div role="cell" className={`hidden text-right ${trades ? "xl:block" : ""}`}>
         <p>{tradesOf(r.market)?.toLocaleString("en-US") ?? NONE}</p>
         {tradesOf(r.market) !== null && (
           <p className="text-xs leading-4">
@@ -137,10 +137,12 @@ function Row({ r, rank, readAt, trades }: { r: BoardRow; rank: number; readAt: n
           </p>
         )}
       </div>
-      <a className="btn btn-buy relative z-1 hidden !min-h-8 !px-3 md:inline-flex" href={okxBuyUrl(r.token)} target="_blank" rel="noopener noreferrer" aria-label={`Buy ${name} on OKX DEX, opens in a new tab`}>
-        Buy
-      </a>
-    </li>
+      <div role="cell" className="hidden md:block">
+        <a className="btn btn-buy relative z-1 w-full !min-h-8 !px-3" href={okxBuyUrl(r.token)} target="_blank" rel="noopener noreferrer" aria-label={`Buy ${name} on OKX DEX, opens in a new tab`}>
+          Buy
+        </a>
+      </div>
+    </div>
   );
 }
 
@@ -157,7 +159,7 @@ export function BoardTable({ rows, hot, readAt }: { rows: BoardRow[]; hot: Board
     const on = by.key === key;
     return (
       <div role="columnheader" aria-sort={on ? (by.up ? "ascending" : "descending") : "none"} className={cls}>
-        <button type="button" onClick={() => setSort(on ? { key, up: !by.up } : { key, up: dirOf(key) })} className={`inline-flex min-h-10 cursor-pointer items-center gap-1 whitespace-nowrap hover:text-ink ${on ? "text-ink" : ""}`}>
+        <button type="button" onClick={() => setSort(on ? { key, up: !by.up } : { key, up: dirOf(key) })} className={`inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-end gap-1 md:min-h-10 whitespace-nowrap hover:text-ink ${on ? "text-ink" : ""}`}>
           {label}
           {on ? by.up ? <CaretUp size={10} weight="fill" aria-hidden="true" /> : <CaretDown size={10} weight="fill" aria-hidden="true" /> : <CaretUpDown size={10} weight="bold" className="max-md:hidden" aria-hidden="true" />}
         </button>
@@ -189,8 +191,8 @@ export function BoardTable({ rows, hot, readAt }: { rows: BoardRow[]; hot: Board
         </p>
       </div>
       {shown.length ? (
-        <>
-          <div role="row" className={`gut sticky top-14 z-10 h-10 border-b border-line bg-panel text-xs text-ink-3 ${COLS} ${trades ? TRADES : NO_TRADES}`}>
+        <div role="table" aria-label={TABS.find((t) => t.id === tab)!.label}>
+          <div role="row" className={`gut sticky top-14 z-10 h-11 md:h-10 border-b border-line bg-panel text-xs text-ink-3 ${COLS} ${trades ? TRADES : NO_TRADES}`}>
             <span className="hidden xl:block" aria-hidden="true">
               #
             </span>
@@ -202,14 +204,16 @@ export function BoardTable({ rows, hot, readAt }: { rows: BoardRow[]; hot: Board
             {head("liquidity", "Liquidity", "hidden text-right lg:block")}
             {head("volume", "24h volume", "hidden text-right lg:block")}
             {trades && head("trades", "24h trades", "hidden text-right xl:block")}
-            <span className="hidden md:block" />
+            <span role="columnheader" className="hidden md:block">
+              <span className="sr-only">Buy</span>
+            </span>
           </div>
-          <ol>
+          <div role="rowgroup">
             {shown.map((r, i) => (
               <Row key={r.token} r={r} rank={i + 1} readAt={readAt} trades={trades} />
             ))}
-          </ol>
-        </>
+          </div>
+        </div>
       ) : (
         <div className="gut flex min-h-80 flex-col items-center justify-center border-b border-line py-12 text-center">
           <p className="text-base font-semibold">{EMPTY[tab].title}</p>

@@ -145,6 +145,16 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [phase]);
 
+  // the button that was pressed is gone in the next step, so the keyboard goes to the step's title
+  const heading = useRef<HTMLHeadingElement>(null);
+  const stage = `${step} ${!!keys} ${verified}`;
+  const shownStage = useRef(stage);
+  useEffect(() => {
+    if (shownStage.current === stage) return;
+    shownStage.current = stage;
+    heading.current?.focus();
+  }, [stage]);
+
   const account = wallet?.account ?? null;
   const token = picked && picked.account === account ? picked.token : null;
   const position = pos && pos.account === wallet?.account ? pos.position : null;
@@ -288,7 +298,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
           </p>
         )}
         <section aria-labelledby="step" className="gut py-6">
-          <h2 id="step" className="mb-4 text-base font-semibold">
+          <h2 id="step" ref={heading} tabIndex={-1} className="mb-4 text-base font-semibold focus:outline-none">
             {["What are you locking?", "When can it open?", keys && !verified ? "Prove your key file works" : "Create your key file", "Check it, then lock"][at]}
           </h2>
 
@@ -343,9 +353,9 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
 
           {at === 1 && (
             <>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Lock length">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label="Lock length">
                 {[...PRESETS.map((p) => ({ id: p.id as Preset, label: p.label })), { id: "custom" as Preset, label: "Pick a date" }, { id: "permanent" as Preset, label: "Permanent" }].map((p) => (
-                  <button key={p.id} type="button" role="radio" aria-checked={preset === p.id} onClick={() => setPreset(p.id)} className={`min-h-12 cursor-pointer rounded-control border px-4 text-left font-semibold transition-colors ${preset === p.id ? "border-ink bg-raised text-ink" : "border-line text-ink-2 hover:border-line-strong hover:text-ink"}`}>
+                  <button key={p.id} type="button" aria-pressed={preset === p.id} onClick={() => setPreset(p.id)} className={`min-h-12 cursor-pointer rounded-control border px-4 text-left font-semibold transition-colors ${preset === p.id ? "border-ink bg-raised text-ink" : "border-line text-ink-2 hover:border-line-strong hover:text-ink"}`}>
                     {p.label}
                   </button>
                 ))}
@@ -353,8 +363,8 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
               {preset === "custom" && (
                 <div className="mt-4">
                   <Label htmlFor="date">Unlock date (UTC)</Label>
-                  <input id="date" type="date" min={now ? isoOf(BigInt(now) + DAY).slice(0, 10) : undefined} className="field sm:!w-60" value={customDate} onChange={(e) => setCustomDate(e.target.value)} aria-invalid={!!dateError} />
-                  <Err>{dateError}</Err>
+                  <input id="date" type="date" min={now ? isoOf(BigInt(now) + DAY).slice(0, 10) : undefined} className="field sm:!w-60" value={customDate} onChange={(e) => setCustomDate(e.target.value)} aria-invalid={!!dateError} aria-describedby="date-err" />
+                  <Err id="date-err">{dateError}</Err>
                 </div>
               )}
               <p className={`mt-4 text-sm leading-5 ${preset === "permanent" ? "text-warn" : "text-ink-2"}`}>
@@ -387,7 +397,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                   <div>
                     <Label htmlFor="pass">Passphrase</Label>
                     <div className="relative">
-                      <input id="pass" type={show ? "text" : "password"} autoComplete="new-password" className="field pr-12" value={pass} onChange={(e) => setPass(e.target.value)} />
+                      <input id="pass" type={show ? "text" : "password"} autoComplete="new-password" className="field pr-12" value={pass} onChange={(e) => setPass(e.target.value)} aria-invalid={!!keyError} aria-describedby="pass-err" />
                       <button type="button" className="icon-btn !absolute top-1/2 right-2 -translate-y-1/2" aria-label={show ? "Hide passphrase" : "Show passphrase"} onClick={() => setShow(!show)}>
                         {show ? <EyeSlash size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
                       </button>
@@ -395,7 +405,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                   </div>
                   <div>
                     <Label htmlFor="pass2">Repeat it</Label>
-                    <input id="pass2" type={show ? "text" : "password"} autoComplete="new-password" className="field" value={pass2} onChange={(e) => setPass2(e.target.value)} />
+                    <input id="pass2" type={show ? "text" : "password"} autoComplete="new-password" className="field" value={pass2} onChange={(e) => setPass2(e.target.value)} aria-invalid={!!keyError} aria-describedby="pass-err" />
                   </div>
                 </div>
                 <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -410,7 +420,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                     </li>
                   ))}
                 </ul>
-                <Err>{keyError}</Err>
+                <Err id="pass-err">{keyError}</Err>
                 <button type="submit" disabled={keyBusy} data-busy={keyBusy} className="btn btn-primary btn-lg mt-6 w-full">
                   <DownloadSimple size={18} weight="bold" aria-hidden="true" /> {keyBusy ? "Creating" : "Create and save key file"}
                 </button>

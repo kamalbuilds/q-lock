@@ -11,7 +11,7 @@ export function SiteHeader() {
     <>
       <header className="sticky top-0 z-30 border-b border-line bg-ground">
         <div className="gut flex h-14 items-center gap-3 md:gap-6">
-          <Link href="/" className="flex min-h-11 shrink-0 items-center gap-2" aria-label="Q-Lock home">
+          <Link href="/" className="flex min-h-11 shrink-0 items-center gap-2 max-sm:-mx-2.5 max-sm:w-11 max-sm:justify-center" aria-label="Q-Lock home">
             <Mark size={24} />
             <span className="text-base font-bold max-sm:hidden">Q-Lock</span>
           </Link>

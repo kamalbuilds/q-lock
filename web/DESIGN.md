@@ -39,7 +39,7 @@ Green and red only ever mean what they mean on OKX: up and buy, down and sell. T
 ## Layout
 
 - Full width, 16px gutters (24px from 1280px). Header 56px, sticky: mark, tabs, search with `/`, network, wallet. A 32px status bar is fixed at the bottom from 1024px: network, block the board was read at, sources.
-- Board rows are 64px, table head 40px and sticky. Ticker, age and address in the first cell, then the lock (share, key, time left), then the market numbers right aligned, a Buy action at the end. The lock comes before the price because it is what this board has and others do not. The column a list is sorted by is always marked. A column with no number in any row is left out.
+- Board rows are 64px, table head 40px and sticky. Ticker, age and address in the first cell, then the lock (share, key, time left), then the market numbers right aligned, a Buy action at the end. The lock comes before the price because it is what this board has and others do not. The column a list is sorted by is marked wherever it is on screen. A column with no number in any row is left out.
 - The strip over the board answers the headline first: how many trending coins have a lock.
 - Token page: 72px identity strip, then chart and tabs on the left and a 360px lock rail on the right.
 - Phones: identity left and price right on one line, the lock verdict directly under it, then tabs. Buy and Share are fixed at the bottom of a token page, where OKX puts Trade. Other pages have the tab bar. Tables drop columns, never scroll sideways.

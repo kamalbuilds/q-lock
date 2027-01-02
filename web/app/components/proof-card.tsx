@@ -47,7 +47,7 @@ function Terms({ v }: { v: LockView }) {
   return (
     <>
       Whoever holds the wallet{" "}
-      <a className="link font-mono text-xs" href={explorerUrl(v.pink!.owner)} target="_blank" rel="noopener noreferrer">
+      <a className="link hit font-mono text-xs" href={explorerUrl(v.pink!.owner)} target="_blank" rel="noopener noreferrer">
         {shortAddress(v.pink!.owner)}
       </a>
       .{" "}
@@ -117,19 +117,20 @@ function LockRow({ v, scan, now, url, price }: { v: LockView; scan: TokenScan; n
 
 /** Price, then the numbers beside it, in the order OKX shows them. */
 function MarketStrip({ m, age }: { m: Market | null; age: number | null }) {
-  const cells: [string, string, string?][] = [
+  const cells: [string, string, string?, boolean?][] = [
     m?.fdvUsd && m.marketCapUsd === null ? ["FDV", fmtUsd(m.fdvUsd), "text-warn"] : ["Market cap", fmtUsd(m?.marketCapUsd ?? null), "text-warn"],
     ["Liquidity", fmtUsd(m?.liquidityUsd ?? null)],
     ["24h volume", fmtUsd(m?.volume24hUsd ?? null)],
     ["1h", fmtChange(m?.change1h ?? null), toneOf(m?.change1h)],
   ];
   if (m?.holders) cells.push(["Holders", m.holders.toLocaleString("en-US")]);
-  if (age !== null) cells.push(["Age", fmtAge(age)]);
-  if (m) cells.push(["Source", m.source]);
+  if (age !== null) cells.push(["Age", fmtAge(age), undefined, true]);
+  if (m) cells.push(["Source", m.source, undefined, true]);
   return (
     <dl className="stat flex gap-6 overflow-x-auto [scrollbar-width:none] xl:gap-8">
-      {cells.map(([k, v, c]) => (
-        <div key={k}>
+      {/* a phone has the age beside the address and the source over the chart */}
+      {cells.map(([k, v, c, wide]) => (
+        <div key={k} className={wide ? "max-sm:hidden" : undefined}>
           <dt>{k}</dt>
           <dd className={c}>{v}</dd>
         </div>
@@ -283,8 +284,9 @@ export function ProofCard({ scan, proof, market, positions, openedAt, origin, no
             </h1>
             <p className="mt-1 flex items-center gap-2 text-xs leading-4 text-ink-3">
               {age !== null && <span className="sm:hidden">{fmtAge(age)}</span>}
-              <a className="font-mono hover:text-ink" href={explorerUrl(address)} target="_blank" rel="noopener noreferrer" aria-label={`Contract ${address}, opens the explorer`}>
+              <a className="hit font-mono hover:text-ink" href={explorerUrl(address)} target="_blank" rel="noopener noreferrer">
                 {shortAddress(address)}
+                <span className="sr-only"> (contract, opens the explorer)</span>
               </a>
               <span className="-my-1 inline-flex gap-1">
                 <CopyButton text={address} what="Address" />
@@ -385,7 +387,7 @@ export function ProofCard({ scan, proof, market, positions, openedAt, origin, no
 
 const Address = ({ a }: { a: string }) => (
   <span className="flex items-center gap-1">
-    <a className="link font-mono text-xs" href={explorerUrl(a)} target="_blank" rel="noopener noreferrer">
+    <a className="link hit font-mono text-xs" href={explorerUrl(a)} target="_blank" rel="noopener noreferrer">
       {shortAddress(a)}
       <span className="sr-only"> (opens the explorer)</span>
     </a>
