@@ -77,8 +77,8 @@ export async function readPinkSnapshot(): Promise<PinkSnapshot> {
 }
 
 /** Every record for one token, read at one block straight from the contract's own index. */
-export async function readPinkToken(token: Address, c: Pick<typeof client, "getBlockNumber" | "readContract"> = client): Promise<{ block: bigint; records: PinkRecord[] }> {
-  const block = await c.getBlockNumber();
+export async function readPinkToken(token: Address, c: Pick<typeof client, "getBlockNumber" | "readContract"> = client, at?: bigint): Promise<{ block: bigint; records: PinkRecord[] }> {
+  const block = at ?? (await c.getBlockNumber());
   const total = await c.readContract({ address: PINKLOCK, abi, functionName: "totalLockCountForToken", args: [token], blockNumber: block });
   const records: PinkRecord[] = [];
   const size = 200n;

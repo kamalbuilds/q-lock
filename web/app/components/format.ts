@@ -13,6 +13,10 @@ export function fmtUsd(n: number | null): string {
   return n >= 1000 ? `$${compact.format(n)}` : `$${n.toFixed(2)}`;
 }
 
+const three = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 });
+/** Dollars for a small tile, three figures: $691K, $1.52M, $84. */
+export const fmtUsdShort = (n: number) => `$${three.format(n)}`;
+
 const SUB = "₀₁₂₃₄₅₆₇₈₉";
 
 /** A token price. Three or more zeros after the point collapse to a subscript count: $0.0₄1481. */

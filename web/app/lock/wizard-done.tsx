@@ -10,6 +10,8 @@ import { fmtDate } from "../components/format";
 import { isoOf } from "../components/proof";
 import { postUrl, telegramUrl } from "../components/share";
 import { icsText } from "./[id]/when";
+import { toast } from "../components/toast";
+import { sendCopy, sharedFile } from "./key-copy";
 import { downloadText } from "./wallet";
 
 /** The key file as this page holds it. pasted: it came in as text, so there is no file name to remind anyone of. */
@@ -18,19 +20,23 @@ export type KeyCopy = { name: string; text: string; pasted?: boolean };
 /** A finished lock. Everything the result shows is fixed here, so a wallet switch or a new draft cannot rename it. tax is set when the token kept a part of the transfer. */
 export type Done = { id: bigint; tx: string; unlockTime: bigint; headline: string; what: string; proofPath: string; text: string; tax: string | null; /** unix seconds */ made: number };
 
-const asFile = (f: KeyCopy) => new File([f.text], f.name, { type: "application/json" });
 /** Only where the device can really hand a file over, which is mostly phones. */
-const canSend = (f: KeyCopy) => typeof navigator !== "undefined" && !!navigator.canShare?.({ files: [asFile(f)] });
+const canSend = (f: KeyCopy) => typeof navigator !== "undefined" && !!navigator.canShare?.({ files: [sharedFile(f)] });
 
 /** Ways to get the key file off this device first, and back onto it last. lead: it is the main thing on the screen. */
 export const KeepCopy = ({ file, lead = false }: { file: KeyCopy; lead?: boolean }) => {
   const main = lead ? "btn btn-primary btn-lg w-full" : "btn btn-secondary";
   const send = canSend(file);
+  const sendOff = async () => {
+    if ((await sendCopy(file, (d) => navigator.share(d))) !== "refused") return;
+    toast({ kind: "error", title: "The key file was not sent", text: "This browser refused to share it. Copy it as text and paste it into a password manager." });
+    await copyText(file.text, "Key file text");
+  };
   return (
     <>
       <div className={`mt-4 gap-2 ${lead ? "grid" : "flex flex-wrap"}`}>
         {send && (
-          <button type="button" className={main} onClick={() => void navigator.share({ files: [asFile(file)] }).catch(() => {})}>
+          <button type="button" className={main} onClick={sendOff}>
             <Export size={16} aria-hidden="true" /> Send to another device
           </button>
         )}

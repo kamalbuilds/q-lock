@@ -9,11 +9,12 @@ import { isLoose, type LockState } from "./proof";
 import { WALLET_KEY } from "./key-compare";
 import { platePaths } from "./key-plate";
 import { Mark } from "./padlock";
-import { LOOSE, SHACKLE, SWING, TONE, type LockKind } from "./token-icon";
+import { bodyFill, LOOSE, SHACKLE, SWING, TONE, type LockKind, type Parts } from "./token-icon";
 
 export const OG = { width: 1200, height: 630 };
 export const INK = "#f4f5f6";
 export const MUTED = "#a3aab2";
+export const WARN = "#ffb729";
 export const SITE = new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://qlock-xlayer.vercel.app").host;
 
 const load = (f: string) => readFile(join(process.cwd(), "app/components/fonts", f));
@@ -32,7 +33,7 @@ export async function logoData(address: Address): Promise<string | null> {
   return l && l.type !== "image/webp" ? `data:${l.type};base64,${Buffer.from(l.bytes).toString("base64")}` : null;
 }
 
-export function OgLock({ logo, letters, kind, state, size, split = 0 }: { logo: string | null; letters: string; kind: LockKind; state: LockState; size: number; split?: number }) {
+export function OgLock({ logo, letters, kind, state, size, parts }: { logo: string | null; letters: string; kind: LockKind; state: LockState; size: number; parts?: Parts }) {
   const tone = TONE[kind];
   return (
     <div style={{ display: "flex", position: "relative", width: size, height: size * 1.5 }}>
@@ -41,7 +42,7 @@ export function OgLock({ logo, letters, kind, state, size, split = 0 }: { logo: 
           <path d={SHACKLE} fill="none" stroke={tone} strokeWidth="11" strokeLinecap="round" strokeDasharray={state === "unavailable" ? "2 17" : undefined} />
         </g>
       </svg>
-      <div style={{ display: "flex", position: "absolute", bottom: 0, left: 0, width: size, height: size, borderRadius: size * 0.22, padding: 9, background: split ? `linear-gradient(0deg, ${LOOSE} ${split * 100}%, ${tone} ${split * 100}%)` : tone }}>
+      <div style={{ display: "flex", position: "absolute", bottom: 0, left: 0, width: size, height: size, borderRadius: size * 0.22, padding: 9, background: bodyFill(kind, parts) }}>
         <div style={{ display: "flex", flex: 1, borderRadius: size * 0.17, background: "#1a1d21", overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
         {logo ? (
           // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- drawn into a PNG, not a page
@@ -86,16 +87,14 @@ const Cells = ({ hex, color, width, cols }: { hex: Hex; color: string; width: nu
   );
 };
 
-/** Both kinds of key at one scale along the bottom of a card. No two locks share the lower strip. */
+/** Both kinds of key at one scale along the bottom of a card, each with what it is expected to survive: size alone proves nothing. No two locks share the lower strip. */
 export const OgKeys = ({ hex, name }: { hex: Hex; name: string }) => (
-  <div style={{ display: "flex", flexDirection: "column", gap: 12, fontSize: 24 }}>
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-      <div style={{ display: "flex", color: TONE.quantum }}>{name}, 1,952 bytes</div>
-      <div style={{ display: "flex", alignItems: "center", gap: 16, color: TONE.wallet }}>
-        <div style={{ display: "flex" }}>A wallet key, 33 bytes</div>
-        <Cells hex={WALLET_KEY} color={TONE.wallet} width={(1088 * 33) / 217} cols={33} />
-      </div>
+  <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 24, lineHeight: 1.2 }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", color: TONE.wallet }}>
+      <div style={{ display: "flex" }}>Wallet key: quantum computers are expected to break it</div>
+      <Cells hex={WALLET_KEY} color={TONE.wallet} width={(1088 * 33) / 217} cols={33} />
     </div>
+    <div style={{ display: "flex", color: TONE.quantum }}>{name}, ML-DSA-65: designed to hold</div>
     <Cells hex={hex} color={TONE.quantum} width={1088} cols={217} />
   </div>
 );
@@ -119,7 +118,7 @@ export const OgFigures = ({ figures, tight = false }: { figures: Figure[]; /** a
 };
 
 /** Total supply, cut the way the page cuts it, and in words what the dark rest is: nobody has looked into those wallets. */
-export const OgBar = ({ quantum, wallet, free }: { quantum: number; wallet: number; free: number }) => (
+export const OgBar = ({ quantum, wallet, free, rest = "in all other wallets and pools" }: { quantum: number; wallet: number; free: number; rest?: string }) => (
   <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
     <div style={{ display: "flex", width: 1088, height: 16, borderRadius: 4, overflow: "hidden", background: "#2b3138" }}>
       {[
@@ -132,16 +131,16 @@ export const OgBar = ({ quantum, wallet, free }: { quantum: number; wallet: numb
     </div>
     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 24, lineHeight: 1.2, color: MUTED }}>
       <div style={{ display: "flex" }}>Other wallets are not checked.</div>
-      <div style={{ display: "flex" }}>{fmtPercent(Math.max(0, 100 - quantum - wallet - free))} in all other wallets and pools</div>
+      <div style={{ display: "flex" }}>{fmtPercent(Math.max(0, 100 - quantum - wallet - free))} {rest}</div>
     </div>
   </div>
 );
 
 /** A coin's card: the coin in its padlock, its name, then what is beside it and what is under both. */
-export const OgProof = ({ logo, letters, symbol, contract, kind, state, split, beside, children }: { logo: string | null; letters: string; symbol: string; contract: string; kind: LockKind; state: LockState; split?: number; beside: ReactNode; children?: ReactNode }) => (
+export const OgProof = ({ logo, letters, symbol, contract, kind, state, parts, beside, children }: { logo: string | null; letters: string; symbol: string; contract: string; kind: LockKind; state: LockState; parts?: Parts; beside: ReactNode; children?: ReactNode }) => (
   <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: 16, paddingTop: 24 }}>
     <div style={{ display: "flex", width: "100%", alignItems: "flex-end", gap: 48 }}>
-      <OgLock logo={logo} letters={letters} kind={kind} state={state} size={150} split={split} />
+      <OgLock logo={logo} letters={letters} kind={kind} state={state} size={150} parts={parts} />
       <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 20 }}>
           <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8, lineHeight: 1.1 }}>{symbol}</div>

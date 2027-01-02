@@ -7,10 +7,10 @@ import { readPositions } from "@/lib/vault/position";
 import { findLockEvent, readLock, readPayout } from "@/lib/vault/read";
 import { shortAddress } from "../../components/address";
 import { fmtAmount, fmtDate, fmtHolds, fmtLeft, fmtPercent } from "../../components/format";
-import { type Figure, INK, logoData, MUTED, OG, OgBar, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
+import { type Figure, INK, logoData, MUTED, OG, WARN, OgBar, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
 import { isLoose, isoOf, nowSec, percentOf } from "../../components/proof";
 import { LOOSE, TONE } from "../../components/token-icon";
-import { readLockKey, vaultOrNull } from "../../components/vault-data";
+import { byLaunch, readLockKey, vaultOrNull } from "../../components/vault-data";
 import { checkedAt, releasedAt } from "../../t/facts";
 
 export const alt = "A lock in the Q-Lock vault on X Layer";
@@ -32,7 +32,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   if (!vault || !lock) return ogImage(<OgPlain title="Token locks" line="Opened by a post-quantum key file, never by a wallet." />);
   const read = <T,>(p: Promise<T>) => p.catch(() => null);
   const erc20 = { address: lock.token, abi: erc20Abi } as const;
-  const [publicKey, logo, symbol, decimals, supply, balance, event, made, payout] = await Promise.all([
+  const [publicKey, logo, symbol, decimals, supply, balance, event, made, payout, launched] = await Promise.all([
     lock.released ? null : readLockKey(lock, vault),
     lock.isNFT ? null : logoData(lock.token),
     lock.isNFT ? null : read(client.readContract({ ...erc20, functionName: "symbol" })),
@@ -44,6 +44,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
     lock.released ? read(client.getBlock({ blockNumber: lock.lockedAtBlock })) : null,
     // a token can take back part of what was locked
     lock.isNFT || lock.released ? null : read(readPayout(client, lock.token, lock.amount, vault)),
+    lock.isNFT || lock.released ? null : byLaunch(lock.token, [lock.creator], 4000),
   ]);
   const inside = lock.isNFT && positionKind(lock.token) ? ((await readPositions(client, [{ manager: lock.token, tokenId: lock.tokenId }], lock.block).catch(() => [null]))[0] ?? null) : null;
   const holds = inside && !inside.empty && !lock.released ? fmtHolds(inside.pair) : null;
@@ -70,10 +71,10 @@ export default async function Image({ params }: { params: Promise<{ id: string }
       contract={`${shortAddress(lock.token)}, lock ${id} only`}
       kind="quantum"
       state={lock.released ? "not_locked" : "locked"}
-      split={!lock.released && isLoose(free) ? free! / (free! + percent) : 0}
+      parts={lock.released || lock.isNFT ? undefined : { quantum: percent, wallet: 0, free }}
       beside={<OgFigures figures={figures} tight={!!publicKey} />}
     >
-      {!lock.released && !lock.isNFT && <OgBar quantum={percent} wallet={0} free={free ?? 0} />}
+      {!lock.released && !lock.isNFT && <OgBar quantum={percent} wallet={0} free={free ?? 0} rest="outside this lock and its wallet" />}
       {holds && <div style={{ display: "flex", fontSize: 32, color: MUTED }}>Holds {holds}.</div>}
       <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>
         {inside?.empty && !lock.released
@@ -83,9 +84,12 @@ export default async function Image({ params }: { params: Promise<{ id: string }
             ? `Held ${lasted >= 86_400 ? `${Math.floor(lasted / 86_400)} days` : fmtLeft(lasted)}. Released ${on(BigInt(out!))}.`
             : `It could not be opened before ${on(lock.unlockTime)}.`
           : lock.permanent
-            ? "Nobody can open this. Not even the dev."
-            : "Steal the dev's wallet. This still won't open."}
+            ? "Nobody can open this. Not even the wallet that locked it."
+            : launched
+              ? "Steal the dev's wallet. This still won't open."
+              : "Steal the wallet that locked it. This still won't open."}
       </div>
+      {launched === false && <div style={{ display: "flex", fontSize: 28, color: WARN }}>Not locked by the launch wallet.</div>}
       {lock.released && (
         <div style={{ display: "flex", fontSize: 32, color: MUTED }}>
           {made ? `Locked ${on(made.timestamp)}. ` : ""}Opened with its post-quantum key file.

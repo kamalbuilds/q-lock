@@ -34,3 +34,6 @@ export function groups(rows: BoardRow[], order: Order): { quantum: BoardRow[]; w
   const real = (r: BoardRow) => !quoted || (r.market?.liquidityUsd ?? 0) >= REAL_POOL;
   return { quantum, wallet: rest.filter(real), thin: rest.filter((r) => !real(r)) };
 }
+
+/** The empty place at the top. made: locks the vault ever took, null when it was not read. A small lock or a position never ranks, and is still a first one. */
+export const slotTitle = (made: bigint | null) => (made === 0n ? "First Q-Lock goes here" : "Your Q-Lock goes here");

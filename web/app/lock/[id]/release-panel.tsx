@@ -2,7 +2,7 @@
 
 import { ArrowSquareOut, CalendarPlus, CheckCircle, LinkSimple, TelegramLogo, WarningCircle, XLogo } from "@phosphor-icons/react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { erc20Abi, formatUnits, getAddress, parseUnits, type Hex } from "viem";
 import { unlockCall } from "@/lib/vault/calls";
 import { positionKind, vaultAddress, VaultConfigError } from "@/lib/vault/config";
@@ -19,9 +19,8 @@ import { ConnectButton } from "../../components/connect";
 import { copyText, CopyButton } from "../../components/copy";
 import { Countdown, useNow, When } from "../../components/countdown";
 import { grouped } from "../../components/amount";
-import { fmtAmount, fmtDate, fmtHolds } from "../../components/format";
-import { isoOf } from "../../components/proof";
-import { postUrl, telegramUrl } from "../../components/share";
+import { fmtAmount, fmtHolds } from "../../components/format";
+import { positionText, postUrl, shareText, telegramUrl } from "../../components/share";
 import { LockedToken } from "../../components/token-icon";
 import { useWallet } from "../../components/wallet-store";
 import { keyEnding } from "../../locks/find";
@@ -41,7 +40,7 @@ type Result = { tx: string; amount: bigint; /** what the vault sent: less than a
 const REPO = "https://github.com/kamalbuilds/q-lock";
 const QLock = () => <span className="whitespace-nowrap">Q-Lock</span>;
 
-export function ReleasePanel({ id }: { id: string }) {
+export function ReleasePanel({ id, maker }: { id: string; /** whether the launch wallet made this lock, read on the server */ maker?: ReactNode }) {
   const [lock, setLock] = useState<LockInfo | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [inside, setInside] = useState<Position | null>(null);
@@ -221,7 +220,8 @@ export function ReleasePanel({ id }: { id: string }) {
     </>
   );
   const url = `${window.location.origin}/lock/${lock.id}`;
-  const text = `${what} locked in Q-Lock ${lock.permanent ? "for good" : `until ${fmtDate(isoOf(lock.unlockTime))}`}. Opens only with a post-quantum key. A stolen wallet key can't.`;
+  const said = { unlockTime: lock.unlockTime, permanent: lock.permanent, tx: origin?.tx ?? null };
+  const text = lock.isNFT || !meta ? positionText({ what: `${positionKind(lock.token) ? `${positionKind(lock.token)} position` : "NFT"} ${lock.isNFT ? lock.tokenId : ""}${pair ? ` (${pair[0].symbol} / ${pair[1].symbol})` : ""}`, ...said }) : shareText({ locker: "Q-Lock", amount: lock.amount, ...said }, { ...meta, percent: 0 });
 
   const calendar = early
     ? `data:text/calendar;charset=utf-8,${encodeURIComponent(icsText({ uid: `lock-${lock.id}-${lock.token}@q-lock`, at: Number(lock.unlockTime), made: now, title: `Lock ${lock.id} opens: ${what}`, url, note: `To release it you need the key file ending in ${keyEnding(lock.mlDsaPkHash)} and its passphrase.` }))}`
@@ -436,7 +436,7 @@ export function ReleasePanel({ id }: { id: string }) {
           <h2 id="key" className="text-xl font-bold text-ice">
             {lock.released ? "Opened with its post-quantum key" : lock.permanent ? "Nobody can open this lock" : "A stolen wallet cannot open this lock"}
           </h2>
-          {!lock.released && <p className="mt-1 max-w-xl text-ink-2">{lock.permanent ? "The vault refuses every release of it, whatever key signs." : "It opens only with the dev's key file, and that kind of key is made to withstand quantum computers."}</p>}
+          {!lock.released && <p className="mt-1 max-w-xl text-ink-2">{lock.permanent ? "The vault refuses every release of it, whatever key signs." : "It opens only with its own key file, and that kind of key is made to withstand quantum computers."}</p>}
           {origin?.signed && !result && (
             <div className="mt-4">
               <AskChain signed={origin.signed} />
@@ -450,7 +450,13 @@ export function ReleasePanel({ id }: { id: string }) {
           {(
             [
               [lock.isNFT ? `Position ${lock.tokenId}` : "Token", <AddressOut key="t" a={lock.token} />],
-              ["Locked by", <AddressOut key="c" a={lock.creator} />],
+              [
+                "Locked by",
+                <span key="c" className="block text-right">
+                  <AddressOut a={lock.creator} />
+                  {maker}
+                </span>,
+              ],
               ["Vault", <AddressOut key="v" a={vaultAddress()} />],
               [
                 "Signatures needed",

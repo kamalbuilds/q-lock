@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { schedule } from "../../lib/pinklock.ts";
-import { isoOf, judge, kindOf, percentOf, pinkLike, skipReason, supplyParts, tally, toStatus, walletsBehind, type LockLike, isLoose } from "./proof.ts";
+import { isoOf, judge, kindOf, launchLocked, percentOf, pinkLike, skipReason, supplyParts, tally, toStatus, walletsBehind, type LockLike, isLoose } from "./proof.ts";
 
 const NOW = 1_800_000_000n;
 const DAY = 86_400n;
@@ -146,4 +146,27 @@ test("no lock found is only said when every locker answered", () => {
 
 test("red is for a share that was read and is 1% of supply or more", () => {
   assert.deepEqual([null, 0, 0.03, 0.99, 1, 3.18, 90].map(isLoose), [false, false, false, false, true, true, true]);
+});
+
+test("a lock with 6 days to go is named with its size and date, not called no lock", () => {
+  const near = lock({ amount: 200n, unlockTime: NOW + 6n * DAY });
+  const t = tally([[near]], SUPPLY, NOW, 12);
+  const s = toStatus(t.judgement, undefined, t.soon);
+  assert.deepEqual(s, { state: "not_locked", soon: { percent: 20, at: NOW + 6n * DAY, on: "PinkLock" } });
+  // one more day and it counts, one that is past or dust says nothing
+  assert.equal(tally([[lock({ amount: 200n, unlockTime: NOW + 7n * DAY })]], SUPPLY, NOW, 12).soon, null);
+  assert.equal(tally([[lock({ amount: 200n, unlockTime: NOW - 1n })]], SUPPLY, NOW, 12).soon, null);
+  assert.equal(tally([[lock({ amount: 9n, unlockTime: NOW + DAY })]], SUPPLY, NOW, 12).soon, null);
+  assert.equal(tally([[near, { ...near, pq: {} }]], SUPPLY, NOW, 12).soon!.on, "Q-Lock and PinkLock");
+});
+
+test("two shares that print the same have the same colour", () => {
+  assert.deepEqual([0.994, 0.996, 1, 1.0001].map((n) => [n.toFixed(2), isLoose(n)]), [["0.99", false], ["1.00", true], ["1.00", true], ["1.00", true]]);
+});
+
+test("a launch wallet whose only lock does not count is not said to have made none", () => {
+  assert.match(launchLocked("A", { counted: ["A"], left: [] }, true)!, /counted above/);
+  assert.match(launchLocked("A", { counted: ["B"], left: ["A"] }, true)!, /does not count/);
+  assert.match(launchLocked("A", { counted: ["B"], left: [] }, true)!, /did not lock/);
+  assert.equal(launchLocked("A", { counted: ["B"], left: [] }, false), null, "a locker that did not answer may hold one");
 });

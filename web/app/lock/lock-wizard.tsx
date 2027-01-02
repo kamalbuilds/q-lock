@@ -8,7 +8,7 @@ import { erc20Abi, formatUnits, getAddress, keccak256, parseUnits, toHex, type A
 import type { Market } from "@/lib/market";
 import { erc721Abi } from "@/lib/vault/abi";
 import { approveErc20Call, approveNftCall, lockCall } from "@/lib/vault/calls";
-import { NFT_MANAGERS, PERMANENT, VaultConfigError, vaultAddress } from "@/lib/vault/config";
+import { PERMANENT, positionKind, VaultConfigError, vaultAddress } from "@/lib/vault/config";
 import { lockDigest } from "@/lib/vault/digest";
 import { sealKeyFile } from "@/lib/vault/keyfile";
 import { createSeeds, publicKeys, wipe, type PublicKeys, type Seeds } from "@/lib/vault/keys";
@@ -16,14 +16,15 @@ import { readTraits } from "@/lib/vault/traits";
 import { measureArrival } from "@/lib/vault/measure";
 import { finishLock } from "@/lib/vault/finish";
 import { buildProof } from "@/lib/vault/proof";
+import { readPositions } from "@/lib/vault/position";
 import { readLockFee, signedUntil } from "@/lib/vault/read";
 import { grouped, percentOfSupply, plainAmount } from "../components/amount";
-import { explorerUrl, shortAddress, txUrl } from "../components/address";
+import { explorerUrl, shortAddress } from "../components/address";
 import { ConnectButton } from "../components/connect";
 import { CopyButton } from "../components/copy";
-import { fmtAmount, fmtDate, fmtPercent, fmtUsd } from "../components/format";
+import { fmtAmount, fmtDate, fmtHolds, fmtPercent, fmtUsd } from "../components/format";
 import { isLoose, isoOf, MIN_DAYS, percentOf } from "../components/proof";
-import { shareText } from "../components/share";
+import { positionText, shareText } from "../components/share";
 import { SupplyBar } from "../components/supply-bar";
 import { LockedToken } from "../components/token-icon";
 import { vaultOpen } from "../components/vault-note";
@@ -40,7 +41,7 @@ import { downloadText, plainError, publicClient, send } from "./wallet";
 import { useSent, Waiting } from "./waiting";
 import { KeepCopy, Locked, type Done } from "./wizard-done";
 import { CLOSED, Intro } from "./wizard-intro";
-import { keyFileName, opensAt, sameWord, traitText } from "./wizard-text";
+import { confirmed, keyFileName, opensAt, traitText, wordFor, type Typed } from "./wizard-text";
 
 const DAY = 86_400n;
 const PRESETS = [
@@ -101,6 +102,16 @@ function Line({ k, children }: { k: string; children: ReactNode }) {
   );
 }
 
+const AddressOut = ({ a, what }: { a: Address; what: string }) => (
+  <span className="inline-flex items-center gap-3">
+    <a className="link hit font-mono text-xs" href={explorerUrl(a)} target="_blank" rel="noopener noreferrer">
+      {shortAddress(a)}
+      <span className="sr-only"> (opens the explorer)</span>
+    </a>
+    <CopyButton text={a} what={what} />
+  </span>
+);
+
 export function LockWizard() {
   const wallet = useWallet();
   const wanted = useSearchParams().get("token") ?? "";
@@ -139,7 +150,9 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
 
   const [fee, setFee] = useState<bigint | null>(null);
   const [phase, setPhase] = useState<number | null>(null);
-  const [typed, setTyped] = useState("");
+  const [typed, setTyped] = useState<Typed>({ lock: "", text: "" });
+  // what the picked position holds, read again on the last step. holds is null when that was not answered
+  const [inside, setInside] = useState<{ key: string; holds: string | null; hook: boolean } | null>(null);
   const [lockError, setLockError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   // a lock that left the wallet and has not shown up: the form stays away until it is known, a reload included
@@ -168,6 +181,9 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
     setPicked(null);
     setPos(null);
     setAmountText("");
+    setTyped({ lock: "", text: "" });
+    setPreset("90");
+    setCustomDate("");
     key.reset();
   });
   useEffect(() => {
@@ -278,6 +294,21 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       clearTimeout(t);
     };
   }, [measureKey, confirming]);
+  const positionKey = position ? `${position.manager}|${position.tokenId}` : null;
+  useEffect(() => {
+    if (!positionKey) return;
+    let live = true;
+    const [manager, id] = positionKey.split("|") as [Address, string];
+    void publicClient
+      .getBlockNumber()
+      .then((block) => readPositions(publicClient, [{ manager, tokenId: BigInt(id) }], block))
+      .catch(() => [null])
+      .then(([p]) => live && setInside({ key: positionKey, holds: p ? (p.empty ? "no liquidity" : fmtHolds(p.pair)) : null, hook: !!p?.hook }));
+    return () => {
+      live = false;
+    };
+  }, [positionKey, confirming]);
+  const held = inside && inside.key === positionKey ? inside : null;
   const hit = measureKey && measured?.key === measureKey ? measured : null;
   const measuring = !!measureKey && !hit;
 
@@ -298,12 +329,13 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   // nothing opens a permanent lock, so there is no copy to keep
   const tested = key.tested || (forever && verified);
   // typed out before a lock nobody can ever open
-  const word = kind === "token" ? (token?.symbol ?? "") : "LP";
-  const sure = !forever || sameWord(typed, word);
-
   const assetOk = kind === "token" ? !!token && amount !== null && !amountError : !!position;
   const lockToken = kind === "token" ? token?.address : position?.manager;
   const lockAmount = kind === "token" ? amount : (position?.tokenId ?? null);
+  // the word counts for this lock only: another amount, coin, position, date or wallet, and it has to be typed again
+  const thisLock = [account, lockToken, lockAmount, preset].join("|");
+  const word = kind === "token" ? wordFor(token?.symbol ?? "") : String(position?.tokenId ?? "");
+  const sure = !forever || confirmed(typed, thisLock, word);
   const ready = !!wallet && assetOk && dateOk && tested && vaultReady && !measuring && sure;
   const reach = !assetOk || !dateOk ? 0 : !tested ? 1 : 2;
   const at = Math.min(step, reach);
@@ -316,15 +348,16 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
         ? `${fmtAmount(amount, token.decimals)} ${token.symbol}`
         : null
       : position
-        ? position.pair
-          ? `${position.pair[0].symbol} / ${position.pair[1].symbol} liquidity`
-          : `${position.manager === NFT_MANAGERS.uniswapV3 ? "Uniswap V3" : "Uniswap V4"} position ${position.tokenId}`
+        ? `${positionKind(position.manager)} position ${position.tokenId}${position.pair ? ` (${position.pair[0].symbol} / ${position.pair[1].symbol})` : ""}`
         : null;
-  const face: { address: string; symbol: string } | null = kind === "token" ? (token ? { address: token.address as string, symbol: token.symbol } : null) : position?.pair ? position.pair[0] : null;
+  const face: { address: string; symbol: string } | null = kind === "token" && token ? { address: token.address as string, symbol: token.symbol } : null;
 
   const passMissing = pass.length < MIN_PASSPHRASE ? `Type a passphrase of ${MIN_PASSPHRASE} characters or more. A few random words work well.` : pass !== pass2 ? "Repeat the same passphrase." : null;
 
-  const nameFor = (mlDsa: PublicKeys["mlDsa"]) => keyFileName(kind === "token" ? face?.symbol : `${position?.pair?.map((s) => s.symbol).join("") ?? ""}LP`, unlockTimeAt(BigInt(nowSec()))!, mlDsa);
+  // a preset counts from the moment of locking, and while the vault is closed nobody knows that moment
+  const dayKnown = vaultReady || preset === "custom" || forever;
+  const length = PRESETS.find((p) => p.id === preset)?.label;
+  const nameFor = (mlDsa: PublicKeys["mlDsa"]) => keyFileName(kind === "token" ? face?.symbol : `${position?.pair?.map((s) => s.symbol).join("") ?? ""}LP`, dayKnown ? unlockTimeAt(BigInt(nowSec())) : null, mlDsa);
 
   const holdOld = ({ seeds, keys: pk, file: f }: Opened) => {
     if (onlyPasted(pk, f.name)) return askAgain(seeds);
@@ -366,7 +399,8 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       const feeNow = await readLockFee(publicClient, vault);
       setFee(feeNow);
       const deadline = await signedUntil(publicClient);
-      if (!key.seeds.current) return; // the page was left while the chain was read
+      // the page was left while the chain was read, or the key was let go of after an earlier try
+      if (!key.seeds.current) throw new Error("This page no longer holds your key. Go back to step 2 and open your key file again.");
       const digest = lockDigest({ vault, creator: wallet.account, token: lockToken, amount: lockAmount, unlockTime, mlDsaPkHash: keccak256(keys.mlDsa), slhDsaPk: keys.slhDsa, deadline });
       // Both signatures are made while the approval is being confirmed in the wallet.
       const proofP = buildProof(key.seeds.current, digest);
@@ -408,6 +442,10 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       if (token && !stored.isNFT) {
         const percent = percentOf(stored.amount, token.supply);
         const kept = `${fmtAmount(stored.amount, token.decimals)} ${token.symbol}`;
+        const free = await publicClient.readContract({ address: token.address, abi: erc20Abi, functionName: "balanceOf", args: [wallet.account] }).then(
+          (b) => ({ percent: percentOf(b, token.supply), wallets: 1 }),
+          () => null, // the post leaves it out rather than guess
+        );
         setDone({
           made: nowSec(),
           id,
@@ -417,11 +455,10 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
           what: kept,
           tax: stored.amount < lockAmount ? `${token.symbol} takes a fee on every transfer, so ${fmtAmount(stored.amount, token.decimals)} of the ${what} you sent is in the lock.` : null,
           proofPath: `/t/${token.address}`,
-          text: shareText({ locker: "Q-Lock", amount: stored.amount, unlockTime, permanent, tx }, { symbol: token.symbol, decimals: token.decimals, percent }),
+          text: shareText({ locker: "Q-Lock", amount: stored.amount, unlockTime, permanent, tx }, { symbol: token.symbol, decimals: token.decimals, percent, free }),
         });
       } else {
-        const text = `${what} locked in Q-Lock ${permanent ? "for good" : `until ${fmtDate(isoOf(unlockTime))}`}. Opens only with a post-quantum key.\nTx: ${txUrl(tx)}\n#XLayer #PostQuantum #抗量子`;
-        setDone({ made: nowSec(), id, tx, unlockTime, headline: `${what} is locked`, what, tax: null, proofPath: `/lock/${id}`, text });
+        setDone({ made: nowSec(), id, tx, unlockTime, headline: `${what} is locked`, what, tax: null, proofPath: `/lock/${id}`, text: positionText({ what, unlockTime, permanent, tx }) });
       }
     } catch (e) {
       setLockError(e instanceof VaultConfigError ? VAULT_SOON : plainError(e));
@@ -431,10 +468,25 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   }
 
   if (done) return <Locked done={done} file={file} />;
-  if (sent) return <Waiting sent={sent} onFailed={() => setSent(null)} />;
+  if (sent)
+    return (
+      <Waiting
+        sent={sent}
+        onFound={() => setSent(null)}
+        onFailed={() => {
+          // the key went when the lock was sent, so it has to come from its file again
+          key.reset();
+          setMode("old");
+          setStep(1);
+          setSent(null);
+        }}
+      />
+    );
 
-  const opens = preset === "permanent" ? "Never" : dateOk ? fmtDate(isoOf(preview!)) : null;
-  const when = preset !== "permanent" && dateOk ? opensAt(preview!) : null;
+  const opens = forever ? "Never" : !dayKnown ? `${length} after you lock` : dateOk ? fmtDate(isoOf(preview!)) : null;
+  const when = !forever && dateOk && dayKnown ? opensAt(preview!) : null;
+  // nothing may read as locked while nothing can be
+  const locked = vaultReady ? "locked" : "to lock";
   const arrives = kind === "token" && amount !== null ? (hit?.arrives ?? amount) : null;
   const share = token && arrives !== null ? percentOf(arrives, token.supply) : null;
   // what the public card will call free to sell: the rest of this wallet
@@ -554,7 +606,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                 {preset === "permanent"
                   ? "Permanent means nobody can ever take it out. Not you, not us, not with any key."
                   : dateOk
-                    ? `Opens on ${fmtDate(isoOf(preview!))}, and only with your key file. Nobody can bring the date forward.${preview! < BigInt(now) + BigInt(MIN_DAYS) * DAY ? ` Locks under ${MIN_DAYS} days do not rank on the board.` : ""}`
+                    ? `Opens ${dayKnown ? "on " : ""}${opens}, and only with your key file. Nobody can bring the date forward.${preview! < BigInt(now) + BigInt(MIN_DAYS) * DAY ? ` Locks under ${MIN_DAYS} days do not rank on the board.` : ""}`
                     : "Choose the day the lock opens."}
               </p>
               <Next ready={assetOk && dateOk} missing={!assetOk ? (kind === "position" ? "Pick a position." : amountError ? "Fix the amount." : "Enter an amount.") : "Pick a date."} onClick={() => setStep(1)} />
@@ -678,19 +730,21 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
             <>
               <dl className="divide-y divide-line">
                 <Line k={taxed ? "You send" : vaultReady ? "You lock" : "You will lock"}>{exact ?? what}</Line>
+                {kind === "token" ? (
+                  <Line k="Token">
+                    <AddressOut a={lockToken} what="Token address" />
+                  </Line>
+                ) : (
+                  <Line k="Holds">{!held ? "Checking" : (held.holds ?? "Could not be read")}</Line>
+                )}
                 {kind === "token" && token && (
                   <Line k="Share of supply">
-                    {measuring ? "Checking" : `${fmtPercent(share!)}${usd ? `, ${usd} locked` : ""}`}
+                    {measuring ? "Checking" : `${fmtPercent(share!)}${usd ? `, ${usd} ${locked}` : ""}`}
                   </Line>
                 )}
                 {vaultReady && (
                   <Line k="Vault">
-                    <span className="inline-flex items-center gap-3">
-                      <a className="link hit font-mono text-xs" href={explorerUrl(vaultAddress())} target="_blank" rel="noopener noreferrer">
-                        {shortAddress(vaultAddress())}
-                      </a>
-                      <CopyButton text={vaultAddress()} what="Vault address" />
-                    </span>
+                    <AddressOut a={vaultAddress()} what="Vault address" />
                   </Line>
                 )}
                 <Line k="Opens">
@@ -700,7 +754,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                       {when.local && <span className="block text-xs font-normal text-ink-2">Your time: {when.local}</span>}
                     </>
                   ) : (
-                    "Never"
+                    opens
                   )}
                 </Line>
                 <Line k="Opens with">{preset === "permanent" ? "Nothing" : "Your key file only"}</Line>
@@ -720,7 +774,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                       {kind === "position" && (forever ? " Trading fees this position earns can never be collected." : " Trading fees the position earns stay in it until release.")}
                     </li>
                   </ol>
-                  {[...traitNotes, ...(taxNote ? [taxNote] : []), ...(kind === "position" && position?.hook ? [HOOK] : [])].map((t) => (
+                  {[...traitNotes, ...(taxNote ? [taxNote] : []), ...(kind === "position" && (held?.hook || position?.hook) ? [HOOK] : [])].map((t) => (
                     <p key={t} role="status" className="mt-4 text-sm leading-5 text-warn">
                       {t}
                     </p>
@@ -749,14 +803,14 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                   </p>
                   {forever && (
                     <div className="mt-4">
-                      <Label htmlFor="sure">Type {word} to lock it forever</Label>
-                      <input id="sure" className="field" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="off" spellCheck={false} />
+                      <Label htmlFor="sure">{kind === "token" ? `Type ${word} to lock it forever` : `Type the position's number, ${word}, to lock it forever`}</Label>
+                      <input id="sure" className="field" inputMode={kind === "token" ? undefined : "numeric"} value={typed.lock === thisLock ? typed.text : ""} onChange={(e) => setTyped({ lock: thisLock, text: e.target.value })} autoComplete="off" autoCapitalize="off" spellCheck={false} />
                     </div>
                   )}
               <Err>{lockError}</Err>
               {wallet ? (
                 <button type="button" onClick={lock} disabled={phase !== null || !ready} data-busy={phase !== null} aria-describedby={lockMissing ? "lock-missing" : undefined} className="btn btn-primary btn-lg mt-6 w-full">
-                  {phase !== null ? "Locking" : `Lock ${what}${forever ? " forever" : ""}`}
+                  {phase !== null ? "Locking" : `Lock ${kind === "token" ? what : `position ${position!.tokenId}`}${forever ? " forever" : ""}`}
                 </button>
               ) : (
                 <ConnectButton className="btn btn-primary btn-lg mt-6 w-full" label="Connect wallet to lock" full="Connect wallet to lock" />
@@ -765,7 +819,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                 </>
               ) : (
                 <div className="mt-5">
-                  <p className="max-w-xl text-base leading-6 text-ink-2">Nothing was sent and nothing is locked. The day the vault opens, come back here, choose &quot;I already have a key file&quot; and lock with this one.</p>
+                  <p className="max-w-xl text-base leading-6 text-ink-2">Nothing was sent and nothing is locked. The day the vault opens, come back here, choose &quot;I already have a key file&quot;, set the amount and the length again, and lock with this one.</p>
                   {file && <KeepCopy file={file} lead />}
                   <Link className="btn btn-secondary btn-lg mt-2 w-full" href="/">
                     Back to the board
@@ -778,21 +832,27 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       </div>
 
       <aside aria-label="Your lock" className="min-w-0 lg:sticky lg:top-24 lg:self-start">
-        <h2 className="mb-3 font-semibold">What holders see</h2>
+        <h2 className="mb-3 font-semibold">{vaultReady ? "What holders see" : "Preview, nothing is locked yet"}</h2>
         <div className="rounded-panel bg-ice-panel p-5">
           <div className="flex items-center gap-5">
-            <LockedToken address={face?.address ?? null} symbol={face?.symbol} kind="quantum" state="locked" size={88} split={isLoose(left) && share !== null ? left! / (left! + share) : 0} empty={kind === "position" && position ? "LP" : <Plus size={32} weight="bold" className="text-ice" />} />
+            <LockedToken address={face?.address ?? null} symbol={face?.symbol} kind="quantum" state="locked" size={88} parts={share === null ? undefined : { quantum: share, wallet: 0, free: left }} empty={kind === "position" && position ? "LP" : <Plus size={32} weight="bold" className="text-ice" />} />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-base leading-5 font-semibold">{face?.symbol ?? (kind === "position" ? "Liquidity" : "Your token")}</p>
+              <p className="truncate text-base leading-5 font-semibold">{face?.symbol ?? (position ? `${positionKind(position.manager)} position` : kind === "position" ? "Your position" : "Your token")}</p>
               {share === null ? (
-                <p className="mt-1 text-[40px] leading-11 font-bold tracking-[-0.02em] text-ice">{kind === "position" && what ? "LP" : "Your %"}</p>
+                <p className="mt-1 text-[40px] leading-11 font-bold tracking-[-0.02em] text-ice">{kind === "token" ? "Your %" : position ? `#${position.tokenId}` : "#"}</p>
               ) : (
                 // the same two numbers, order and colours as the public card
                 <div className={`mt-1 flex gap-x-5 ${left !== null && left > share ? "flex-row-reverse justify-end" : ""}`}>
                   <p className="text-ice">
                     <span className="block text-[28px] leading-8 font-bold tracking-[-0.02em]">{fmtPercent(share)}</span>
-                    <span className="block text-xs leading-4 font-semibold">locked</span>
+                    <span className="block text-xs leading-4 font-semibold">{locked}</span>
                   </p>
+                  {!wallet && (
+                    <p className="text-ink-2">
+                      <span className="block text-base leading-8 font-bold">Not known yet</span>
+                      <span className="block text-xs leading-4 font-semibold">free to sell</span>
+                    </p>
+                  )}
                   {left !== null && (
                     <p className={isLoose(left) ? "text-down" : "text-ink-2"}>
                       <span className="block text-[28px] leading-8 font-bold tracking-[-0.02em]">{left >= 0.01 ? fmtPercent(left) : "0%"}</span>
@@ -801,16 +861,18 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                   )}
                 </div>
               )}
-              <p className="mt-1 truncate text-xs leading-4 text-ink-2">{taxed ? `${fmtAmount(arrives!, token!.decimals)} ${token!.symbol}` : (what ?? (face ? "No amount yet" : "Pick a token to start"))}</p>
+              <p className="mt-1 truncate text-xs leading-4 text-ink-2">{taxed ? `${fmtAmount(arrives!, token!.decimals)} ${token!.symbol}` : (kind === "position" ? (!position ? "Pick a position to start" : position.pair ? `${position.pair[0].symbol} / ${position.pair[1].symbol}` : "") : (what ?? (face ? "No amount yet" : "Pick a token to start")))}</p>
             </div>
           </div>
           <div className="mt-5">
+            {kind === "position" && held?.holds && <p className="mb-3 text-sm leading-5 text-ink-2">Holds {held.holds}.</p>}
             {kind === "token" && <SupplyBar quantum={share ?? 0} wallet={0} held={share === null ? 0 : (left ?? 0)} />}
             <p className="mt-3 flex justify-between gap-3 text-sm leading-5">
               <span>{opens === "Never" ? "Never opens" : opens ? `Opens ${opens}` : "No date yet"}</span>
-              {usd && <span className="text-ink-2">{usd} locked</span>}
+              {usd && <span className="text-ink-2">{usd} {locked}</span>}
             </p>
             {left !== null && share !== null && <p className="mt-2 text-xs leading-4 text-ink-2">Free to sell is what stays in this wallet. Your card shows both.</p>}
+            {!wallet && share !== null && <p className="mt-2 text-xs leading-4 text-ink-2">Connect to see what stays in your wallet. Your card shows both.</p>}
           </div>
           <p className="mt-4 flex justify-between gap-3 border-t border-line-strong pt-4 text-sm leading-5">
             <span className="font-semibold text-ice">{preset === "permanent" ? "Nothing opens it" : "Opens with your key file"}</span>

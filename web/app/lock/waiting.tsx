@@ -2,7 +2,7 @@
 
 import { ArrowSquareOut, CircleNotch, WarningCircle } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { Hex } from "viem";
 import { vaultAddress } from "@/lib/vault/config";
 import { finishLock } from "@/lib/vault/finish";
@@ -30,9 +30,13 @@ export function useSent(): [Sent | null, (s: Sent | null) => void] {
 }
 
 /** Stands in for the whole form, so there is no Lock button until the chain has answered. */
-export function Waiting({ sent, onFailed }: { sent: Sent; onFailed: () => void }) {
+export function Waiting({ sent, onFailed, onFound }: { sent: Sent; onFailed: () => void; /** once the lock's page has taken over: the form must not wait for this lock again */ onFound: () => void }) {
   const router = useRouter();
   const [failed, setFailed] = useState(false);
+  // Next keeps this page's state after the lock's own page opens, so what was sent is let go of on the way out
+  const found = useRef(false);
+  const leave = useEffectEvent(() => found.current && onFound());
+  useEffect(() => () => void leave(), []);
   useEffect(() => {
     let live = true;
     let t: ReturnType<typeof setTimeout>;
@@ -43,6 +47,7 @@ export function Waiting({ sent, onFailed }: { sent: Sent; onFailed: () => void }
       else if (end.state === "failed") setFailed(true);
       else {
         sessionStorage.removeItem(KEY);
+        found.current = true;
         router.replace(`/lock/${end.lock.id}`);
       }
     };

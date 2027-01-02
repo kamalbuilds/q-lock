@@ -1,5 +1,5 @@
-import { encodeAbiParameters, encodePacked, erc20Abi, getAddress, keccak256, parseAbi, zeroAddress, type Address, type PublicClient } from "viem";
-import { askEach } from "../rpc.ts";
+import { encodeAbiParameters, encodePacked, erc20Abi, getAddress, keccak256, parseAbi, zeroAddress, BaseError, ContractFunctionRevertedError, ContractFunctionZeroDataError, type Address, type PublicClient } from "viem";
+import { askEach, readUntil } from "../rpc.ts";
 import { NFT_MANAGERS, V3_FACTORY, V4_POOL_MANAGER } from "./config.ts";
 
 const abi = parseAbi([
@@ -45,12 +45,16 @@ async function readRaw(client: PublicClient, manager: Address, tokenId: bigint, 
   return { pair: [k.currency0, k.currency1], liquidity, price: BigInt.asUintN(160, word), ticks: [int24(info >> 8n), int24(info >> 32n)], hook: k.hooks === zeroAddress ? null : k.hooks };
 }
 
+/** The chain answered, and the answer is that there is no such position. Asking again changes nothing. */
+const refused = (e: unknown) => e instanceof BaseError && !!e.walk((x) => x instanceof ContractFunctionRevertedError || x instanceof ContractFunctionZeroDataError);
+
 /**
- * What each position held at one block. Null for one that could not be read. The amounts move with the pool's price, so they are
+ * What each position held at one block. Null for one that could not be read. A node may be a few blocks behind the one that named
+ * the block, so silence is asked about again before it counts. The amounts move with the pool's price, so they are
  * read at the block the page prints, or two screens with the same block number show two different amounts.
  */
-export async function readPositions(client: PublicClient, asked: { manager: Address; tokenId: bigint }[], blockNumber: bigint): Promise<(Position | null)[]> {
-  const raws = (await Promise.allSettled(asked.map((a) => readRaw(client, a.manager, a.tokenId, blockNumber)))).map((r) => (r.status === "fulfilled" ? r.value : null));
+export async function readPositions(client: PublicClient, asked: { manager: Address; tokenId: bigint }[], blockNumber: bigint, wait = 1000): Promise<(Position | null)[]> {
+  const raws = await Promise.all(asked.map((a) => readUntil(() => readRaw(client, a.manager, a.tokenId, blockNumber).catch((e) => (refused(e) ? null : Promise.reject(e))), undefined, wait).catch(() => null)));
   const tokens = [...new Set(raws.flatMap((r) => r?.pair ?? []))].filter((t) => t !== zeroAddress);
   const facts = await askEach(client, { per: 2, contracts: tokens.flatMap((address) => [{ address, abi: erc20Abi, functionName: "symbol" } as const, { address, abi: erc20Abi, functionName: "decimals" } as const]) });
   const side = (address: Address, amount: bigint | null): PositionSide => {

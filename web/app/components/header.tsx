@@ -33,7 +33,7 @@ export function SiteHeader({ search = true }: { search?: boolean }) {
 }
 
 async function ReadAt() {
-  const { block, complete } = await readBoard();
+  const { at: block, complete } = await readBoard();
   return (
     <span className="flex items-center gap-2">
       <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${complete ? "bg-up" : "bg-warn"}`} />
@@ -42,15 +42,17 @@ async function ReadAt() {
   );
 }
 
-/** The fixed bar trading desks keep at the bottom. On small screens it is an ordinary footer. */
-export function SiteFooter() {
+/** The fixed bar trading desks keep at the bottom. On small screens it is an ordinary footer. board: false on a page whose numbers have a block of their own. */
+export function SiteFooter({ board = true }: { board?: boolean }) {
   const out = "-mb-2 inline-flex min-h-11 items-center hover:text-ink lg:mb-0 lg:min-h-8";
   return (
     <footer className="mt-auto border-t border-line bg-ground text-xs text-ink-3 lg:fixed lg:inset-x-0 lg:bottom-0 lg:z-20 lg:h-8">
       <div className="gut flex flex-wrap items-center gap-x-6 max-lg:py-3 lg:h-full">
-        <Suspense fallback={<span className="skeleton h-3 w-40" />}>
-          <ReadAt />
-        </Suspense>
+        {board && (
+          <Suspense fallback={<span className="skeleton h-3 w-40" />}>
+            <ReadAt />
+          </Suspense>
+        )}
         <span className="lg:mr-auto">Prices: OKX and GeckoTerminal</span>
         <span className="basis-full lg:hidden" />
         <Link className={out} href="/how">

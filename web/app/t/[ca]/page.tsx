@@ -2,18 +2,21 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { connection } from "next/server";
 import Link from "next/link";
-import { cache, Suspense } from "react";
+import { cache, Suspense, type ReactNode } from "react";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr";
-import { erc20Abi, getAddress, type Address } from "viem";
+import { getAddress, type Address } from "viem";
 import { readMarket, sameTicker, type Market } from "@/lib/market";
-import { client, ScanError, scanToken, type TokenScan } from "@/lib/scan";
+import { ScanError, scanToken, type TokenScan } from "@/lib/scan";
 import { NFT_MANAGERS } from "@/lib/vault/config";
 import { diagnoseAddress, shortAddress } from "../../components/address";
 import { TokenIcon } from "../../components/token-icon";
 import { fmtDate, fmtPercent, fmtUsd } from "../../components/format";
 import { SiteFooter, SiteHeader } from "../../components/header";
-import { nowSec, percentOf } from "../../components/proof";
-import { askText, DevAnswer, DevPending, LaunchLine, Lead, ProofCard, ProofSkeleton, type Launch } from "../../components/proof-card";
+import { isoOf, nowSec } from "../../components/proof";
+import { askText, DevAnswer, DevPending, LaunchLine, Lead, NotByLaunch, panelOf, ProofCard, ProofSkeleton, type Launch } from "../../components/proof-card";
+import { noLockText } from "../../components/share";
+import { SharePanel } from "../../components/share-panel";
+import { LOCKERS } from "../../components/vault-note";
 import { readDev, readProof, readTokenPositions, vaultOrNull, type PositionRow, type Proof } from "../../components/vault-data";
 import { PasteAnother } from "../paste-another";
 
@@ -41,7 +44,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     const { status, notes } = await proofOnce(scan, now);
     const tag = scan.symbol.value ? `$${scan.symbol.value}` : shortAddress(d.address);
     const title =
-      status.state === "locked" || status.state === "partly_locked" ? `${tag}: ${notes.length ? "at least " : ""}${fmtPercent(status.lockedPercent)} of supply locked ${status.unlocksAt === null ? "for good" : `until ${fmtDate(status.unlocksAt)}`}` : status.state === "not_locked" ? `${tag}: ${status.note ? "under 1% of supply locked" : "no supply lock found"}` : tag;
+      status.state === "locked" || status.state === "partly_locked" ? `${tag}: ${notes.length ? "at least " : ""}${fmtPercent(status.lockedPercent)} of supply locked ${status.unlocksAt === null ? "for good" : `until ${fmtDate(status.unlocksAt)}`}` : status.state === "not_locked" ? `${tag}: ${status.soon ? `${fmtPercent(status.soon.percent)} opens ${fmtDate(isoOf(status.soon.at))}` : status.note ? "under 1% of supply locked" : "no supply lock found"}` : tag;
     const description = `Can the dev dump ${tag}? See the share locked, the unlock date and what opens the lock, read live from X Layer.`;
     return { title, description, openGraph: { title, description, url: `/t/${d.address}`, siteName: "Q-Lock", type: "website" }, twitter: { card: "summary_large_image", title, description } };
   } catch {
@@ -101,23 +104,10 @@ async function Ticker({ symbol, address }: { symbol: string; address: Address })
   ) : null;
 }
 
-/** The launch wallet's balance at a block we can name, once per request. The first look for a coin takes a few seconds. */
-const launchOnce = cache(async (token: Address, supply: bigint): Promise<Launch | null> => {
-  const launch = await readDev(token, supply);
-  if (!launch) return null;
-  try {
-    const block = await client.getBlockNumber();
-    const held = await client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [launch.wallet], blockNumber: block });
-    return { wallet: launch.wallet, percent: percentOf(held, supply), block };
-  } catch (e) {
-    console.error("launch wallet balance", token, e instanceof Error ? e.message.split("\n")[0] : e);
-    return null;
-  }
-});
-
-const Dev = async ({ token, symbol, supply }: { token: Address; symbol: string; supply: bigint }) => <DevAnswer token={token} symbol={symbol} dev={await launchOnce(token, supply)} />;
-const LaunchOf = async ({ token, supply, lockers }: { token: Address; supply: bigint; lockers: string[] }) => <LaunchLine dev={await launchOnce(token, supply)} lockers={lockers} />;
-const LeadOf = async ({ token, supply, ...rest }: { token: Address; supply: bigint; ask: string; url: string; symbol: string }) => <Lead dev={await launchOnce(token, supply)} {...rest} />;
+/** The launch wallet and its balance at the page's block, once per request. The first look for a coin takes a few seconds. */
+const launchOnce = cache(readDev);
+/** A part of the page that waits for the launch wallet, and what stands there until then. */
+const Launched = async ({ read, children }: { read: () => Promise<Launch | null>; children: (dev: Launch | null) => ReactNode }) => children(await read());
 
 async function origin() {
   if (process.env.NEXT_PUBLIC_SITE_URL) return process.env.NEXT_PUBLIC_SITE_URL.replace(/\/$/, "");
@@ -155,8 +145,13 @@ async function Result({ params }: Props) {
   const supply = BigInt(scan.totalSupply.value?.raw ?? 0);
   const noLock = read.proof.status.state === "not_locked";
   const name = symbol ?? "this coin";
-  const lockers = read.proof.locks.filter((l) => !l.skip).map((l) => l.pq?.creator ?? l.pink!.owner);
+  const { proof } = read;
   const site = await origin();
+  const url = `${site}/t/${token}`;
+  const tag = symbol ? `$${symbol}` : shortAddress(token);
+  const launch = () => launchOnce(token, supply, BigInt(scan.block));
+  const found = (dev: Launch | null) => (proof.status.state === "not_locked" ? noLockText({ tag, status: proof.status, lockers: LOCKERS, pool: proof.pools?.[0] ?? null, launch: dev && dev.percent }) : "");
+  const panel = (dev: Launch | null) => <SharePanel {...panelOf(token, symbol, url)} text={found(dev)} title="Share what you found" />;
   return (
     <ProofCard
       scan={scan}
@@ -173,13 +168,32 @@ async function Result({ params }: Props) {
       }
       dev={
         <Suspense fallback={noLock ? <DevPending /> : <p className="text-sm leading-5 text-ink-3">Reading the launch wallet</p>}>
-          {noLock ? <Dev token={token} symbol={name} supply={supply} /> : <LaunchOf token={token} supply={supply} lockers={lockers} />}
+          <Launched read={launch}>{(dev) => (noLock ? <DevAnswer token={token} symbol={name} dev={dev} /> : <LaunchLine dev={dev} lockers={proof.lockers} sure={!proof.notes.length} />)}</Launched>
         </Suspense>
       }
       lead={
         noLock && (
           <Suspense fallback={<div className="skeleton col-span-2 h-12" />}>
-            <LeadOf token={token} supply={supply} ask={askText(symbol ? `$${symbol}` : shortAddress(token))} url={`${site}/t/${token}`} symbol={symbol ? `$${symbol}` : shortAddress(token)} />
+            <Launched read={launch}>{(dev) => <Lead dev={dev} ask={askText(tag)} found={found(dev)} url={url} />}</Launched>
+          </Suspense>
+        )
+      }
+      panel={
+        noLock && (
+          <Suspense fallback={panel(null)}>
+            <Launched read={launch}>{panel}</Launched>
+          </Suspense>
+        )
+      }
+      maker={(creator) => (
+        <Suspense fallback={null}>
+          <Launched read={launch}>{(dev) => dev && (dev.wallet === creator ? ", the launch wallet" : <span className="text-warn">, not the launch wallet</span>)}</Launched>
+        </Suspense>
+      )}
+      stranger={
+        proof.makers.length > 0 && (
+          <Suspense fallback={null}>
+            <Launched read={launch}>{(dev) => <NotByLaunch dev={dev} makers={proof.makers} mixed={(proof.judgement?.percent ?? 0) > proof.quantumPercent} />}</Launched>
           </Suspense>
         )
       }
@@ -196,7 +210,7 @@ export default function TokenPage({ params }: Props) {
           <Result params={params} />
         </Suspense>
       </main>
-      <SiteFooter />
+      <SiteFooter board={false} />
     </>
   );
 }

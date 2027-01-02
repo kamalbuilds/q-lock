@@ -5,7 +5,7 @@ export type LockState = "locked" | "partly_locked" | "not_locked" | "unavailable
 /** What the lockers say about a token. Pages render whatever they are given and never invent a lock. */
 export type LockStatus =
   | { state: "locked" | "partly_locked"; lockedPercent: number; unlocksAt: string | null }
-  | { state: "not_locked"; note?: string }
+  | { state: "not_locked"; note?: string; soon?: Soon }
   | { state: "unavailable"; reason: string };
 
 /** Below this share of supply a token's locks are dust: anyone can lock a few tokens, so it must not read as a commitment. */
@@ -15,9 +15,8 @@ export const FULL_PERCENT = 50;
 /** A lock this close to opening is not a commitment either. */
 export const MIN_DAYS = 7;
 
-/** Every "no supply lock found" comes with what was looked for, and with what was not. */
-export const LOOKED_FOR = `We looked for ${MIN_PERCENT}% of supply or more, locked for ${MIN_DAYS} days or longer, on PinkLock and Q-Lock.`;
-export const NOT_READ = "Liquidity locks on PinkLock are not read yet.";
+/** Every "no supply lock found" comes with what was looked for. lockers: the ones that were read. */
+export const lookedFor = (lockers: string) => `We looked for ${MIN_PERCENT}% of supply or more, locked for ${MIN_DAYS} days or longer, on ${lockers}.`;
 
 export const nowSec = () => BigInt(Math.floor(Date.now() / 1000));
 
@@ -38,6 +37,17 @@ export function skipReason(l: LockLike, now: bigint): string | null {
   if (l.unlockTime <= now) return "Past its unlock date, so it can be opened any time.";
   if (l.unlockTime < now + BigInt(MIN_DAYS) * DAY) return `Opens in under ${MIN_DAYS} days, too soon to count.`;
   return null;
+}
+
+/** Large enough to count, still shut, and open within days. Saying "no lock" for it would be false, and calling the coin locked would mislead. */
+export type Soon = { percent: number; at: bigint; on: string };
+
+export function soonOf<T extends LockLike & { pq?: unknown }>(locks: T[], supply: bigint, now: bigint): Soon | null {
+  const near = locks.filter((l) => !l.released && l.counted && !l.permanent && l.unlockTime > now && l.unlockTime < now + BigInt(MIN_DAYS) * DAY);
+  const percent = percentOf(near.reduce((a, l) => a + l.amount, 0n), supply);
+  if (percent < MIN_PERCENT) return null;
+  const on = [near.some((l) => l.pq) && "Q-Lock", near.some((l) => !l.pq) && "PinkLock"].filter(Boolean).join(" and ");
+  return { percent, at: near.reduce((a, l) => (l.unlockTime < a ? l.unlockTime : a), near[0].unlockTime), on };
 }
 
 export type Judgement = {
@@ -88,6 +98,7 @@ export function tally<T extends LockLike & { pq?: unknown }>(sources: T[][], sup
   const quantum = judge(all.filter((l) => l.pq), supply, now);
   return {
     judgement: judge(all, supply, now),
+    soon: soonOf(all, supply, now),
     quantumPercent: quantum.percent,
     opens: { quantum: quantum.nearest, wallet: judge(all.filter((l) => !l.pq), supply, now).nearest },
     locks: sources.flatMap((s) => s.slice(0, shown)),
@@ -101,11 +112,18 @@ const printed = (n: number) => Number(n.toFixed(n < 10 ? 2 : 1));
 /** What the wallets behind a coin's locks hold outside them, in percent of supply, added up. */
 export type Held = { percent: number; wallets: number };
 
-/** Red is for this and nothing else: a share the page has read in a wallet, free to sell, and large enough to matter. */
-export const isLoose = (percent: number | null) => percent !== null && percent >= MIN_PERCENT;
+/** Red is for this and nothing else: a share the page has read in a wallet, free to sell, and large enough to matter. By the number as printed, so no two "1.00%" differ in colour. */
+export const isLoose = (percent: number | null) => percent !== null && printed(percent) >= MIN_PERCENT;
 
 /** The wallets a share was read from. No page may call it the dev's: a dev can hold more in a wallet nobody reads. */
 export const lockingWallets = (n: number) => (n > 1 ? `${n} locking wallets` : "locking wallet");
+
+/** What the launch wallet has to do with a coin's locks. left: wallets whose locks are all left out of the total. */
+export function launchLocked(wallet: string, lockers: { counted: string[]; left: string[] }, sure: boolean): string | null {
+  if (lockers.counted.includes(wallet)) return "It also locked this coin, so that share is counted above.";
+  if (lockers.left.includes(wallet)) return "It has a lock here that does not count.";
+  return sure ? "It did not lock this coin." : null;
+}
 
 /** The supply bar in words, adding up to 100 as printed. held is null when it was not read. */
 export const supplyParts = (quantum: number, wallet: number, held: Held | null): [string, number][] => [
@@ -126,11 +144,12 @@ const LAST_SEC = 8_640_000_000_000;
 export const isoOf = (sec: bigint) => new Date(Math.min(Number(sec), LAST_SEC) * 1000).toISOString();
 
 /**
- * The plate's input. A not-locked token with some dust says so instead of "no lock found".
+ * The plate's input. A not-locked token with some dust says so instead of "no supply lock found", and so does one whose lock is about to open.
  * missing names a locker that did not answer: "no lock" would then be a guess, so the state is unknown. A share that was found stands as a minimum.
  */
-export function toStatus(j: Judgement, missing?: string): LockStatus {
+export function toStatus(j: Judgement, missing?: string, soon?: Soon | null): LockStatus {
   if (j.state === "not_locked" && missing) return { state: "unavailable", reason: missing };
+  if (j.state === "not_locked" && soon) return { state: "not_locked", soon };
   if (j.state === "not_locked") return { state: "not_locked", note: j.locked > 0n ? `A lock exists, but it holds ${j.percent < 0.01 ? "under 0.01" : `only ${j.percent.toFixed(2)}`}% of the supply, too little to count.` : undefined };
   return { state: j.state, lockedPercent: j.percent, unlocksAt: j.nearest === null ? null : isoOf(j.nearest) };
 }

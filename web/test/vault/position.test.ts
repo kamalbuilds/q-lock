@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getAddress, parseAbi } from "viem";
+import { createPublicClient, custom, getAddress, parseAbi } from "viem";
+import { xLayer } from "viem/chains";
 import { fmtHolds } from "../../app/components/format.ts";
 import { NFT_MANAGERS } from "../../lib/vault/config.ts";
 import { amountsOf, isLiquidity, readPositions } from "../../lib/vault/position.ts";
@@ -65,4 +66,15 @@ test("outside its range a position holds one token only", () => {
   assert.ok(amountsOf(10n ** 20n, q, -100, 100).every((n) => n > 0n));
   assert.equal(fmtHolds([{ symbol: "A", amount: 5n * 10n ** 18n, decimals: 18 }, { symbol: "B", amount: 2_500_000n, decimals: 6 }]), "5 A and 2.5 B");
   assert.equal(fmtHolds([{ symbol: "A", amount: null, decimals: 0 }, { symbol: "B", amount: 1n, decimals: 6 }]), null);
+});
+
+test("a node a few blocks behind is asked again, a position that does not exist is not", async () => {
+  const said: string[] = [];
+  const silent = { readContract: async () => (said.push("x"), Promise.reject(new Error("block is out of range"))), multicall: async () => [] } as never;
+  assert.deepEqual(await readPositions(silent, [{ manager: NFT_MANAGERS.uniswapV3, tokenId: 1n }], 1n, 0), [null]);
+  assert.equal(said.length, 6);
+  const client = createPublicClient({ chain: xLayer, transport: custom({ request: async ({ method }) => (said.push(method), Promise.reject(Object.assign(new Error("execution reverted"), { code: 3, data: "0x" }))) }) });
+  said.length = 0;
+  assert.deepEqual(await readPositions(client, [{ manager: NFT_MANAGERS.uniswapV3, tokenId: 1n }], 1n, 0), [null]);
+  assert.ok(said.length < 6, `asked ${said.length} times`);
 });

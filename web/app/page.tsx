@@ -14,8 +14,8 @@ export default function Home() {
             <h1 className="text-[28px] leading-8 font-bold tracking-[-0.02em] md:text-[40px] md:leading-11">
               Can the dev dump? <span className="text-ice max-sm:block">Can a hacker?</span>
             </h1>
-            <p className="mt-2 text-base leading-6 text-ink-2">
-              Post-quantum token locks on X Layer. <span className="max-md:hidden">Check any coin: how much is locked, until when, and who can open it.</span>
+            <p className="mt-2 max-w-2xl text-sm leading-5 text-ink-2 md:text-base md:leading-6">
+              Post-quantum token locks on X Layer. An ordinary lock opens with a wallet key, which thieves steal and quantum computers are expected to break. A Q-Lock needs a post-quantum key file.
             </p>
             <div className="mt-4">
               <ScanForm big />
