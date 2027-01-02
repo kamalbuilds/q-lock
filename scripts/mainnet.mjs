@@ -1,5 +1,7 @@
-// node --env-file=.env scripts/mainnet.mjs <deploy | e2e VAULT | seed VAULT [TOKEN...]>
+// node --env-file=.env scripts/mainnet.mjs <deploy | e2e VAULT | permanent VAULT | final TX... | seed VAULT [TOKEN...]>
 // deploy: puts PQLockVault on X Layer. e2e: real WOKB lock, checks the refusals, then the real unlock.
+// permanent: locks 0.0001 WOKB for good with both keys, then checks that a release with two valid signatures is refused.
+// final: waits until every given transaction sits in a finalized block, then reads its receipt again.
 // seed: tops our own open locks up to 10, opening 8 to 26 days out. Each TOKEN gets one lock of half the deployer's balance, WOKB fills the rest.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -29,7 +31,17 @@ if (cmd === 'deploy') {
   console.log('PQLockVault', r.contractAddress);
   const get = (functionName) => pub.readContract({ address: r.contractAddress, abi, functionName });
   if ((await get('lockFee')) !== 0n || (await get('ADMIN')) !== account.address) throw new Error('unexpected fee or admin');
-} else if (cmd === 'e2e' || cmd === 'seed') {
+} else if (cmd === 'final') {
+  // vault and tokens are transaction hashes here. Finality trails the newest block by 20 to 30 minutes.
+  for (const hash of [vault, ...tokens]) {
+    let r = await pub.getTransactionReceipt({ hash });
+    while ((await pub.getBlock({ blockTag: 'finalized' })).number < r.blockNumber) await new Promise((w) => setTimeout(w, 15000));
+    r = await pub.getTransactionReceipt({ hash });
+    const block = await pub.getBlock({ blockNumber: r.blockNumber });
+    if (block.hash !== r.blockHash) throw new Error('not in the final chain: ' + hash);
+    console.log('final', hash, 'block', r.blockNumber, r.status);
+  }
+} else if (cmd === 'e2e' || cmd === 'seed' || cmd === 'permanent') {
   const WOKB = '0xe538905cf8410324e03A5A23C1c177a474D59b2b';
   const erc20 = parseAbi(['function deposit() payable', 'function approve(address,uint256) returns (bool)', 'function balanceOf(address) view returns (uint256)', 'function symbol() view returns (string)']);
   if ((await pub.readContract({ address: WOKB, abi: erc20, functionName: 'symbol' })) !== 'WOKB') throw new Error('wrong WOKB address');
@@ -76,13 +88,21 @@ if (cmd === 'deploy') {
     }
     process.exit(0);
   }
-  const amount = parseEther('0.0005');
+  const amount = parseEther(cmd === 'permanent' ? '0.0001' : '0.0005');
   await mined('wrap OKB', await wallet.writeContract({ address: WOKB, abi: erc20, functionName: 'deposit', value: amount }));
   await mined('approve', await wallet.writeContract({ address: WOKB, abi: erc20, functionName: 'approve', args: [vault, amount] }));
-  const until = (await pub.getBlock()).timestamp + 90n;
-  const lr = await send('LOCK', 'lock', [WOKB, amount, until, proof(await read('lockDigest', [account.address, WOKB, amount, until, none]), false)], await read('lockFee'));
+  const dual = cmd === 'permanent';
+  const until = dual ? await read('PERMANENT') : (await pub.getBlock()).timestamp + 90n;
+  const slhPk = dual ? slh.toHex(s.publicKey) : none;
+  const lr = await send('LOCK', 'lock', [WOKB, amount, until, proof(await read('lockDigest', [account.address, WOKB, amount, until, slhPk]), dual)], await read('lockFee'));
   const id = lr.logs.filter((l) => l.address.toLowerCase() === vault.toLowerCase()).map((l) => decodeEventLog({ abi, ...l })).find((e) => e.eventName === 'Locked').args.id;
-  console.log('lock id', id, 'unlocks at', until);
+  const made = await read('getLock', [id]);
+  if (made.token.toLowerCase() !== WOKB.toLowerCase() || made.amount !== amount || made.unlockTime !== until || made.slhDsaPk !== slhPk || made.released) throw new Error('the chain does not show the lock that was asked for');
+  console.log('lock id', id, 'holds', formatEther(made.amount), 'WOKB, unlocks at', until);
+  if (dual) {
+    await refuses('release of a permanent lock with both signatures valid', 'unlock', [id, account.address, amount, proof(await read('unlockDigest', [id, account.address, amount]), true)], 'NotUnlockedYet');
+    process.exit(0);
+  }
   await refuses('unlock before time', 'unlock', [id, account.address, amount, proof(await read('unlockDigest', [id, account.address, amount]), false)], 'NotUnlockedYet');
   const later = until + 60n;
   await send('EXTEND (ML-DSA + SLH-DSA)', 'extend', [id, later, proof(await read('extendDigest', [id, later, slh.toHex(s.publicKey)]), true)]);
@@ -90,9 +110,13 @@ if (cmd === 'deploy') {
   const good = proof(await read('unlockDigest', [id, account.address, amount]), true);
   const garbled = { ...good, mlDsaSig: '0x' + (good.mlDsaSig[2] === '0' ? '1' : '0') + good.mlDsaSig.slice(3) };
   await refuses('unlock with a bad signature', 'unlock', [id, account.address, amount, garbled], 'BadMlDsaSignature');
+  // The same bad release as a real transaction. Gas is set by hand because an estimate refuses a call that reverts.
+  const bad = await pub.waitForTransactionReceipt({ hash: await wallet.writeContract({ address: vault, abi, functionName: 'unlock', args: [id, account.address, amount, garbled], gas: 1_000_000n }) });
+  if (bad.status !== 'reverted' || (await read('getLock', [id])).amount !== amount) throw new Error('a bad signature was not refused onchain: ' + bad.transactionHash);
+  console.log('BAD RELEASE reverted onchain', bad.transactionHash, 'block', bad.blockNumber, 'gas', bad.gasUsed);
   const before = await pub.readContract({ address: WOKB, abi: erc20, functionName: 'balanceOf', args: [account.address] });
   await send('UNLOCK', 'unlock', [id, account.address, amount, good]);
   const after = await pub.readContract({ address: WOKB, abi: erc20, functionName: 'balanceOf', args: [account.address] });
   if (after - before !== amount || !(await read('getLock', [id])).released) throw new Error('post-condition failed');
   console.log('released', formatEther(after - before), 'WOKB, lock marked released');
-} else throw new Error('usage: deploy | e2e VAULT | seed VAULT [TOKEN...]');
+} else throw new Error('usage: deploy | e2e VAULT | permanent VAULT | final TX... | seed VAULT [TOKEN...]');

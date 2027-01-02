@@ -14,11 +14,17 @@ App: https://qlock-xlayer.vercel.app
 | Lock, extend, unlock transactions | pending deployment |
 
 Run it: `node --env-file=.env scripts/mainnet.mjs deploy`, then `node --env-file=.env scripts/mainnet.mjs e2e VAULT_ADDRESS`.
-The second command locks 0.0005 WOKB, shows an early unlock being refused, extends the lock with ML-DSA-65 and SLH-DSA, shows a bad signature being refused, then unlocks and checks the balance.
+The second command locks 0.0005 WOKB, shows an early unlock being refused, extends the lock with ML-DSA-65 and SLH-DSA, sends a release with a bad signature and checks that it reverts onchain, then unlocks and checks the balance.
+`node --env-file=.env scripts/mainnet.mjs permanent VAULT_ADDRESS` locks 0.0001 WOKB for good with both keys and checks that two valid signatures cannot release it.
+`node --env-file=.env scripts/mainnet.mjs final TX...` waits until each transaction sits in a finalized block and reads its receipt again.
+
+## Guards
+
+`node scripts/guard-check.mjs` breaks each guard of the vault in a scratch copy and runs the test that protects it. On 2027-01-02 all 29 broken guards turned their test red, and the unbroken contract passes all 26 tests with `forge test`.
 
 ## Precompiles
 
-Checked with `node scripts/precompile-check.mjs` at block 79927352 on 2026-12-31. Random keys and message each run.
+Checked with `node scripts/precompile-check.mjs` at block 80108588 on 2027-01-02. Random keys and message each run.
 
 | Precompile | Valid signature | Tampered signature |
 |---|---|---|
