@@ -21,8 +21,9 @@ interface IIdentitySBT {
 /// two: ML-DSA-65 and SLH-DSA-SHA2-128s. Release needs the unlock time to pass and a signature from both. No ECDSA
 /// key, including the creator's or the owner's, can move locked tokens. The owner can only set the fee for new
 /// locks, up to MAX_LOCK_FEE, and record the identity SBT once.
-/// @dev Locks of one token share a balance. If a token shrinks that balance on its own, every lock of it bears the
-/// loss in proportion.
+/// @dev Locks of one token share a balance and one sending address. If a token shrinks that balance on its own, the
+/// loss is split by locked amount, so a later lock can use up growth from before it. A token that limits how often or
+/// how much one sender moves applies that limit to all locks of it together.
 contract PQLockVault is ReentrancyGuard, Ownable2Step {
     using SafeERC20 for IERC20;
 
@@ -100,22 +101,23 @@ contract PQLockVault is ReentrancyGuard, Ownable2Step {
     constructor(address owner_) Ownable(owner_) {}
 
     /// @notice Locks an ERC-20 amount, or the NFT whose id is `amount`. The signatures prove the
-    /// creator holds both keys that will open the lock.
-    function lock(address token, uint256 amount, uint64 unlockTime, Proof calldata proof)
+    /// creator holds both keys that will open the lock, and are good until `deadline`.
+    function lock(address token, uint256 amount, uint64 unlockTime, uint64 deadline, Proof calldata proof)
         external
         payable
         nonReentrant
         returns (uint256 id)
     {
+        if (block.timestamp > deadline) revert Expired();
         if (msg.value != lockFee) revert WrongFee();
         _checkUnlockTime(unlockTime);
         if (proof.slhDsaPk == 0) revert SlhDsaRequired();
-        _verify(lockDigest(msg.sender, token, amount, unlockTime, proof.slhDsaPk), proof);
+        bytes32 mlDsaPkHash = keccak256(proof.mlDsaPk);
+        _verify(lockDigest(msg.sender, token, amount, unlockTime, mlDsaPkHash, proof.slhDsaPk, deadline), proof);
 
         bool isNFT = ERC165Checker.supportsInterface(token, type(IERC721).interfaceId);
         uint256 received = isNFT ? _pullNFT(token, amount) : _pullERC20(token, amount);
 
-        bytes32 mlDsaPkHash = keccak256(proof.mlDsaPk);
         id = _locks.length;
         _locks.push(
             Lock({
@@ -224,13 +226,30 @@ contract PQLockVault is ReentrancyGuard, Ownable2Step {
         }
     }
 
-    function lockDigest(address creator, address token, uint256 amount, uint64 unlockTime, bytes32 slhDsaPk)
-        public
-        view
-        returns (bytes32)
-    {
-        return
-            keccak256(abi.encode(LOCK_TAG, block.chainid, address(this), creator, token, amount, unlockTime, slhDsaPk));
+    /// @dev Binds both keys, so neither half of a proof can be swapped.
+    function lockDigest(
+        address creator,
+        address token,
+        uint256 amount,
+        uint64 unlockTime,
+        bytes32 mlDsaPkHash,
+        bytes32 slhDsaPk,
+        uint64 deadline
+    ) public view returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                LOCK_TAG,
+                block.chainid,
+                address(this),
+                creator,
+                token,
+                amount,
+                unlockTime,
+                mlDsaPkHash,
+                slhDsaPk,
+                deadline
+            )
+        );
     }
 
     /// @dev Binds the current unlock time and amount, so every extension and every release voids older requests.

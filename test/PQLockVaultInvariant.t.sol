@@ -27,7 +27,9 @@ contract Handler is Test {
     function lock(uint256 which, uint256 amount, uint256 duration) external {
         ERC20 token = tokens[which % 3];
         amount = bound(amount, 1, token.balanceOf(address(this)) / 10);
-        vault.lock(address(token), amount, uint64(block.timestamp + bound(duration, 1, 5 days)), _proof());
+        vault.lock(
+            address(token), amount, uint64(block.timestamp + bound(duration, 1, 5 days)), type(uint64).max, _proof()
+        );
     }
 
     function extend(uint256 id, uint256 by) external {

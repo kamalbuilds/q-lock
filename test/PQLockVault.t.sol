@@ -216,6 +216,10 @@ contract InertToken is ERC20("Inert", "INE") {
     function transfer(address to, uint256 value) public override returns (bool) {
         return inert ? true : super.transfer(to, value);
     }
+
+    function transferFrom(address from, address to, uint256 value) public override returns (bool) {
+        return inert ? true : super.transferFrom(from, to, value);
+    }
 }
 
 /// @dev Like wrapped OKB: any unknown call is a deposit, which burns all gas inside a static call.
@@ -305,11 +309,25 @@ contract PQLockVaultTest is Test {
         );
     }
 
+    function _signLock(uint8 seed, address who, address t, uint256 amount, uint64 until)
+        internal
+        returns (PQLockVault.Proof memory)
+    {
+        return _signLock(seed, who, t, amount, until, NEVER);
+    }
+
+    function _signLock(uint8 seed, address who, address t, uint256 amount, uint64 until, uint64 deadline)
+        internal
+        returns (PQLockVault.Proof memory)
+    {
+        PQLockVault.Proof memory k = _sign(seed, 0);
+        return _sign(seed, vault.lockDigest(who, t, amount, until, keccak256(k.mlDsaPk), k.slhDsaPk, deadline));
+    }
+
     function _lockBy(address who, address t, uint256 amount, uint64 until, uint8 seed) internal returns (uint256) {
-        bytes32 slhPk = _sign(seed, 0).slhDsaPk;
-        PQLockVault.Proof memory p = _sign(seed, vault.lockDigest(who, t, amount, until, slhPk));
+        PQLockVault.Proof memory p = _signLock(seed, who, t, amount, until);
         vm.prank(who);
-        return vault.lock(t, amount, until, p);
+        return vault.lock(t, amount, until, NEVER, p);
     }
 
     function _lock(uint64 until) internal returns (uint256) {
@@ -439,29 +457,40 @@ contract PQLockVaultTest is Test {
 
     function test_LockNeedsProofOfBothKeys() public {
         PQLockVault.Proof memory wrong = _sign(1, keccak256("other"));
-        PQLockVault.Proof memory p = _sign(1, vault.lockDigest(dev, address(token), AMT, unlockAt, wrong.slhDsaPk));
+        PQLockVault.Proof memory p = _signLock(1, dev, address(token), AMT, unlockAt);
         vm.startPrank(dev);
         vm.expectRevert(PQLockVault.BadMlDsaSignature.selector);
-        vault.lock(address(token), AMT, unlockAt, wrong);
+        vault.lock(address(token), AMT, unlockAt, NEVER, wrong);
         bytes memory good = p.slhDsaSig;
         p.slhDsaSig = wrong.slhDsaSig;
         vm.expectRevert(PQLockVault.BadSlhDsaSignature.selector);
-        vault.lock(address(token), AMT, unlockAt, p);
+        vault.lock(address(token), AMT, unlockAt, NEVER, p);
         p.slhDsaSig = good;
-        vault.lock(address(token), AMT, unlockAt, p);
+        vault.lock(address(token), AMT, unlockAt, NEVER, p);
+    }
+
+    /// @dev Whoever builds the creator's transaction swaps in an ML-DSA key of their own, with a valid signature.
+    function test_MlDsaKeyCannotBeSwappedAtLockTime() public {
+        PQLockVault.Proof memory p = _signLock(1, dev, address(token), AMT, unlockAt);
+        bytes32 otherHash = keccak256(_sign(2, 0).mlDsaPk);
+        PQLockVault.Proof memory other =
+            _sign(2, vault.lockDigest(dev, address(token), AMT, unlockAt, otherHash, p.slhDsaPk, NEVER));
+        (p.mlDsaPk, p.mlDsaSig) = (other.mlDsaPk, other.mlDsaSig);
+        vm.prank(dev);
+        vm.expectRevert(PQLockVault.BadSlhDsaSignature.selector);
+        vault.lock(address(token), AMT, unlockAt, NEVER, p);
     }
 
     /// @dev A lock without a second key would let whoever extends it choose that key.
     function test_EveryLockRegistersBothKeys() public {
-        PQLockVault.Proof memory p = _sign(1, vault.lockDigest(dev, address(token), AMT, unlockAt, 0));
+        bytes32 mlHash = keccak256(_sign(1, 0).mlDsaPk);
+        bytes32 digest = vault.lockDigest(dev, address(token), AMT, unlockAt, mlHash, 0, NEVER);
+        PQLockVault.Proof memory p = _sign(1, digest);
         p.slhDsaPk = 0;
-        p.slhDsaSig = bytes.concat(
-            keccak256(abi.encodePacked(bytes32(0), vault.lockDigest(dev, address(token), AMT, unlockAt, 0))),
-            new bytes(7824)
-        );
+        p.slhDsaSig = bytes.concat(keccak256(abi.encodePacked(bytes32(0), digest)), new bytes(7824));
         vm.prank(dev);
         vm.expectRevert(PQLockVault.SlhDsaRequired.selector);
-        vault.lock(address(token), AMT, unlockAt, p);
+        vault.lock(address(token), AMT, unlockAt, NEVER, p);
 
         uint256 id = _lock(unlockAt);
         p = _sign(1, vault.extendDigest(id, unlockAt + 1, NEVER));
@@ -474,15 +503,14 @@ contract PQLockVaultTest is Test {
 
     function test_CopiedProofCannotRegisterTheKeyForAnotherWallet() public {
         token.transfer(stranger, AMT);
-        bytes32 slhPk = _sign(1, 0).slhDsaPk;
-        PQLockVault.Proof memory p = _sign(1, vault.lockDigest(dev, address(token), AMT, unlockAt, slhPk));
+        PQLockVault.Proof memory p = _signLock(1, dev, address(token), AMT, unlockAt);
         vm.startPrank(stranger);
         token.approve(address(vault), AMT);
         vm.expectRevert(PQLockVault.BadMlDsaSignature.selector);
-        vault.lock(address(token), AMT, unlockAt, p);
+        vault.lock(address(token), AMT, unlockAt, NEVER, p);
         vm.stopPrank();
         vm.prank(dev);
-        assertEq(vault.getLock(vault.lock(address(token), AMT, unlockAt, p)).creator, dev);
+        assertEq(vault.getLock(vault.lock(address(token), AMT, unlockAt, NEVER, p)).creator, dev);
     }
 
     function test_ExtendVoidsOldReleases() public {
@@ -504,10 +532,30 @@ contract PQLockVaultTest is Test {
         vm.expectRevert(PQLockVault.BadUnlockTime.selector);
         vault.extend(id, unlockAt - 1, NEVER, p);
         uint64 millis = uint64(block.timestamp * 1000);
+        p = _sign(1, vault.extendDigest(id, millis, NEVER));
         vm.expectRevert(PQLockVault.BadUnlockTime.selector);
-        vault.lock(address(token), AMT, millis, p);
+        vault.extend(id, millis, NEVER, p);
         vm.expectRevert(PQLockVault.BadUnlockTime.selector);
-        vault.lock(address(token), AMT, uint64(block.timestamp), p);
+        vault.lock(address(token), AMT, millis, NEVER, p);
+        vm.expectRevert(PQLockVault.BadUnlockTime.selector);
+        vault.lock(address(token), AMT, uint64(block.timestamp), NEVER, p);
+    }
+
+    function test_ExtendForOneLockDoesNotMoveAnother() public {
+        uint256 a = _lock(unlockAt);
+        uint256 b = _lock(unlockAt);
+        PQLockVault.Proof memory p = _sign(1, vault.extendDigest(a, unlockAt + 1, NEVER));
+        vm.expectRevert(PQLockVault.BadMlDsaSignature.selector);
+        vault.extend(b, unlockAt + 1, NEVER, p);
+    }
+
+    function test_RecipientCannotBeNobodyOrTheVault() public {
+        uint256 id = _lock(unlockAt);
+        vm.warp(unlockAt);
+        address[2] memory bad = [address(0), address(vault)];
+        for (uint256 i; i < 2; i++) {
+            _refused(PQLockVault.BadRecipient.selector, id, bad[i], AMT, _signUnlock(1, id, bad[i], AMT));
+        }
     }
 
     function test_PermanentLockNeverOpens() public {
@@ -536,6 +584,19 @@ contract PQLockVaultTest is Test {
         vault.extend(id, forever, deadline, p);
         vm.warp(deadline);
         vault.extend(id, forever, deadline, p); // the last valid second
+    }
+
+    function test_FailedLockCannotBeReplayedAfterItsDeadline() public {
+        uint64 deadline = uint64(block.timestamp + 30 minutes);
+        PQLockVault.Proof memory p = _signLock(1, dev, address(token), AMT, unlockAt, deadline);
+        vm.startPrank(dev);
+        vm.expectRevert(PQLockVault.BadMlDsaSignature.selector);
+        vault.lock(address(token), AMT, unlockAt, NEVER, p);
+        vm.warp(deadline + 1);
+        vm.expectRevert(PQLockVault.Expired.selector);
+        vault.lock(address(token), AMT, unlockAt, deadline, p);
+        vm.warp(deadline);
+        vault.lock(address(token), AMT, unlockAt, deadline, p);
     }
 
     function test_FailedReleaseCannotBeReplayedAfterItsDeadline() public {
@@ -579,9 +640,8 @@ contract PQLockVaultTest is Test {
 
     function test_ReentrantTokenCannotDoubleCount() public {
         ReentrantToken re = new ReentrantToken();
-        bytes32 slhPk = _sign(1, 0).slhDsaPk;
-        PQLockVault.Proof memory inner = _sign(1, vault.lockDigest(address(re), address(re), AMT, unlockAt, slhPk));
-        re.arm(vault, abi.encodeCall(vault.lock, (address(re), AMT, unlockAt, inner)));
+        PQLockVault.Proof memory inner = _signLock(1, address(re), address(re), AMT, unlockAt);
+        re.arm(vault, abi.encodeCall(vault.lock, (address(re), AMT, unlockAt, NEVER, inner)));
         uint256 id = _own(re, AMT, 1);
         assertEq(re.innerError(), bytes4(keccak256("ReentrancyGuardReentrantCall()")));
         assertEq(vault.getLock(id).amount, AMT);
@@ -604,6 +664,19 @@ contract PQLockVaultTest is Test {
         assertEq(re.innerError(), bytes4(keccak256("ReentrancyGuardReentrantCall()")));
         assertEq(vault.getLock(id).amount, 60e18);
         assertEq(re.balanceOf(address(vault)), 160e18);
+    }
+
+    function test_HostileTokenCannotExtendDuringARelease() public {
+        ReentrantToken re = new ReentrantToken();
+        uint256 a = _own(re, AMT, 1);
+        uint256 b = _own(re, AMT, 1);
+        vm.warp(unlockAt);
+        uint64 later = unlockAt + 1 days;
+        PQLockVault.Proof memory inner = _sign(1, vault.extendDigest(b, later, NEVER));
+        re.arm(vault, abi.encodeCall(vault.extend, (b, later, NEVER, inner)));
+        _release(1, a, safe, AMT);
+        assertEq(re.innerError(), bytes4(keccak256("ReentrancyGuardReentrantCall()")));
+        assertEq(vault.getLock(b).unlockTime, unlockAt);
     }
 
     function test_SurchargeIsPaidByTheLockBeingReleased() public {
@@ -666,6 +739,45 @@ contract PQLockVaultTest is Test {
         assertEq(nft.ownerOf(7), safe);
     }
 
+    function test_NothingArrivingMakesNoLock() public {
+        PQLockVault.Proof memory p = _signLock(1, dev, address(token), 0, unlockAt);
+        vm.prank(dev);
+        vm.expectRevert(PQLockVault.NothingReceived.selector);
+        vault.lock(address(token), 0, unlockAt, NEVER, p);
+
+        InertToken t = new InertToken();
+        t.setInert(true);
+        p = _signLock(1, address(this), address(t), AMT, unlockAt);
+        vm.expectRevert(PQLockVault.NothingReceived.selector);
+        vault.lock(address(t), AMT, unlockAt, NEVER, p);
+
+        ReissuedNFT nft = new ReissuedNFT();
+        nft.issue(address(this), 7);
+        nft.setInert(true);
+        p = _signLock(1, address(this), address(nft), 7, unlockAt);
+        vm.expectRevert(PQLockVault.NothingReceived.selector);
+        vault.lock(address(nft), 7, unlockAt, NEVER, p);
+        assertEq(vault.lockCount(), 0);
+    }
+
+    /// @dev A release from a cut balance, surcharge included, must never lower what is left per locked token.
+    function testFuzz_CutBalanceIsSharedFairlyToTheLastUnit(uint256 a, uint256 b, uint256 cut, uint256 part) public {
+        SurchargeToken t = new SurchargeToken();
+        a = bound(a, 100, 1e9);
+        b = bound(b, 100, 1e9);
+        uint256 id = _own(t, a, 1);
+        _own(t, b, 1);
+        uint256 owed = a + b;
+        uint256 held = bound(cut, owed / 2, owed - 1);
+        deal(address(t), address(vault), held);
+        vm.warp(unlockAt);
+        part = bound(part, 10, a * 8 / 10);
+        _release(1, id, safe, part);
+        uint256 owedLeft = vault.owed(address(t));
+        assertGe(t.balanceOf(address(vault)) * owed, held * owedLeft);
+        assertEq(owedLeft, vault.getLock(id).amount + b);
+    }
+
     /// @dev The vault loses 10%. Whoever releases first must not be paid with the tokens of the others.
     function test_ShrinkIsSharedByAllLocks() public {
         ShrinkingToken t = new ShrinkingToken();
@@ -673,10 +785,9 @@ contract PQLockVaultTest is Test {
         uint256 other = _own(t, 400e18, 2);
         t.cut(address(vault), 50e18);
 
-        bytes32 slhPk = _sign(3, 0).slhDsaPk;
-        PQLockVault.Proof memory late = _sign(3, vault.lockDigest(address(this), address(t), AMT, unlockAt, slhPk));
+        PQLockVault.Proof memory late = _signLock(3, address(this), address(t), AMT, unlockAt);
         vm.expectRevert(PQLockVault.UnsupportedToken.selector); // a newcomer would pay for the old loss
-        vault.lock(address(t), AMT, unlockAt, late);
+        vault.lock(address(t), AMT, unlockAt, NEVER, late);
 
         vm.warp(unlockAt);
         _release(2, other, makeAddr("first"), 300e18);
@@ -687,12 +798,7 @@ contract PQLockVaultTest is Test {
         assertTrue(vault.getLock(victim).released);
         assertEq(vault.owed(address(t)), 0);
 
-        vault.lock(
-            address(t),
-            AMT,
-            unlockAt + 1,
-            _sign(3, vault.lockDigest(address(this), address(t), AMT, unlockAt + 1, slhPk))
-        );
+        vault.lock(address(t), AMT, unlockAt + 1, NEVER, _signLock(3, address(this), address(t), AMT, unlockAt + 1));
     }
 
     /// @dev Half the balance is gone and the token charges a tenth on top. The second lock still gets its half.
@@ -721,10 +827,9 @@ contract PQLockVaultTest is Test {
     function test_NFTWithoutERC165IsRefused() public {
         OldNFT nft = new OldNFT();
         nft.mint(address(this), 7);
-        bytes32 slhPk = _sign(1, 0).slhDsaPk;
-        PQLockVault.Proof memory p = _sign(1, vault.lockDigest(address(this), address(nft), 7, unlockAt, slhPk));
+        PQLockVault.Proof memory p = _signLock(1, address(this), address(nft), 7, unlockAt);
         vm.expectRevert(PQLockVault.UnsupportedToken.selector);
-        vault.lock(address(nft), 7, unlockAt, p);
+        vault.lock(address(nft), 7, unlockAt, NEVER, p);
     }
 
     /// @dev Asking wrapped OKB for ownerOf runs its deposit fallback, which must not eat the caller's gas.
@@ -733,10 +838,9 @@ contract PQLockVaultTest is Test {
         (bool ok,) = address(w).call{value: AMT}("");
         assertTrue(ok);
         w.approve(address(vault), AMT);
-        bytes32 slhPk = _sign(1, 0).slhDsaPk;
-        PQLockVault.Proof memory p = _sign(1, vault.lockDigest(address(this), address(w), AMT, unlockAt, slhPk));
+        PQLockVault.Proof memory p = _signLock(1, address(this), address(w), AMT, unlockAt);
         uint256 before = gasleft();
-        vault.lock(address(w), AMT, unlockAt, p);
+        vault.lock(address(w), AMT, unlockAt, NEVER, p);
         assertLt(before - gasleft(), 1_000_000);
     }
 
@@ -776,11 +880,10 @@ contract PQLockVaultTest is Test {
             ids[i] = _lockBy(who[i], address(nft), 7, unlockAt, uint8(i + 1));
         }
         nft.setInert(true);
-        bytes32 slhPk = _sign(1, 0).slhDsaPk;
-        PQLockVault.Proof memory p = _sign(1, vault.lockDigest(stranger, address(nft), 7, unlockAt, slhPk));
+        PQLockVault.Proof memory p = _signLock(1, stranger, address(nft), 7, unlockAt);
         vm.prank(stranger);
         vm.expectRevert(PQLockVault.NotAllowed.selector);
-        vault.lock(address(nft), 7, unlockAt, p);
+        vault.lock(address(nft), 7, unlockAt, NEVER, p);
         nft.setInert(false);
 
         vm.warp(unlockAt);
@@ -838,7 +941,7 @@ contract PQLockVaultTest is Test {
                 new bytes(lengths[i][0]), new bytes(lengths[i][1]), bytes32(uint256(1)), new bytes(lengths[i][2])
             );
             vm.expectRevert(i < 4 ? PQLockVault.BadMlDsaSignature.selector : PQLockVault.BadSlhDsaSignature.selector);
-            vault.lock(address(token), AMT, unlockAt, p);
+            vault.lock(address(token), AMT, unlockAt, NEVER, p);
         }
     }
 
@@ -868,17 +971,18 @@ contract PQLockVaultTest is Test {
         vault.setLockFee(1, treasury);
         vm.expectRevert(PQLockVault.NotAllowed.selector);
         vault.setLockFee(max + 1, treasury);
+        vm.expectRevert(PQLockVault.NotAllowed.selector);
+        vault.setLockFee(1, payable(address(0)));
         vault.setLockFee(max, treasury);
 
-        bytes32 slhPk = _sign(1, 0).slhDsaPk;
-        PQLockVault.Proof memory p = _sign(1, vault.lockDigest(dev, address(token), AMT, unlockAt, slhPk));
+        PQLockVault.Proof memory p = _signLock(1, dev, address(token), AMT, unlockAt);
         deal(dev, 10 ether);
         vm.startPrank(dev);
         vm.expectRevert(PQLockVault.WrongFee.selector);
-        vault.lock(address(token), AMT, unlockAt, p);
+        vault.lock(address(token), AMT, unlockAt, NEVER, p);
         vm.expectRevert(PQLockVault.WrongFee.selector);
-        vault.lock{value: max + 1}(address(token), AMT, unlockAt, p);
-        vault.lock{value: max}(address(token), AMT, unlockAt, p);
+        vault.lock{value: max + 1}(address(token), AMT, unlockAt, NEVER, p);
+        vault.lock{value: max}(address(token), AMT, unlockAt, NEVER, p);
         vm.stopPrank();
         assertEq(treasury.balance, max);
         assertEq(address(vault).balance, 0);
@@ -910,6 +1014,12 @@ contract PQLockVaultTest is Test {
         vm.prank(dev);
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, dev));
         vault.setLockFee(0, payable(dev));
+    }
+
+    function test_LimitsAreTheDocumentedOnes() public view {
+        assertEq(vault.PERMANENT(), type(uint64).max);
+        assertEq(vault.MAX_DURATION(), 36500 days);
+        assertEq(vault.MAX_LOCK_FEE(), 0.5 ether);
     }
 
     /// @dev Pins the external surface and bans code that could replace or destroy the vault.
@@ -944,9 +1054,11 @@ contract PQLockVaultTest is Test {
                 0x3333333333333333333333333333333333333333,
                 1000,
                 1_800_000_000,
-                bytes32(uint256(0x4444444444444444444444444444444444444444444444444444444444444444))
+                0x5555555555555555555555555555555555555555555555555555555555555555,
+                0x4444444444444444444444444444444444444444444444444444444444444444,
+                1_799_999_999
             ),
-            0x0c3dc829c6e18913d706ffcf27400b52fb3f6480714be7144d8e6510643ed21b
+            0x7268bfae34efeaad16b86bee92c1278279013f16e786ea9b5b366feeb5dec07e
         );
         assertEq(
             vault.extendDigest(7, 1_900_000_000, 1_799_999_999),
