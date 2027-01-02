@@ -1,5 +1,5 @@
-// node --env-file=.env scripts/mainnet.mjs <deploy [OWNER] | e2e VAULT | permanent VAULT | final TX... | seed VAULT [TOKEN...]>
-// deploy: builds the committed source from scratch, puts it on X Layer and compares the code there with the build. OWNER defaults to the deployer.
+// node --env-file=.env scripts/mainnet.mjs <deploy OWNER [--hot-owner] | e2e VAULT | permanent VAULT | final TX... | seed VAULT [TOKEN...]>
+// deploy: builds the committed source from scratch, puts it on X Layer and compares the code there with the build. OWNER can be the deployer itself only with --hot-owner.
 // e2e: real WOKB lock, checks the refusals, then the real unlock.
 // permanent: locks 0.0001 WOKB for good with both keys, then checks that a release with two valid signatures is refused.
 // final: waits until every given transaction sits in a finalized block, then reads its receipt again.
@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { createPublicClient, createWalletClient, http, parseAbi, parseEther, formatEther, decodeEventLog } from 'viem';
+import { createPublicClient, createWalletClient, http, parseAbi, parseEther, formatEther, decodeEventLog, isAddress, keccak256 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { xLayer } from 'viem/chains';
 import * as ml from 'xlayer-pqc/ml-dsa';
@@ -19,12 +19,16 @@ const account = privateKeyToAccount(process.env.DEPLOYER_PRIVATE_KEY);
 const pub = createPublicClient({ chain: xLayer, transport });
 const wallet = createWalletClient({ account, chain: xLayer, transport });
 const mined = async (label, hash) => {
-  const r = await pub.waitForTransactionReceipt({ hash });
+  const r = await pub.waitForTransactionReceipt({ hash, confirmations: 3 }); // the public RPC has nodes that lag a block
   if (r.status !== 'success') throw new Error(label + ' reverted: ' + hash);
   console.log(label, hash, 'block', r.blockNumber, 'gas', r.gasUsed);
   return r;
 };
 const [cmd, vault, ...tokens] = process.argv.slice(2);
+if (cmd === 'deploy') {
+  if (!isAddress(vault ?? '')) throw new Error('name the owner: deploy OWNER');
+  if (vault.toLowerCase() === account.address.toLowerCase() && !tokens.includes('--hot-owner')) throw new Error('that owner is the deployer, whose key sits in .env. Name another address, or add --hot-owner and hand the role over later');
+}
 const sh = (file, ...args) => execFileSync(file, args, { encoding: 'utf8' }).trim();
 const dirty = sh('git', 'status', '--porcelain', '--', 'src', 'lib', 'foundry.toml', 'remappings.txt');
 if (dirty) throw new Error('commit or undo these first, so the vault matches a commit:\n' + dirty);
@@ -39,7 +43,7 @@ if ((await pub.getChainId()) !== 196) throw new Error('not X Layer mainnet');
 console.log('account', account.address, formatEther(await pub.getBalance(account)), 'OKB');
 
 if (cmd === 'deploy') {
-  const owner = vault ?? account.address;
+  const owner = vault;
   const r = await mined('deploy', await wallet.deployContract({ abi, bytecode: bytecode.object, args: [owner] }));
   console.log('PQLockVault', r.contractAddress);
   await sameCode(r.contractAddress);
@@ -78,7 +82,15 @@ if (cmd === 'deploy') {
       slhDsaPk: slhPk, slhDsaSig: slh.toHex(slh.sign(s.secretKey, slh.fromHex(digest, 32))),
     };
   };
-  const deadline = () => BigInt(Math.floor(Date.now() / 1000) + 1800);
+  // Dates come from this computer. An RPC with a false clock could turn a short lock into a very long one.
+  const now = () => BigInt(Math.floor(Date.now() / 1000));
+  const deadline = () => now() + 1800n;
+  const PERMANENT = 2n ** 64n - 1n;
+  const mlHash = keccak256(ml.toHex(m.publicKey));
+  const lock = async (label, token, amount, until, fee) => {
+    const by = deadline();
+    return send(label, 'lock', [token, amount, until, by, await sign('lockDigest', [account.address, token, amount, until, mlHash, slhPk, by])], fee);
+  };
   const send = async (label, functionName, args, value) => {
     const { request } = await pub.simulateContract({ account, address: vault, abi, functionName, args, value });
     return mined(label, await wallet.writeContract(request));
@@ -93,7 +105,7 @@ if (cmd === 'deploy') {
     const all = await Promise.all(Array.from({ length: Number(count) }, (_, i) => read('getLock', [BigInt(i)])));
     const have = all.filter((l) => l.creator === account.address && !l.released).length;
     const fee = await read('lockFee');
-    const start = (await pub.getBlock()).timestamp;
+    const start = now();
     for (let i = have; i < 10; i++) {
       const token = tokens[i] ?? WOKB;
       let amount = parseEther('0.0002') + BigInt(i) * parseEther('0.00005');
@@ -102,10 +114,10 @@ if (cmd === 'deploy') {
       if (amount === 0n) throw new Error('the deployer holds none of ' + token);
       await mined('approve', await wallet.writeContract({ address: token, abi: erc20, functionName: 'approve', args: [vault, amount] }));
       const until = start + BigInt(8 + 2 * i) * 86400n;
-      const r = await send('LOCK ' + (i + 1), 'lock', [token, amount, until, await sign('lockDigest', [account.address, token, amount, until, slhPk])], fee);
+      const r = await lock('LOCK ' + (i + 1), token, amount, until, fee);
       const id = r.logs.filter((l) => l.address.toLowerCase() === vault.toLowerCase()).map((l) => decodeEventLog({ abi, ...l })).find((e) => e.eventName === 'Locked').args.id;
       const l = await read('getLock', [id]);
-      if (l.creator !== account.address || l.unlockTime !== until || l.released || l.amount === 0n) throw new Error('lock ' + id + ' is not what was asked for');
+      if (l.creator !== account.address || l.unlockTime !== until || l.mlDsaPkHash !== mlHash || l.slhDsaPk !== slhPk || l.released || l.amount === 0n) throw new Error('lock ' + id + ' is not what was asked for');
       console.log(`| ${id} | ${await pub.readContract({ address: token, abi: erc20, functionName: 'symbol' })} | ${l.amount} | ${new Date(Number(until) * 1000).toISOString()} | ${r.transactionHash} |`);
     }
     process.exit(0);
@@ -114,11 +126,11 @@ if (cmd === 'deploy') {
   await mined('wrap OKB', await wallet.writeContract({ address: WOKB, abi: erc20, functionName: 'deposit', value: amount }));
   await mined('approve', await wallet.writeContract({ address: WOKB, abi: erc20, functionName: 'approve', args: [vault, amount] }));
   const permanent = cmd === 'permanent';
-  const until = permanent ? await read('PERMANENT') : (await pub.getBlock()).timestamp + 90n;
-  const lr = await send('LOCK', 'lock', [WOKB, amount, until, await sign('lockDigest', [account.address, WOKB, amount, until, slhPk])], await read('lockFee'));
+  const until = permanent ? PERMANENT : now() + 90n;
+  const lr = await lock('LOCK', WOKB, amount, until, await read('lockFee'));
   const id = lr.logs.filter((l) => l.address.toLowerCase() === vault.toLowerCase()).map((l) => decodeEventLog({ abi, ...l })).find((e) => e.eventName === 'Locked').args.id;
   const made = await read('getLock', [id]);
-  if (made.token.toLowerCase() !== WOKB.toLowerCase() || made.amount !== amount || made.unlockTime !== until || made.slhDsaPk !== slhPk || made.released) throw new Error('the chain does not show the lock that was asked for');
+  if (made.token.toLowerCase() !== WOKB.toLowerCase() || made.amount !== amount || made.unlockTime !== until || made.mlDsaPkHash !== mlHash || made.slhDsaPk !== slhPk || made.released) throw new Error('the chain does not show the lock that was asked for');
   console.log('lock id', id, 'holds', formatEther(made.amount), 'WOKB, unlocks at', until);
   if (permanent) {
     const by = deadline();
@@ -145,4 +157,4 @@ if (cmd === 'deploy') {
   const after = await pub.readContract({ address: WOKB, abi: erc20, functionName: 'balanceOf', args: [account.address] });
   if (after - before !== amount || !(await read('getLock', [id])).released) throw new Error('post-condition failed');
   console.log('released', formatEther(after - before), 'WOKB, lock marked released');
-} else throw new Error('usage: deploy [OWNER] | e2e VAULT | permanent VAULT | final TX... | seed VAULT [TOKEN...]');
+} else throw new Error('usage: deploy OWNER [--hot-owner] | e2e VAULT | permanent VAULT | final TX... | seed VAULT [TOKEN...]');

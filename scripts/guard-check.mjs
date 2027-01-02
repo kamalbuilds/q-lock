@@ -5,7 +5,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } f
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 const V = 'src/PQLockVault.sol', P = 'src/PQVerifier.sol';
-const digest = (tag, from) => [V, new RegExp(`(${tag}_TAG, [^;]*?)${from}`), '$1'];
+const digest = (tag, from) => [V, new RegExp(`(\\b${tag}_TAG,\\s[^;]*?)${from}`), '$1'];
 const guards = [
   ['unlock time', 'test_RejectsUnlockBeforeTime', V, 'block.timestamp < l.unlockTime || ', ''],
   ['permanent never opens', 'test_PermanentLockNeverOpens', V, ' || l.unlockTime == PERMANENT) revert NotUnlockedYet', ') revert NotUnlockedYet'],
@@ -17,7 +17,8 @@ const guards = [
   ['real ML-DSA signature checked live', 'test_Live_RejectsBadSignatures', V, 'if (!PQVerifier.mlDsa65(proof.mlDsaPk, proof.mlDsaSig, digest)) revert BadMlDsaSignature();', ''],
   ['real SLH-DSA signature checked live', 'test_Live_ExtendWithPQSignatures', V, 'if (!PQVerifier.slhDsa128s(proof.slhDsaPk, proof.slhDsaSig, digest)) revert BadSlhDsaSignature();', ''],
   ['extend only moves later', 'test_CannotShortenOrOverflowTheLock', V, 'if (newUnlockTime <= l.unlockTime) revert BadUnlockTime();', ''],
-  ['keys proven at lock time', 'test_LockNeedsProofOfBothKeys', V, '_verify(lockDigest(msg.sender, token, amount, unlockTime, proof.slhDsaPk), proof);', ''],
+  ['keys proven at lock time', 'test_LockNeedsProofOfBothKeys', V, '_verify(lockDigest(msg.sender, token, amount, unlockTime, mlDsaPkHash, proof.slhDsaPk, deadline), proof);', ''],
+  ['ML-DSA key named in the lock message', 'test_MlDsaKeyCannotBeSwappedAtLockTime', ...digest('LOCK', 'mlDsaPkHash,\\s*')],
   ['registration bound to creator', 'test_CopiedProofCannotRegisterTheKeyForAnotherWallet', ...digest('LOCK', 'creator,\\s*')],
   ['release bound to chain', 'test_SignatureIsBoundToVaultAndChain', ...digest('UNLOCK', 'block\\.chainid,\\s*')],
   ['release bound to vault', 'test_SignatureIsBoundToVaultAndChain', ...digest('UNLOCK', 'address\\(this\\),\\s*')],
@@ -26,7 +27,19 @@ const guards = [
   ['release used once', 'test_PartialReleaseFreesCappedTokenAndCannotReplay', ...digest('UNLOCK', 'l\\.amount,\\s*')],
   ['extend voids old releases', 'test_ExtendVoidsOldReleases', ...digest('UNLOCK', 'l\\.unlockTime,\\s*')],
   ['release voids old extends', 'test_PartialReleaseVoidsAnUnusedExtend', ...digest('EXTEND', 'l\\.amount,\\s*')],
-  ['requests expire', 'test_FailedExtendCannotBeReplayedAfterItsDeadline', V, 'if (block.timestamp > deadline) revert Expired();', ''],
+  ['lock requests expire', 'test_FailedLockCannotBeReplayedAfterItsDeadline', V, /(function lock\([\s\S]*?)if \(block\.timestamp > deadline\) revert Expired\(\);/, '$1'],
+  ['lock deadline is signed', 'test_FailedLockCannotBeReplayedAfterItsDeadline', ...digest('LOCK', ',\\s*deadline')],
+  ['extend and release requests expire', 'test_FailedExtendCannotBeReplayedAfterItsDeadline', V, /(function _open\([\s\S]*?)if \(block\.timestamp > deadline\) revert Expired\(\);/, '$1'],
+  ['extend bound to lock id', 'test_ExtendForOneLockDoesNotMoveAnother', ...digest('EXTEND', '\\bid,\\s*')],
+  ['extend refuses milliseconds', 'test_CannotShortenOrOverflowTheLock', V, '_checkUnlockTime(newUnlockTime);', ''],
+  ['re-entry on extend', 'test_HostileTokenCannotExtendDuringARelease', V, /(function extend\([^{]*?)nonReentrant/, '$1'],
+  ['recipient is somebody', 'test_RecipientCannotBeNobodyOrTheVault', V, 'to == address(0) || ', ''],
+  ['recipient is not the vault', 'test_RecipientCannotBeNobodyOrTheVault', V, ' || to == address(this)', ''],
+  ['tokens have to arrive', 'test_NothingArrivingMakesNoLock', V, 'if (received == 0) revert NothingReceived();', ''],
+  ['an NFT has to arrive', 'test_NothingArrivingMakesNoLock', V, 'if (IERC721(token).ownerOf(tokenId) != address(this)) revert NothingReceived();', ''],
+  ['rounding goes against the released lock', 'testFuzz_CutBalanceIsSharedFairlyToTheLastUnit', V, 'Math.Rounding.Ceil', 'Math.Rounding.Floor'],
+  ['longest lock is 100 years', 'test_LimitsAreTheDocumentedOnes', V, '36500 days', '36501 days'],
+  ['fee receiver is somebody', 'test_FeeIsZeroByDefaultCappedAndPaidByNewLocksOnly', V, ' || recipient == address(0)', ''],
   ['extend deadline is signed', 'test_FailedExtendCannotBeReplayedAfterItsDeadline', ...digest('EXTEND', ', deadline')],
   ['release deadline is signed', 'test_FailedReleaseCannotBeReplayedAfterItsDeadline', ...digest('UNLOCK', ', deadline')],
   ['digests match the offchain ones', 'test_DigestsMatchTheOnesSignedOffchain', V, 'PQLockVault.extend.v1', 'PQLockVault.extend.v2'],

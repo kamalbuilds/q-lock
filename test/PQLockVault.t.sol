@@ -8,28 +8,21 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {PQLockVault} from "../src/PQLockVault.sol";
 import {PQVerifier} from "../src/PQVerifier.sol";
 
-interface VmRpc {
-    function rpc(string calldata urlOrAlias, string calldata method, string calldata params)
-        external
-        returns (bytes memory);
-    function toString(bytes calldata value) external pure returns (string memory);
-    function toString(address value) external pure returns (string memory);
-}
+/// @dev Foundry's EVM has no X Layer precompiles. This one repeats what the live ones answered when the test asked
+/// them, and refuses any input nobody asked about. The test asks, not this contract, so a silent RPC cannot pass for
+/// a bad signature.
+contract RecordedPrecompile {
+    mapping(bytes32 inputHash => uint256 answerPlusOne) private answers;
 
-/// @dev Foundry's EVM has no X Layer precompiles. This forwards each call to the live mainnet one.
-contract LivePrecompile {
     fallback(bytes calldata input) external returns (bytes memory) {
-        VmRpc vm = VmRpc(0x7109709ECfa91a80626fF3989D68f67F5b1DD12D);
-        return vm.rpc(
-            "xlayer",
-            "eth_call",
-            string.concat('[{"to":"', vm.toString(address(this)), '","data":"', vm.toString(input), '"},"latest"]')
-        );
+        uint256 answer = answers[keccak256(input)];
+        require(answer != 0, "nobody asked the live precompile about this input");
+        return abi.encode(answer - 1);
     }
 }
 
 /// @dev Accepts a signature that starts with keccak256(key, digest). Bound to key and message like a real one, so
-/// tests of the vault's logic need no RPC. Tests named Live use real signatures and the real precompiles.
+/// tests of the vault's logic need no RPC. Tests named Live use real signatures and the answers of the real precompiles.
 contract LocalPrecompile {
     fallback(bytes calldata input) external returns (bytes memory) {
         if (input.length == 64 + 7856) return abi.encode(bytes32(input[64:96]) == keccak256(input[:64]));
@@ -286,9 +279,22 @@ contract PQLockVaultTest is Test {
 
     function _goLive() internal {
         live = true;
-        _precompiles(type(LivePrecompile).runtimeCode);
-        vm.allowCheatcodes(PQVerifier.ML_DSA_65);
-        vm.allowCheatcodes(PQVerifier.SLH_DSA_128S);
+        _precompiles(type(RecordedPrecompile).runtimeCode);
+    }
+
+    /// @dev Asks X Layer about both signatures and records the answers.
+    function _ask(bytes32 digest, PQLockVault.Proof memory p) internal {
+        bytes memory ml = abi.encodePacked(p.mlDsaPk, p.mlDsaSig, digest);
+        bytes memory slh = abi.encodePacked(p.slhDsaPk, digest, p.slhDsaSig);
+        string[] memory c = new string[](6);
+        (c[0], c[1]) = ("node", "scripts/ask.mjs");
+        (c[2], c[3]) = (vm.toString(PQVerifier.ML_DSA_65), vm.toString(ml));
+        (c[4], c[5]) = (vm.toString(PQVerifier.SLH_DSA_128S), vm.toString(slh));
+        bytes memory out = vm.ffi(c);
+        require(out.length == 64, string(out));
+        (uint256 a, uint256 b) = abi.decode(out, (uint256, uint256));
+        vm.store(PQVerifier.ML_DSA_65, keccak256(abi.encode(keccak256(ml), 0)), bytes32(a + 1));
+        vm.store(PQVerifier.SLH_DSA_128S, keccak256(abi.encode(keccak256(slh), 0)), bytes32(b + 1));
     }
 
     function _sign(uint8 seed, bytes32 digest) internal returns (PQLockVault.Proof memory p) {
@@ -296,6 +302,7 @@ contract PQLockVaultTest is Test {
             string[] memory c = new string[](5);
             (c[0], c[1], c[2], c[3], c[4]) = ("node", "scripts/sign.mjs", vm.toString(seed), vm.toString(digest), "1");
             (p.mlDsaPk, p.mlDsaSig, p.slhDsaPk, p.slhDsaSig) = abi.decode(vm.ffi(c), (bytes, bytes, bytes32, bytes));
+            if (digest != 0) _ask(digest, p); // zero means only the keys are wanted
             return p;
         }
         bytes memory pk = new bytes(1952);
@@ -376,14 +383,18 @@ contract PQLockVaultTest is Test {
         _goLive();
         uint256 id = _lock(unlockAt);
         vm.warp(unlockAt);
-        PQLockVault.Proof memory good = _signUnlock(1, id, dev, AMT);
+        bytes32 digest = vault.unlockDigest(id, dev, AMT, NEVER);
+        PQLockVault.Proof memory good = _sign(1, digest);
         PQLockVault.Proof memory p = abi.decode(abi.encode(good), (PQLockVault.Proof));
         p.mlDsaSig[100] ^= 0x01;
+        _ask(digest, p);
         vm.prank(dev); // the creator's ECDSA key gets no special treatment
         _refused(PQLockVault.BadMlDsaSignature.selector, id, dev, AMT, p);
         p.mlDsaSig = good.mlDsaSig;
         p.slhDsaSig[100] ^= 0x01;
+        _ask(digest, p);
         _refused(PQLockVault.BadSlhDsaSignature.selector, id, dev, AMT, p);
+        _ask(vault.unlockDigest(id, safe, AMT, NEVER), good);
         _refused(PQLockVault.BadMlDsaSignature.selector, id, safe, AMT, good); // redirecting the payout
         vault.unlock(id, dev, AMT, NEVER, good);
     }
@@ -392,9 +403,11 @@ contract PQLockVaultTest is Test {
         _goLive();
         uint256 id = _lock(unlockAt);
         uint64 later = unlockAt + 30 days;
-        PQLockVault.Proof memory p = _sign(1, vault.extendDigest(id, later, NEVER));
+        bytes32 digest = vault.extendDigest(id, later, NEVER);
+        PQLockVault.Proof memory p = _sign(1, digest);
         bytes1 b = p.slhDsaSig[100];
         p.slhDsaSig[100] = b ^ 0x01;
+        _ask(digest, p);
         vm.expectRevert(PQLockVault.BadSlhDsaSignature.selector);
         vault.extend(id, later, NEVER, p);
         p.slhDsaSig[100] = b;

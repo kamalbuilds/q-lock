@@ -42,8 +42,8 @@ const over = { [vault]: { code }, [WOKB]: { stateDiff: { [bal]: word(amount), [a
 const m = ml.keygenFromSeed(new Uint8Array(randomBytes(32)));
 const s = slh.keygenFromSeed(new Uint8Array(randomBytes(48)));
 const until = (await pub.getBlock()).timestamp + 86400n;
-const digest = lockDigest(vault, [from, WOKB, amount, until, slh.toHex(s.publicKey)]);
-const lock = data('lock', [WOKB, amount, until, { mlDsaPk: ml.toHex(m.publicKey), mlDsaSig: ml.toHex(ml.sign(m.secretKey, ml.fromHex(digest, 32))), slhDsaPk: slh.toHex(s.publicKey), slhDsaSig: slh.toHex(slh.sign(s.secretKey, slh.fromHex(digest, 32))) }]);
+const digest = lockDigest(vault, [from, WOKB, amount, until, keccak256(ml.toHex(m.publicKey)), slh.toHex(s.publicKey), until]);
+const lock = data('lock', [WOKB, amount, until, until, { mlDsaPk: ml.toHex(m.publicKey), mlDsaSig: ml.toHex(ml.sign(m.secretKey, ml.fromHex(digest, 32))), slhDsaPk: slh.toHex(s.publicKey), slhDsaSig: slh.toHex(slh.sign(s.secretKey, slh.fromHex(digest, 32))) }]);
 // The real precompiles, called by the vault itself: a good pair of signatures locks, a spoiled one must not.
 const cut = lock.length / 2; // lands inside the SLH-DSA signature
 const spoiled = lock.slice(0, cut) + (lock[cut] === '0' ? '1' : '0') + lock.slice(cut + 1);
