@@ -3,14 +3,16 @@ import { join } from "node:path";
 import type { ReactNode } from "react";
 import { ImageResponse } from "next/og";
 import { readLogo } from "@/lib/market";
-import type { Address } from "viem";
+import type { Address, Hex } from "viem";
 import type { LockState } from "./proof";
+import { platePaths } from "./key-plate";
 import { Mark } from "./padlock";
 import { SHACKLE, SWING, TONE, type LockKind } from "./token-icon";
 
 export const OG = { width: 1200, height: 630 };
 const INK = "#f4f5f6";
 export const MUTED = "#a3aab2";
+export const SITE = new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://qlock-xlayer.vercel.app").host;
 
 const load = (f: string) => readFile(join(process.cwd(), "app/components/fonts", f));
 const fonts = async () => {
@@ -66,6 +68,26 @@ export async function ogImage(children: ReactNode, foot: string) {
     { ...OG, fonts: await fonts() },
   );
 }
+
+/** The lock's public key along the bottom edge, every byte of it. No two cards share this strip. */
+export function OgKey({ hex }: { hex: Hex }) {
+  const { rows, paths } = platePaths(hex, 163);
+  return (
+    <svg width={1088} height={(1088 * rows) / 163} viewBox={`0 -.4 163 ${rows}`}>
+      {paths.map(({ d, opacity }) => (
+        <path key={opacity} d={d} fill="none" stroke={TONE.quantum} strokeWidth=".72" opacity={opacity} />
+      ))}
+    </svg>
+  );
+}
+
+/** One line in place of a proof that cannot be drawn. */
+export const OgPlain = ({ title, line }: { title: string; line: string }) => (
+  <div style={{ display: "flex", flexDirection: "column" }}>
+    <div style={{ display: "flex", fontSize: 128, fontWeight: 800, letterSpacing: -5, lineHeight: 1 }}>{title}</div>
+    <div style={{ display: "flex", fontSize: 32, color: MUTED, marginTop: 32 }}>{line}</div>
+  </div>
+);
 
 /** Label and value pairs along the bottom of a card. */
 export const OgFacts = ({ facts }: { facts: [string, string][] }) => (

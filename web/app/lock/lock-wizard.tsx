@@ -517,7 +517,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
             <div className="min-w-0 flex-1">
               <p className="truncate text-base leading-5 font-semibold">{face?.symbol ?? "Your token"}</p>
               <p className="mt-1 text-[40px] leading-11 font-bold tracking-[-0.02em] text-ice">{share === null ? (kind === "position" && what ? "LP" : "0%") : fmtPercent(share)}</p>
-              <p className="truncate text-xs leading-4 text-ink-2">{what ?? "Pick a token to start"}</p>
+              <p className="truncate text-xs leading-4 text-ink-2">{what ?? (face ? "No amount yet" : "Pick a token to start")}</p>
             </div>
           </div>
           <div className="mt-5">
@@ -555,8 +555,8 @@ function Locked({ done, file }: { done: Done; file: { name: string; text: string
   const { what, face, proofPath, text } = done;
   const url = `${window.location.origin}${proofPath}`;
   return (
-    <section className="mx-auto max-w-2xl" role="status">
-      <div className="rounded-panel bg-ice-panel p-5 md:p-8">
+    <section className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_368px]" role="status">
+      <div className="self-start rounded-panel bg-ice-panel p-5 md:p-8">
         <div className="flex items-center gap-5 md:gap-8">
           <LockedToken address={face?.address ?? null} symbol={face?.symbol} kind="quantum" state="locked" size={104} />
           <div className="min-w-0">
@@ -570,8 +570,9 @@ function Locked({ done, file }: { done: Done; file: { name: string; text: string
           <KeyPlate hex={done.key} tone="quantum" label="The public key of this lock, 1,952 bytes drawn as 1,952 cells" />
         </div>
       </div>
-      {done.tax && <p className="mt-4 text-warn">{done.tax}</p>}
-      <p className="mt-6 text-base leading-6 font-semibold">Show your holders. That is what the lock is for.</p>
+      <div>
+      {done.tax && <p className="mb-4 text-warn">{done.tax}</p>}
+      <p className="text-base leading-6 font-semibold">Show your holders. That is what the lock is for.</p>
       <div className="mt-3 grid grid-cols-2 gap-2">
         <a className="btn btn-primary btn-lg" href={postUrl(text, url)} target="_blank" rel="noopener noreferrer">
           <XLogo size={18} weight="bold" aria-hidden="true" /> Post on X
@@ -599,6 +600,7 @@ function Locked({ done, file }: { done: Done; file: { name: string; text: string
             {file && <SaveAgain file={file} />}
           </>
         )}
+      </div>
       </div>
     </section>
   );

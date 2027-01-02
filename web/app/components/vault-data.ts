@@ -45,6 +45,12 @@ const readSigned = (hash: Hex, lock: { mlDsaPkHash: Hex; creator: Address }, vau
     (e) => (console.error("lock transaction", hash, e), null),
   );
 
+/** The public key that opens a lock, from the transaction that made it. */
+export const readLockKey = async (lock: LockInfo, vault: Address): Promise<Hex | null> => {
+  const tx = await findLockTx(client, lock, vault).catch(() => null);
+  return tx && ((await readSigned(tx, lock, vault))?.publicKey ?? null);
+};
+
 /** Where to read the vault's verified source, or null unless Sourcify confirms a match. Next keeps the answer for 10 minutes. */
 export async function verifiedSource(vault: Address): Promise<string | null> {
   try {

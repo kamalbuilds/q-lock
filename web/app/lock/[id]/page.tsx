@@ -5,7 +5,9 @@ import { SiteFooter, SiteHeader } from "../../components/header";
 import { ReleasePanel } from "./release-panel";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
-  return { title: `Lock ${(await params).id.slice(0, 20)}`, description: "A lock in the Q-Lock vault on X Layer. Only its post-quantum key file can open it." };
+  const title = `Lock ${(await params).id.slice(0, 20)}`;
+  const description = "A lock in the Q-Lock vault on X Layer. Only its post-quantum key can open it.";
+  return { title, description, openGraph: { title, description, siteName: "Q-Lock", type: "website" }, twitter: { card: "summary_large_image", title, description } };
 }
 
 async function Body({ params }: { params: Promise<{ id: string }> }) {

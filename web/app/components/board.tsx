@@ -35,7 +35,7 @@ function Lead({ board }: { board: BoardData }) {
   return (
     <div className="flex h-full flex-col rounded-panel bg-ice-panel p-4 md:p-6">
       <div className="flex items-start gap-4 md:gap-6">
-        <LockedToken address={null} kind="quantum" state={open ? "not_locked" : "locked"} size={72} empty={<Plus size={28} weight="bold" className="text-ice" />} />
+        <LockedToken address={null} kind="quantum" state="not_locked" size={72} empty={<Plus size={28} weight="bold" className="text-ice" />} />
         <div className="min-w-0">
           <h3 className="text-xl leading-6 font-bold text-ice md:text-[32px] md:leading-9 md:tracking-[-0.02em]">{open ? "The first post-quantum spot is open" : "Lock yours with a post-quantum key"}</h3>
           <p className="mt-2 text-ink-2 md:text-base md:leading-6">An ordinary lock opens for whoever holds the dev&apos;s wallet. A Q-Lock opens only with a separate key file, and X Layer itself checks it.</p>

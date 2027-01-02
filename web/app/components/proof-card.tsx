@@ -107,7 +107,7 @@ function LockRow({ v, scan, now, url, price }: { v: LockView; scan: TokenScan; n
         )}
       </div>
       <div className="flex gap-4 lg:flex-col lg:items-end lg:gap-0">
-        {v.tx && <Out href={txUrl(v.tx)}>Lock transaction</Out>}
+        {v.tx && <Out href={txUrl(v.tx)}>Transaction</Out>}
         {v.pink && <Out href={explorerUrl(PINKLOCK)}>PinkLock</Out>}
         {text && <Out href={postUrl(text, url)}>Post</Out>}
       </div>
@@ -150,13 +150,13 @@ function Term({ made, opens, now }: { made: bigint; opens: bigint; now: bigint }
 }
 
 /** The thing that opens the lock, drawn. This is the part no market page has. */
-function TheKey({ lock, token, symbol }: { lock: LockView; token: string; symbol: string }) {
+function TheKey({ lock, token, symbol, part }: { lock: LockView; token: string; symbol: string; /** the share it holds, when other locks hold the rest */ part: string | null }) {
   if (!lock.pq) {
     const owner = lock.pink!.owner.toLowerCase() as Hex;
     return (
       <section aria-labelledby="key" className="rounded-panel bg-panel p-4 md:p-6">
         <h2 id="key" className="text-xl font-bold">
-          One wallet opens this lock
+          {part ? `One wallet opens ${part}` : "One wallet opens this lock"}
         </h2>
         <p className="mt-1 max-w-xl text-ink-2">On the date, whoever controls the wallet below takes the tokens. That is the dev, or anyone who got hold of the dev&apos;s seed phrase.</p>
         <div className="mt-5">
@@ -181,7 +181,7 @@ function TheKey({ lock, token, symbol }: { lock: LockView; token: string; symbol
     <section aria-labelledby="key" className="rounded-panel bg-ice-panel p-4 md:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <h2 id="key" className="text-xl font-bold text-ice">
-          {lock.permanent ? "Not even this key opens it" : "Only this key opens it"}
+          {lock.permanent ? `Not even this key opens ${part ?? "it"}` : `Only this key opens ${part ?? "it"}`}
         </h2>
         {signed && <p className="text-ink-2">ML-DSA-65 public key, {bytesOf(signed.publicKey)} bytes</p>}
       </div>
@@ -316,7 +316,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
 
         {main && (
           <div className="mt-10">
-            <TheKey lock={main} token={address} symbol={tag} />
+            <TheKey lock={main} token={address} symbol={tag} part={total > 1 ? `the ${fmtPercent(percentOf(main.amount, BigInt(scan.totalSupply.value?.raw ?? 0)))}` : null} />
           </div>
         )}
 

@@ -50,7 +50,7 @@ export function SiteFooter() {
         <Suspense fallback={<span className="skeleton h-3 w-40" />}>
           <ReadAt />
         </Suspense>
-        <span className="lg:mr-auto">Market data: OKX and GeckoTerminal</span>
+        <span className="lg:mr-auto">Prices: OKX and GeckoTerminal</span>
         <span className="basis-full lg:hidden" />
         <a className={out} href="https://github.com/kamalbuilds/q-lock/blob/master/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">
           How it works

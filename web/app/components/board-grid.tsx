@@ -62,9 +62,9 @@ function Tile({ r, rank, big = false, span = "" }: { r: BoardRow; rank: number; 
           )}
         </p>
         <div className="mt-3 flex min-h-8 items-center justify-between gap-2">
-          <span className={`inline-flex min-w-0 items-center gap-1 text-xs leading-4 font-medium ${quantum ? "text-ice" : "text-steel"}`}>
-            {quantum ? <ShieldCheck size={14} weight="fill" className="shrink-0" aria-hidden="true" /> : <Key size={14} weight="fill" className="shrink-0" aria-hidden="true" />}
-            {mixed ? "Two kinds of key" : quantum ? "Post-quantum key only" : "Opens with wallet key"}
+          <span className={`inline-flex min-w-0 items-center gap-1 text-xs leading-4 font-medium ${r.quantum > 0 ? "text-ice" : "text-steel"}`}>
+            {r.quantum > 0 ? <ShieldCheck size={14} weight="fill" className="shrink-0" aria-hidden="true" /> : <Key size={14} weight="fill" className="shrink-0" aria-hidden="true" />}
+            {mixed ? `${fmtPercent(r.quantum)} needs a post-quantum key` : quantum ? "Post-quantum key only" : "Opens with wallet key"}
           </span>
           <a className="btn btn-secondary relative z-1 !min-h-8 !px-3 group-hover:bg-line-strong max-md:hidden" href={okxBuyUrl(r.token)} target="_blank" rel="noopener noreferrer" aria-label={`Buy ${name} on OKX DEX, opens in a new tab`}>
             Buy

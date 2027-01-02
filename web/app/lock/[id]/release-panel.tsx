@@ -164,9 +164,31 @@ export function ReleasePanel({ id }: { id: string }) {
       : early
         ? `Opens on ${fmtDate(isoOf(lock.unlockTime))}, and only with its key file.`
         : "The date has passed. The key file can open it now.";
-  const url = `${window.location.origin}${lock.isNFT ? `/lock/${lock.id}` : `/t/${lock.token}`}`;
+  const url = `${window.location.origin}/lock/${lock.id}`;
   const text = `${what} locked in Q-Lock ${lock.permanent ? "for good" : `until ${fmtDate(isoOf(lock.unlockTime))}`}. Opens only with a post-quantum key. A stolen wallet key can't.`;
 
+  const actions = (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {!lock.isNFT && (
+            <Link className="btn btn-secondary" href={`/t/${lock.token}`}>
+              Public proof
+            </Link>
+          )}
+          {!lock.released && (
+            <>
+              <a className="btn btn-secondary" href={postUrl(text, url)} target="_blank" rel="noopener noreferrer">
+                <XLogo size={16} weight="bold" aria-hidden="true" /> Post on X
+              </a>
+              <a className="btn btn-secondary" href={telegramUrl(text, url)} target="_blank" rel="noopener noreferrer">
+                <TelegramLogo size={16} weight="fill" aria-hidden="true" /> Telegram
+              </a>
+              <button type="button" className="btn btn-secondary" onClick={() => copyText(url, "Link")}>
+                <LinkSimple size={16} aria-hidden="true" /> Copy link
+              </button>
+            </>
+          )}
+        </div>
+  );
   return (
     <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_400px]">
       <section aria-labelledby="lock-title" className="min-w-0">
@@ -225,26 +247,7 @@ export function ReleasePanel({ id }: { id: string }) {
             </div>
           ))}
         </dl>
-        <div className="flex flex-wrap gap-2 py-4">
-          {!lock.isNFT && (
-            <Link className="btn btn-secondary" href={`/t/${lock.token}`}>
-              Public proof
-            </Link>
-          )}
-          {!lock.released && (
-            <>
-              <a className="btn btn-secondary" href={postUrl(text, url)} target="_blank" rel="noopener noreferrer">
-                <XLogo size={16} weight="bold" aria-hidden="true" /> Post on X
-              </a>
-              <a className="btn btn-secondary" href={telegramUrl(text, url)} target="_blank" rel="noopener noreferrer">
-                <TelegramLogo size={16} weight="fill" aria-hidden="true" /> Telegram
-              </a>
-              <button type="button" className="btn btn-secondary" onClick={() => copyText(url, "Link")}>
-                <LinkSimple size={16} aria-hidden="true" /> Copy link
-              </button>
-            </>
-          )}
-        </div>
+        {(canOpen || result) && actions}
       </section>
 
       <aside aria-label="Release" className={`min-w-0 rounded-panel bg-panel lg:sticky lg:top-24 lg:self-start ${canOpen || result ? "max-lg:order-first" : ""}`}>
@@ -328,6 +331,9 @@ export function ReleasePanel({ id }: { id: string }) {
         <div className="p-4 md:p-6">
           <h2 className="text-base font-semibold">{head}</h2>
           <p className="mt-1 text-ink-2">{early ? `The release form opens here on ${fmtDate(isoOf(lock.unlockTime))}. It asks for the key file made with this lock.` : note}</p>
+          {/* eslint-disable-next-line @next/next/no-img-element -- the real share image, drawn by our own route */}
+          <img src={`/lock/${lock.id}/opengraph-image`} alt="The card that shows up when this lock is shared" width={1200} height={630} className="mt-4 aspect-[1200/630] h-auto w-full rounded-control bg-ground" />
+          {actions}
         </div>
       )}
       </aside>
