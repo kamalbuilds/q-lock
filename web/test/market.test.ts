@@ -85,6 +85,27 @@ test("when the list call is refused, rows keep what the pool listing said, then 
   }
 });
 
+test("a silent OKX does not hold the list back", async (t) => {
+  const real = globalThis.fetch;
+  let asked!: () => void;
+  const okxAsked = new Promise<void>((done) => (asked = done));
+  globalThis.fetch = (async (input: string) => {
+    if (new URL(input).hostname !== "web3.okx.com") return new Response("", { status: 429 });
+    asked();
+    return new Promise(() => {});
+  }) as typeof fetch;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const list = readListed([nth(700), nth(701)]);
+    await okxAsked;
+    await new Promise(setImmediate);
+    t.mock.timers.tick(3000);
+    assert.equal((await list).size, 0);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 test("one token comes from OKX, and an empty OKX page is not remembered", async () => {
   let up = false;
   const restore = upstream(() => up);

@@ -169,6 +169,8 @@ export function listedOfPools(pages: (Record<string, unknown> | null)[]): Map<Ad
 
 /** How many tokens OKX is asked for when GeckoTerminal is silent: it stops answering at about 15. */
 const OKX_AT_MOST = 12;
+/** And this long for all of them: the board, and the wizard's list of coins behind it, must not wait for a silent source. */
+const OKX_MS = 3000;
 
 /**
  * Any number of tokens, the same source for each of them whatever its place in the list.
@@ -179,15 +181,20 @@ export async function readListed(addresses: Address[], known: Map<Address, Liste
   const found = await Promise.all(chunks.map((part) => getJson(`${GECKO}/networks/${NETWORK}/tokens/multi/${part.map((a) => a.toLowerCase()).join(",")}?include=top_pools`, 60)));
   const out = new Map(found.flatMap((d) => [...parseListed(d)]));
   for (const a of addresses) if (!out.has(a) && known.has(a)) out.set(a, known.get(a)!);
-  await Promise.all(
+  let open = true;
+  const okx = Promise.all(
     addresses
       .filter((a) => !out.get(a)?.priceUsd)
       .slice(0, OKX_AT_MOST)
       .map(async (a) => {
         const m = fromOkx(await okxInfo(a));
-        if (m) out.set(a, { ...{ openedAt: null, pool: null, buys24h: null, sells24h: null, ...out.get(a) }, ...m });
+        if (m && open) out.set(a, { ...{ openedAt: null, pool: null, buys24h: null, sells24h: null, ...out.get(a) }, ...m });
       }),
   );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([okx, new Promise((done) => (timer = setTimeout(done, OKX_MS)))]);
+  clearTimeout(timer);
+  open = false;
   return out;
 }
 

@@ -47,8 +47,10 @@ function start() {
       addOption({ id, name, icon: null, provider });
       if (id === last) void resume(provider, id);
     };
-    // one that announced itself is already listed, sometimes under another provider object
-    if (!state.options.some((o) => /okx|okex/i.test(o.id))) inject("okx-injected", "OKX Wallet", w.okxwallet);
+    // one that announced itself is already listed, sometimes under another provider object and always under another name
+    const okx = state.options.find((o) => /okx|okex/i.test(o.id));
+    if (!okx) inject("okx-injected", "OKX Wallet", w.okxwallet);
+    else if (last === "okx-injected") void resume(okx.provider, okx.id);
     inject("injected", "Browser wallet", w.ethereum);
   }, 300);
 }
@@ -87,15 +89,14 @@ function adopt(provider: EIP1193Provider, account: Address, id: string) {
   });
 }
 
-/** Goes up whenever the user connects or disconnects, so a slow resume cannot overrule them. */
-let intent = 0;
+/** Set once the user connects or disconnects. From then on no resume, slow or late, may overrule them. */
+let chosen = false;
 
 /** Picks up a wallet used before without opening it. */
 async function resume(provider: EIP1193Provider, id: string) {
-  const asked = intent;
   try {
     const [account] = (await provider.request({ method: "eth_accounts" })) as Address[];
-    if (account && !state.wallet && asked === intent) adopt(provider, account, id);
+    if (account && !state.wallet && !chosen) adopt(provider, account, id);
   } catch {
     // a locked wallet: the connect button is still there
   }
@@ -116,7 +117,7 @@ export async function ensureXLayer(p: EIP1193Provider) {
 }
 
 export async function connect(o: WalletOption) {
-  intent++;
+  chosen = true;
   const [account] = (await o.provider.request({ method: "eth_requestAccounts" })) as Address[];
   if (!account) throw new Error("The wallet did not share an account.");
   await ensureXLayer(o.provider);
@@ -124,7 +125,7 @@ export async function connect(o: WalletOption) {
 }
 
 export const disconnect = () => {
-  intent++;
+  chosen = true;
   remember(null);
   set({ wallet: null });
 };

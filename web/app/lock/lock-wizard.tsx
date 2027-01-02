@@ -14,6 +14,7 @@ import { sealKeyFile } from "@/lib/vault/keyfile";
 import { createSeeds, publicKeys, wipe, type PublicKeys, type Seeds } from "@/lib/vault/keys";
 import { buildProof } from "@/lib/vault/proof";
 import { readLock, readLockFee } from "@/lib/vault/read";
+import { plainAmount } from "../components/amount";
 import { shortAddress, txUrl } from "../components/address";
 import { ConnectButton } from "../components/connect";
 import { fmtAmount, fmtDate, fmtPercent, fmtUsd } from "../components/format";
@@ -173,15 +174,16 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   const quote = market && market.address === address ? market.market : null;
 
   const amount = useMemo(() => {
-    if (!token || !amountText.trim()) return null;
+    const plain = plainAmount(amountText);
+    if (!token || plain === null) return null;
     try {
-      const v = parseUnits(amountText.trim(), token.decimals);
+      const v = parseUnits(plain, token.decimals);
       return v > 0n ? v : null;
     } catch {
       return null;
     }
   }, [token, amountText]);
-  const amountError = token && amountText.trim() ? (amount === null ? "Enter a number above zero." : wallet && amount > token.balance ? `This wallet holds ${fmtAmount(token.balance, token.decimals)} ${token.symbol}.` : null) : null;
+  const amountError = token && amountText.trim() ? (amount === null ? (amountText.includes(",") ? "Write it without thousands separators, like 500000 or 0.5." : "Enter a number above zero.") : wallet && amount > token.balance ? `This wallet holds ${fmtAmount(token.balance, token.decimals)} ${token.symbol}.` : null) : null;
 
   // The unlock time is fixed when the user presses Lock, so presets count from that moment.
   const unlockTimeAt = (at: bigint): bigint | null => {
