@@ -4,7 +4,7 @@
 
 Live app: https://qlock-xlayer.vercel.app
 
-![Proof page for a token with 20% of supply locked](docs/img/proof.png)
+![IMOK on Q-Lock: 20.0% of supply locked on PinkLock until 31 Jan 2027, 3.18% free in the locking wallet](docs/img/proof.png)
 
 ## The problem
 
