@@ -7,3 +7,6 @@ export function plainAmount(text: string): string | null {
   if (!/^(\d+([.,]\d*)?|[.,]\d+)$/.test(t) || /^[1-9]\d{0,2},\d{3}$/.test(t)) return null;
   return t.replace(",", ".");
 }
+
+/** A plain amount with separators, for reading only: 5000000.25 as 5,000,000.25. */
+export const grouped = (plain: string) => plain.replace(/^\d+/, (n) => n.replace(/\B(?=(\d{3})+$)/g, ","));

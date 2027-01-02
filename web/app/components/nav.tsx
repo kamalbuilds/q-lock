@@ -19,6 +19,9 @@ export function TopNav() {
           {t.label}
         </Link>
       ))}
+      <Link href="/how" aria-current={path === "/how" ? "page" : undefined} className={`inline-flex min-h-11 items-center text-sm font-semibold hover:text-ink max-lg:hidden ${path === "/how" ? "text-ink" : "text-ink-3"}`}>
+        How it works
+      </Link>
     </nav>
   );
 }

@@ -2,26 +2,26 @@
 
 import { ArrowSquareOut, CheckCircle, LinkSimple, TelegramLogo, WarningCircle, XLogo } from "@phosphor-icons/react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { erc20Abi, formatUnits, getAddress, isAddress, keccak256, parseUnits, type Hex } from "viem";
 import { unlockCall } from "@/lib/vault/calls";
 import { NFT_MANAGERS, positionKind, vaultAddress, VaultConfigError } from "@/lib/vault/config";
 import { unlockDigestForLock } from "@/lib/vault/digest";
 import { assertKeysFitLock, wipe, type Seeds } from "@/lib/vault/keys";
 import { buildProof } from "@/lib/vault/proof";
-import { signedLock } from "@/lib/vault/onchain";
+import { signedLock, type SignedLock } from "@/lib/vault/onchain";
 import { findLockTx, readLock, type LockInfo } from "@/lib/vault/read";
+import { AskChain } from "../../components/ask-chain";
 import { explorerUrl, shortAddress, txUrl } from "../../components/address";
 import { ConnectButton } from "../../components/connect";
 import { copyText, CopyButton } from "../../components/copy";
 import { Countdown, useNow } from "../../components/countdown";
 import { fmtAmount, fmtDate } from "../../components/format";
-import { KeyPlate } from "../../components/key-plate";
 import { isoOf } from "../../components/proof";
 import { postUrl, telegramUrl } from "../../components/share";
 import { LockedToken } from "../../components/token-icon";
 import { useWallet } from "../../components/wallet-store";
-import { KeyOpener, type Opened } from "../key-opener";
+import { useKeyFile } from "../key-opener";
 import { readV3Pair, type Side } from "../holdings";
 import { Err, Label, VAULT_SOON } from "../ui";
 import { noAnswer, plainError, publicClient, send } from "../wallet";
@@ -33,16 +33,15 @@ export function ReleasePanel({ id }: { id: string }) {
   const [lock, setLock] = useState<LockInfo | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
   const [pair, setPair] = useState<[Side, Side] | null>(null);
-  // drawn on the page, read from the lock's own transaction
-  const [origin, setOrigin] = useState<{ tx: Hex; key: Hex | null } | null>(null);
+  // what the dev signed, from the lock's own transaction
+  const [origin, setOrigin] = useState<{ tx: Hex; signed: SignedLock | null } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   // the same clock as the countdown, so the form appears the second it reaches zero
   const now = useNow();
   const wallet = useWallet();
-  const seedsRef = useRef<Seeds | null>(null);
-  const [opened, setOpened] = useState<{ dual: boolean } | null>(null);
   const [toText, setTo] = useState<string | null>(null);
-  const [amountText, setAmountText] = useState("");
+  // null until typed in: the whole lock goes out unless someone asks for less
+  const [typedAmount, setTypedAmount] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ tx: string; lock: LockInfo } | null>(null);
@@ -59,7 +58,7 @@ export function ReleasePanel({ id }: { id: string }) {
       const vault = vaultAddress();
       void findLockTx(publicClient, l, vault).then(async (tx) => {
         const t = await publicClient.getTransaction({ hash: tx });
-        if (live) setOrigin({ tx, key: signedLock(t.input, l, vault)?.publicKey ?? null });
+        if (live) setOrigin({ tx, signed: signedLock(t.input, l, vault) });
       }).catch(() => {}); // the fingerprint below identifies the key without it
       if (!l.isNFT) {
         const [symbol, decimals] = await Promise.all([
@@ -74,14 +73,17 @@ export function ReleasePanel({ id }: { id: string }) {
     })();
     return () => {
       live = false;
-      if (seedsRef.current) wipe(seedsRef.current);
     };
   }, [id]);
 
   const to = toText ?? wallet?.account ?? "";
 
   const decimals = meta?.decimals ?? 0;
+  const key = useKeyFile((k) => {
+    if (lock && keccak256(k.mlDsa) !== lock.mlDsaPkHash) throw new Error(`This key file belongs to another lock. This one needs the file whose name contains ${lock.mlDsaPkHash.slice(2, 10)}.`);
+  });
   const left = lock ? (lock.isNFT ? lock.tokenId : lock.amount) : 0n;
+  const amountText = typedAmount ?? (lock && meta && !lock.isNFT ? formatUnits(left, decimals) : "");
   const recipientOk = isAddress(to.trim(), { strict: false });
   let amount: bigint | null = null;
   if (lock?.isNFT) amount = lock.tokenId;
@@ -96,27 +98,18 @@ export function ReleasePanel({ id }: { id: string }) {
   const amountError = lock && !lock.isNFT && amountText.trim() && amount === null ? `Enter an amount above zero and at most ${fmtAmount(lock.amount, decimals)}.` : null;
   const early = !!lock && !lock.permanent && Number(lock.unlockTime) > now;
   const canOpen = !!lock && !lock.released && !lock.permanent && !early;
-  const ready = canOpen && !!wallet && !!opened && recipientOk && amount !== null;
-
-  function onOpen({ seeds, keys }: Opened) {
-    if (!lock) return wipe(seeds);
-    try {
-      const fit = assertKeysFitLock(keys, lock);
-      if (seedsRef.current) wipe(seedsRef.current);
-      seedsRef.current = seeds;
-      setOpened(fit);
-      setError(null);
-    } catch (e) {
-      wipe(seeds);
-      setError(plainError(e));
-    }
-  }
+  const missing = key.missing ?? (!recipientOk ? "Enter where it goes" : amount === null ? "Enter an amount" : null);
 
   async function release() {
-    if (!ready || !lock || !wallet || !seedsRef.current || amount === null) return;
+    if (missing || !canOpen || !lock || !wallet || amount === null) return;
     setError(null);
+    let seeds: Seeds | null = null;
     try {
       const vault = vaultAddress();
+      setStatus("Opening your key file...");
+      const opened = await key.open();
+      seeds = opened.seeds;
+      assertKeysFitLock(opened.keys, lock);
       setStatus("Checking the lock on chain...");
       const fresh = await readLock(publicClient, lock.id, vault);
       if (fresh.released) throw new Error("This lock was already released.");
@@ -124,20 +117,18 @@ export function ReleasePanel({ id }: { id: string }) {
       const recipient = getAddress(to.trim());
       const digest = unlockDigestForLock(fresh, recipient, amount, { vault });
       setStatus("Signing with your key file...");
-      const proof = await buildProof(seedsRef.current, digest, { slh: fresh.dual });
+      const proof = await buildProof(seeds, digest, { slh: fresh.dual });
       setStatus("Confirm the release in your wallet...");
       const receipt = await send(wallet, unlockCall({ id: fresh.id, to: recipient, amount, proof, vault }), "Release");
       const after = await readLock(publicClient, fresh.id, vault);
       const reduced = after.released || (!after.isNFT && !fresh.isNFT && after.amount === fresh.amount - amount);
       if (!reduced) throw new Error("The vault record did not change as expected. Check the transaction.");
-      wipe(seedsRef.current);
-      seedsRef.current = null;
-      setOpened(null);
       setLock(after);
       setResult({ tx: receipt.transactionHash, lock: after });
     } catch (e) {
       setError(e instanceof VaultConfigError ? VAULT_SOON : plainError(e));
     } finally {
+      if (seeds) wipe(seeds);
       setStatus(null);
     }
   }
@@ -229,23 +220,10 @@ export function ReleasePanel({ id }: { id: string }) {
       ) : canOpen ? (
         <section className="divide-y divide-line">
           <div className="p-4 md:p-6">
-            <h2 className="mb-4 text-base font-semibold">Open your key file</h2>
-            {opened ? (
-              <p className="flex items-center gap-2">
-                <CheckCircle size={20} weight="fill" className="text-up" aria-hidden="true" /> This key file fits the lock.
-              </p>
-            ) : (
-              <KeyOpener
-                check={(k) => {
-                  if (keccak256(k.mlDsa) !== lock.mlDsaPkHash) throw new Error("This key file belongs to another lock. This one needs the file whose name contains " + lock.mlDsaPkHash.slice(2, 10) + ".");
-                }}
-                onOpen={onOpen}
-              />
-            )}
-            {!opened && <Err>{error}</Err>}
+            <h2 className="mb-4 text-base font-semibold">Your key file</h2>
+            {key.fields}
           </div>
           <div className="p-4 md:p-6">
-            <h2 className="mb-4 text-base font-semibold">Choose where it goes</h2>
             <Label htmlFor="to">Send to</Label>
             <textarea id="to" rows={2} className="field resize-none py-3 font-mono leading-6 break-all" value={to} onChange={(e) => setTo(e.target.value.replace(/\s/g, ""))} autoComplete="off" spellCheck={false} placeholder="0x..." aria-invalid={!!to && !recipientOk} />
             {wallet && to === wallet.account && <p className="mt-2 text-sm text-ink-2">Your connected wallet.</p>}
@@ -256,41 +234,32 @@ export function ReleasePanel({ id }: { id: string }) {
               <div className="mt-4">
                 <Label htmlFor="amt">Amount</Label>
                 <div className="relative">
-                  <input id="amt" className="field pr-20" inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} placeholder="0" autoComplete="off" aria-invalid={!!amountError} />
-                  <button type="button" onClick={() => setAmountText(formatUnits(left, decimals))} className="btn btn-secondary absolute top-1/2 right-1.5 !min-h-10 -translate-y-1/2 !px-3 text-sm">
+                  <input id="amt" className="field pr-20" inputMode="decimal" value={amountText} onChange={(e) => setTypedAmount(e.target.value)} placeholder="0" autoComplete="off" aria-invalid={!!amountError} />
+                  <button type="button" onClick={() => setTypedAmount(null)} className="btn btn-secondary absolute top-1/2 right-1.5 !min-h-10 -translate-y-1/2 !px-3 text-sm">
                     All
                   </button>
                 </div>
                 <Err>{amountError}</Err>
-                <p className="mt-2 text-sm text-ink-2">You can release part now and the rest later.</p>
+                <p className="mt-2 text-sm text-ink-2">The whole lock, unless you type less. The rest can go out later.</p>
               </div>
             )}
           </div>
           <div className="p-4 md:p-6">
-            <h2 className="mb-2 text-base font-semibold">Sign and release</h2>
-            <p className="mb-4 text-sm leading-5 text-ink-2">
-              {wallet ? (
-                <>
-                  <span className="font-mono text-xs text-ink">{shortAddress(wallet.account)}</span> pays the network fee.
-                </>
-              ) : (
-                "Any wallet can send this. It only pays the network fee, the key file is what opens the lock."
-              )}
-            </p>
-            {ready && amount !== null && (
+            {recipientOk && amount !== null && (
               <p className="mb-4">
-                Sending <strong>{lock.isNFT ? what : `${fmtAmount(amount, decimals)} ${meta?.symbol ?? ""}`}</strong> to <span className="font-mono text-xs break-all">{to.trim()}</span>. This cannot be undone.
+                <strong>{lock.isNFT ? what : `${fmtAmount(amount, decimals)} ${meta?.symbol ?? ""}`}</strong> goes to <span className="font-mono text-xs break-all">{to.trim()}</span>. This cannot be undone.
               </p>
             )}
             <div aria-live="polite">{status && <p className="mb-4 text-sm">{status}</p>}</div>
-            {opened && <Err>{error}</Err>}
+            <Err>{error}</Err>
             {wallet ? (
-              <button type="button" onClick={release} disabled={!ready || !!status} data-busy={!!status} className="btn btn-primary btn-lg w-full">
-                {status ? "Releasing" : !opened ? "Open your key file first" : !recipientOk ? "Enter a recipient" : amount === null ? "Enter an amount" : "Sign and release"}
+              <button type="button" onClick={release} disabled={!!missing || !!status} data-busy={!!status} className="btn btn-primary btn-lg mt-2 w-full">
+                {status ? "Releasing" : (missing ?? "Sign and release")}
               </button>
             ) : (
               <ConnectButton className="btn btn-primary btn-lg w-full" label="Connect wallet" />
             )}
+            <p className="mt-3 text-sm leading-5 text-ink-2">{wallet ? `${shortAddress(wallet.account)} pays the network fee. Q-Lock takes nothing.` : "Any wallet can send this and pay the network fee. The key file is what opens the lock."}</p>
           </div>
         </section>
       ) : (
@@ -309,8 +278,12 @@ export function ReleasePanel({ id }: { id: string }) {
           <h2 id="key" className="text-xl font-bold text-ice">
             {lock.released ? "Opened with its post-quantum key" : lock.permanent ? "Nobody can open this lock" : "A stolen wallet cannot open this lock"}
           </h2>
-          {!lock.released && !lock.permanent && <p className="mt-1 text-ink-2">The secret half of this key is in the dev&apos;s key file. This is the public half.</p>}
-          {origin?.key && <KeyPlate hex={origin.key} tone="quantum" label="The lock's ML-DSA-65 public key, 1,952 bytes drawn as 1,952 cells" className="mt-4" />}
+          {!lock.released && <p className="mt-1 max-w-xl text-ink-2">{lock.permanent ? "The vault refuses every release of it, whatever key signs." : "It opens only with the dev's key file, and that kind of key is made to withstand quantum computers."}</p>}
+          {origin?.signed && (
+            <div className="mt-4">
+              <AskChain signed={origin.signed} />
+            </div>
+          )}
           <p className="mt-3 flex items-center gap-1 text-xs text-ink-3">
             Fingerprint <span className="min-w-0 truncate font-mono text-ink-2">{lock.mlDsaPkHash}</span> <CopyButton text={lock.mlDsaPkHash} what="Key fingerprint" />
           </p>

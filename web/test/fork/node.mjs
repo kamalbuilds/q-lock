@@ -16,8 +16,11 @@ const ML = "0x786c617965720000000000000000000000000100";
 const SLH = "0x786c617965720000000000000000000000000101";
 /** returns storage[keccak256(calldata)] */
 const LOOKUP = "0x365f5f37365f20545f5260205ff3";
-/** the wallet that made IMOK and still holds some of it: a real dev's balance to lock */
-const DEV = getAddress("0x596A8eC448112EEAdFf980189A82321cF3fFA44D");
+/** A coin that has a real PinkLock lock, and how much of it the test wallet is given on the copy. */
+const IMOK = "0xaCfC9277254f63Ede9C6Bb0521B20121C8654665";
+const DEALT = 50_000_000n * 10n ** 18n;
+/** nobody's wallet: the last 20 bytes of keccak256("qlock fork test wallet") */
+const WALLET = getAddress(`0x${keccak256(toHex("qlock fork test wallet")).slice(26)}`);
 
 const artifact = (p) => JSON.parse(readFileSync(new URL(`../../../out/${p}`, import.meta.url), "utf8"));
 const VAULT = artifact("PQLockVault.sol/PQLockVault.json");
@@ -45,8 +48,7 @@ for (let i = 0; ; i++) {
 }
 const forkedAt = BigInt(await must("eth_blockNumber", []));
 
-/** the account the test wallet acts as; default the IMOK dev */
-const who = getAddress(process.env.FORK_ACCOUNT ?? DEV);
+const who = WALLET;
 await must("anvil_setBalance", [who, toHex(10n ** 19n)]);
 await must("anvil_impersonateAccount", [who]);
 for (const a of [ML, SLH]) await must("anvil_setCode", [a, LOOKUP]);
@@ -67,6 +69,7 @@ await must("anvil_setBalance", [admin, toHex(10n ** 18n)]);
 await must("anvil_impersonateAccount", [admin]);
 const vault = await deploy(VAULT, admin);
 const tax = await deploy(TAX, who);
+await must("anvil_dealERC20", [who, IMOK, toHex(DEALT)]);
 
 const proofAbi = parseAbi([
   "struct Proof { bytes mlDsaPk; bytes mlDsaSig; bytes32 slhDsaPk; bytes slhDsaSig; }",

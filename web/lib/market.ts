@@ -186,9 +186,10 @@ export function tokensOfPools(d: Record<string, unknown> | null): TokenHit[] {
   return [...hits.values()];
 }
 
-/** Tokens on X Layer whose ticker or name matches, deepest liquidity first so copycats sink. */
-export async function searchTokens(q: string): Promise<TokenHit[]> {
+/** Tokens on X Layer whose ticker or name matches, deepest liquidity first so copycats sink. Null when the source did not answer. */
+export async function searchTokens(q: string): Promise<TokenHit[] | null> {
   const d = await getJson(`${GECKO}/search/pools?${new URLSearchParams({ query: q, network: NETWORK, include: "base_token,quote_token" })}`, 60);
+  if (!d) return null;
   const needle = q.toLowerCase();
   return tokensOfPools(d)
     .filter((t) => t.symbol.toLowerCase().includes(needle) || t.name.toLowerCase().includes(needle))
@@ -196,13 +197,46 @@ export async function searchTokens(q: string): Promise<TokenHit[]> {
     .slice(0, 8);
 }
 
+/** The pools with the most volume over 24 hours, the largest first. */
+const volumePages = () => Promise.all([1, 2].map((p) => getJson(`${GECKO}/networks/${NETWORK}/pools?sort=h24_volume_usd_desc&include=base_token,quote_token&page=${p}`, 300)));
+
+/** Dollars, wrapped majors and tokenised stocks: nobody asks whether their dev can dump. */
+export const isMajor = (symbol: string) => /USD|^(W?OKB|DAI|x?(BTC|ETH|SOL)|W(BTC|ETH)|w[A-Z]{1,5}x|v4[A-Z]{1,5})$/.test(symbol.replace("\u20ae", "T").replace(/^x(?=USD)/, ""));
+
+/** The coins with the most volume over 24 hours, added up over the pools listed. */
+export function busiestOf(pages: (Record<string, unknown> | null)[], n: number): { address: Address; symbol: string }[] {
+  const volume = new Map<Address, { symbol: string; usd: number }>();
+  const seen = new Set<string>();
+  for (const d of pages) {
+    const symbols = new Map(tokensOfPools(d).map((t) => [t.address, t.symbol]));
+    for (const p of items(d?.data)) {
+      if (seen.has(p.id)) continue; // a pool that moved between the two reads is on both pages
+      seen.add(p.id);
+      for (const side of ["base_token", "quote_token"]) {
+        const raw = idAddress((p.relationships?.[side]?.data as { id: string } | undefined)?.id ?? "");
+        const address = isAddress(raw, { strict: false }) ? getAddress(raw) : null;
+        const symbol = address && symbols.get(address);
+        if (!address || !symbol || isMajor(symbol)) continue;
+        volume.set(address, { symbol, usd: (volume.get(address)?.usd ?? 0) + (num(at(p.attributes.volume_usd, "h24")) ?? 0) });
+      }
+    }
+  }
+  return [...volume].sort((a, b) => b[1].usd - a[1].usd).slice(0, n).map(([address, { symbol }]) => ({ address, symbol }));
+}
+
+/** Empty when the source did not answer both pages: half a list would call the wrong coins the busiest. */
+export async function busiestCoins(n: number) {
+  const pages = await volumePages();
+  return pages.every(Boolean) ? busiestOf(pages, n) : [];
+}
+
 /** The most traded tokens on X Layer, from two pages by volume and the trending one: what the wizard looks for in a connected wallet. */
 export async function activeTokens(): Promise<TokenHit[]> {
   const pages = await Promise.all([
-    ...[1, 2].map((p) => getJson(`${GECKO}/networks/${NETWORK}/pools?sort=h24_volume_usd_desc&include=base_token,quote_token&page=${p}`, 300)),
+    volumePages(),
     getJson(`${GECKO}/networks/${NETWORK}/trending_pools?include=base_token,quote_token`, 120),
   ]);
   const hits = new Map<Address, TokenHit>();
-  for (const t of pages.flatMap(tokensOfPools)) if (!hits.has(t.address)) hits.set(t.address, t);
+  for (const t of pages.flat().flatMap(tokensOfPools)) if (!hits.has(t.address)) hits.set(t.address, t);
   return [...hits.values()];
 }

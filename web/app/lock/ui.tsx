@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /** Shown wherever the vault is needed but has no address yet. The setup message in VaultConfigError is for whoever runs the site. */
-export const VAULT_SOON = "New locks open when the Q-Lock vault goes live on X Layer. You can set up your token, date and key file now.";
+export const VAULT_SOON = "The Q-Lock vault is not live on X Layer yet.";
 
 export const Err = ({ id, children }: { id?: string; children: ReactNode }) => (
   <div aria-live="polite">

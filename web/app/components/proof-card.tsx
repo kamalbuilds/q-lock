@@ -1,6 +1,5 @@
 import { ArrowSquareOut, Lightning, ShieldCheck, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import type { ReactNode } from "react";
-import type { Hex } from "viem";
 import type { Market } from "@/lib/market";
 import { PINKLOCK } from "@/lib/pinklock";
 import type { TokenScan } from "@/lib/scan";
@@ -11,7 +10,7 @@ import { CopyButton } from "./copy";
 import { Countdown, TimeLeft } from "./countdown";
 import { fmtAmount, fmtDate, fmtPercent, fmtTime, fmtUsd, NONE } from "./format";
 import { KeyChip } from "./key-chip";
-import { bytesOf, KeyPlate } from "./key-plate";
+import { KeyCompare } from "./key-compare";
 import { isoOf, kindOf, MIN_DAYS, MIN_PERCENT, percentOf } from "./proof";
 import { postUrl, shareText } from "./share";
 import { ShareButton } from "./share-button";
@@ -40,7 +39,7 @@ function Terms({ v }: { v: LockView }) {
       <>Nobody. This lock never opens.</>
     ) : (
       <>
-        Only the locker&apos;s post-quantum key, after the date{v.pq.dual ? ", plus a second signature from a different kind of post-quantum key" : ""}. <span className="text-ink-2">A stolen wallet key cannot open it.</span>
+        Only the dev&apos;s key file, after the date. <span className="text-ink-2">A stolen wallet cannot.</span>
       </>
     );
   const s = v.pink!.schedule;
@@ -56,6 +55,16 @@ function Terms({ v }: { v: LockView }) {
       </span>
     </>
   );
+}
+
+/** The other half of "can the dev dump": what the locking wallet has outside the lock. Only what one wallet shows, and it says so. */
+function heldText(p: Proof): string | null {
+  if (!p.held) return null;
+  const { percent, wallets } = p.held;
+  const all = p.locks.filter((l) => !l.skip);
+  // PinkLock records who owns a lock, the vault records who made it
+  const who = wallets > 1 ? `The ${wallets} wallets behind these locks` : all.every((l) => l.pq) ? `The wallet that made ${all.length > 1 ? "these locks" : "this lock"}` : `The wallet that owns ${all.length > 1 ? "these locks" : "this lock"}`;
+  return percent < 0.01 ? `${who} ${wallets > 1 ? "hold" : "holds"} nothing else of this coin.` : `${who} still ${wallets > 1 ? "hold" : "holds"} ${fmtPercent(percent)} unlocked.`;
 }
 
 /** The lock as a post, or null once it can be opened. */
@@ -100,11 +109,6 @@ function LockRow({ v, scan, now, url, price }: { v: LockView; scan: TokenScan; n
       <div className="min-w-0 leading-5">
         <Terms v={v} />
         {v.skip && <p className="mt-1 text-warn">Not counted. {v.skip}</p>}
-        {v.pq && (
-          <p className="mt-1 flex items-center gap-1 text-xs text-ink-3">
-            Key <span className="min-w-0 truncate font-mono">{v.pq.hash}</span> <CopyButton text={v.pq.hash} what="Key fingerprint" />
-          </p>
-        )}
       </div>
       <div className="flex gap-4 lg:flex-col lg:items-end lg:gap-0">
         {v.tx && <Out href={txUrl(v.tx)}>Transaction</Out>}
@@ -152,20 +156,19 @@ function Term({ made, opens, now }: { made: bigint; opens: bigint; now: bigint }
 /** The thing that opens the lock, drawn. This is the part no market page has. */
 function TheKey({ lock, token, symbol, part }: { lock: LockView; token: string; symbol: string; /** the share it holds, when other locks hold the rest */ part: string | null }) {
   if (!lock.pq) {
-    const owner = lock.pink!.owner.toLowerCase() as Hex;
     return (
       <section aria-labelledby="key" className="rounded-panel bg-panel p-4 md:p-6">
         <h2 id="key" className="text-xl font-bold">
           {part ? `One wallet opens ${part}` : "One wallet opens this lock"}
         </h2>
         <p className="mt-1 max-w-xl text-ink-2">On the date, whoever controls the wallet below takes the tokens. That is the dev, or anyone who got hold of the dev&apos;s seed phrase.</p>
-        <div className="mt-5">
-          <KeyPlate hex={owner} tone="wallet" label="The owner's wallet address, 20 bytes drawn as 20 cells" />
-          <p className="mt-3 flex items-center gap-1">
-            <Address a={lock.pink!.owner} full />
-          </p>
+        <p className="mt-3">
+          <Address a={lock.pink!.owner} full />
+        </p>
+        <div className="mt-6">
+          <KeyCompare />
         </div>
-        <div className="mt-6 rounded-control bg-ice-panel p-4 md:flex md:items-center md:justify-between md:gap-6">
+        <div className="mt-6 md:flex md:items-center md:justify-between md:gap-6">
           <p className="text-ink-2">
             <strong className="block font-semibold text-ice">Are you the dev?</strong>A Q-Lock on {symbol} opens only with your key file. Whoever steals the wallet still cannot open it.
           </p>
@@ -194,11 +197,7 @@ function TheKey({ lock, token, symbol, part }: { lock: LockView; token: string; 
       )}
       {signed && (
         <div className="mt-6">
-          <p className="mb-2 flex flex-wrap justify-between gap-x-4 text-ink-2">
-            <span>The public half of the key. The secret half stays in the file.</span>
-            <span>ML-DSA-65, {bytesOf(signed.publicKey)} bytes</span>
-          </p>
-          <KeyPlate hex={signed.publicKey} tone="quantum" label="The lock's ML-DSA-65 public key, 1,952 bytes drawn as 1,952 cells" />
+          <KeyCompare publicKey={signed.publicKey} name="This lock's key, the public half" />
         </div>
       )}
       <div className="mt-5">
@@ -234,7 +233,9 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
   const kind: LockKind = status.state === "unavailable" ? "unknown" : kindOf(percent, proof.quantumPercent);
   const locked = status.state === "locked" || status.state === "partly_locked";
   const { head, text } = verdict(proof, tag);
+  const held = locked ? heldText(proof) : null;
   const counted = proof.locks.filter((l) => !l.skip);
+  const pinkOnly = counted.length > 0 && counted.every((l) => l.pink);
   const others = proof.locks.filter((l) => l.skip);
   const total = proof.judgement?.counted ?? 0;
   const ask = `Dev of ${tag}: holders cannot see a lock on your supply. Lock it with Q-Lock so everyone can check.`;
@@ -256,8 +257,8 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
     ["Token contract", <Address key="t" a={address} />],
     ["Total supply", scan.totalSupply.value && scan.decimals.value !== null ? fmtAmount(BigInt(scan.totalSupply.value.raw), scan.decimals.value) : NONE],
     ["Read at", `Block ${scan.block.toLocaleString("en-US")}, ${fmtDate(scan.scannedAt)}, ${fmtTime(scan.scannedAt)}`],
-    ["PinkLock contract", <Address key="p" a={PINKLOCK} />],
-    ...(market && worth !== null ? [["Price used for value", market.source] as [string, ReactNode]] : []),
+    ...(proof.locks.some((l) => l.pink) ? [["PinkLock contract", <Address key="p" a={PINKLOCK} />] as [string, ReactNode]] : []),
+    ...(market && worth !== null && worth >= 100 && locked ? [["Price used for value", market.source] as [string, ReactNode]] : []),
   ];
 
   return (
@@ -281,22 +282,28 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
             <p className={`mt-2 font-bold tracking-[-0.02em] ${locked ? "text-[40px] leading-11 md:text-[64px] md:leading-16" : "text-[28px] leading-8 md:text-[40px] md:leading-11"} ${kind === "quantum" ? "text-ice" : kind === "none" ? "text-down" : ""}`}>{head}</p>
             {locked && (
               <p className="mt-3 flex flex-wrap gap-1">
+                {pinkOnly && <span className="chip chip-wallet">On PinkLock</span>}
                 {[true, false].map((q) => (q ? proof.quantumPercent > 0 : percent > proof.quantumPercent) && <KeyChip key={String(q)} quantum={q} share={proof.quantumPercent > 0 && percent > proof.quantumPercent ? (q ? proof.quantumPercent : percent - proof.quantumPercent) : undefined} />)}
               </p>
             )}
           </div>
         </div>
         <p className="mt-5 max-w-2xl text-base leading-6 text-ink-2">{text}</p>
+        {held && (
+          <p className="mt-2 max-w-2xl text-base leading-6">
+            <span className={`font-semibold ${proof.held!.percent >= 0.01 ? "text-down" : ""}`}>{held}</span> <span className="text-ink-2">That is one wallet. We cannot see others the dev may use.</span>
+          </p>
+        )}
 
         {status.state !== "unavailable" && (
           <div className="mt-6 grid gap-3">
-            <SupplyBar quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} tall />
-            <SupplyLegend quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} />
+            <SupplyBar quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} held={proof.held?.percent ?? 0} tall />
+            <SupplyLegend quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} held={proof.held?.percent ?? null} />
           </div>
         )}
         {nearest !== null && (
           <div className="mt-8">
-            <h2 className="mb-3 font-semibold">{total > 1 ? "First unlock in" : "Unlocks in"}</h2>
+            <h2 className="text-sm text-ink-3">{total > 1 ? "First unlock in" : "Unlocks in"}</h2>
             <Countdown until={Number(nearest)} />
             {only && (
               <div className="mt-5">
@@ -324,7 +331,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
 
         <section aria-labelledby="locks" className="mt-10">
           <h2 id="locks" className="mb-3 text-xl font-bold">
-            {total === 1 ? "The lock" : total > 1 ? `All ${total} locks` : "What counts as a lock"}
+            {total === 1 ? "The lock" : total === 2 ? "Both locks" : total > 1 ? `The ${total} locks` : "What counts as a lock"}
           </h2>
           {proof.notes.length > 0 && status.state !== "unavailable" && (
             <p role="status" className="mb-3 flex items-start gap-2 rounded-control bg-panel px-4 py-3 text-ink-2">
@@ -373,7 +380,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
           <Out href={okxTokenUrl(address)}>Price, holders and liquidity on OKX</Out>
         </p>
         <dl className="mt-6 divide-y divide-line border-y border-line">
-          {worth !== null && locked && (
+          {worth !== null && worth >= 100 && locked && (
             <div className="flex min-h-11 items-center justify-between gap-4">
               <dt className="text-ink-3">Value locked</dt>
               <dd className="font-semibold">{fmtUsd(worth)}</dd>

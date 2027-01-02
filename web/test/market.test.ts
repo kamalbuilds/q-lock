@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getAddress, type Address } from "viem";
-import { parseListed, parseOkxPage, readListed, readMarket, tokensOfPools, usableLogo } from "../lib/market.ts";
+import { busiestOf, isMajor, parseListed, parseOkxPage, readListed, readMarket, tokensOfPools, usableLogo } from "../lib/market.ts";
 
 const A = "0xaCfC9277254f63Ede9C6Bb0521B20121C8654665";
 const page = (o: unknown) => `<script>window.__INIT_STATE__.appContext = parseData(${JSON.stringify(JSON.stringify(o))}, 'appContext');</script>`;
@@ -114,6 +114,17 @@ test("one token comes from OKX, and an empty OKX page is not remembered", async 
   } finally {
     restore();
   }
+});
+
+test("the busiest coins add up every pool once, and leave out dollars, majors and stocks", () => {
+  const [X, Y, USD] = [nth(11), nth(12), nth(13)].map((a) => `x-layer_${a.toLowerCase()}`);
+  const pool = (id: string, base: string, quote: string, usd: string) => ({ id, type: "pool", attributes: { volume_usd: { h24: usd } }, relationships: { base_token: { data: { id: base } }, quote_token: { data: { id: quote } } } });
+  const included = [[X, "XENO"], [Y, "STAR"], [USD, "USD\u20ae0"]].map(([id, symbol]) => ({ id, type: "token", attributes: { symbol } }));
+  const pages = [{ data: [pool("a", X, USD, "60"), pool("b", Y, USD, "100")], included }, { data: [pool("b", Y, USD, "100"), pool("c", X, USD, "50")], included }];
+  assert.deepEqual(busiestOf(pages, 5).map((c) => c.symbol), ["XENO", "STAR"], "110 against 100, not 200");
+  assert.equal(busiestOf(pages, 1).length, 1);
+  for (const s of ["USDC", "USDe", "xUSDT", "WOKB", "OKB", "xBTC", "xETH", "wQQQx", "v4CRCL"]) assert.ok(isMajor(s), s);
+  for (const s of ["XENO", "\u91cf\u5b50\u732b", "LAIKA", "X0100", "XDOG", "ONE", "wojak", "SOLAR"]) assert.ok(!isMajor(s), s);
 });
 
 test("a price or a pool of zero means nobody reports one", () => {

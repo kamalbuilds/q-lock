@@ -13,7 +13,7 @@ type Hit = { address: string; symbol: string; name: string; liquidityUsd: number
 const isTicker = (s: string) => s.length >= 2 && s.length <= 40 && !/^0x[0-9a-f]{6}/i.test(s) && !/[/:]/.test(s);
 
 /** One field for an address, an OKX link or a ticker. Suggestions come from the board and from pools on X Layer. */
-export function ScanForm() {
+export function ScanForm({ big = false }: { big?: boolean }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
@@ -32,11 +32,12 @@ export function ScanForm() {
     const t = setTimeout(async () => {
       try {
         const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: ac.signal });
+        if (!r.ok) throw new Error(String(r.status));
         const { tokens } = (await r.json()) as { tokens: Hit[] };
         setFound({ q, hits: tokens });
         setActive(-1);
       } catch {
-        if (!ac.signal.aborted) setFound({ q, hits: [] });
+        if (!ac.signal.aborted) setError("The token list did not answer. Paste the coin's 0x address, that always works.");
       }
     }, 220);
     return () => {
@@ -110,7 +111,7 @@ export function ScanForm() {
         Token address or ticker on X Layer
       </label>
       <div className="relative">
-        <MagnifyingGlass size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3" aria-hidden="true" />
+        <MagnifyingGlass size={big ? 20 : 16} className={`pointer-events-none absolute top-1/2 ${big ? "left-4" : "left-3"} -translate-y-1/2 text-ink-3`} aria-hidden="true" />
         <input
           ref={input}
           id={id}
@@ -122,7 +123,7 @@ export function ScanForm() {
           aria-controls={`${id}-list`}
           aria-autocomplete="list"
           aria-activedescendant={list && active >= 0 ? `${id}-${active}` : undefined}
-          placeholder="Ticker or 0x..."
+          placeholder={big ? "Paste a coin's address or type its ticker" : "Ticker or 0x..."}
           autoComplete="off"
           autoCapitalize="off"
           autoCorrect="off"
@@ -146,10 +147,14 @@ export function ScanForm() {
             setActive(next);
             document.getElementById(`${id}-${next}`)?.scrollIntoView({ block: "nearest" });
           }}
-          className="field !min-h-11 !border-transparent !bg-raised !pr-11 !pl-9 lg:!pr-18 max-sm:!text-base sm:text-sm md:!min-h-9"
+          className={big ? "field !min-h-14 !bg-raised !pr-28 !pl-11 text-ellipsis md:!min-h-16 md:!text-lg" : "field !min-h-11 !border-transparent !bg-raised !pr-11 !pl-9 max-sm:!text-base sm:text-sm md:!min-h-9 lg:!pr-18"}
         />
         <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-2">
-          {text ? (
+          {big ? (
+            <button type={text ? "submit" : "button"} onClick={text ? undefined : paste} disabled={pending} data-busy={pending} className="btn btn-primary !min-h-10 md:!min-h-12">
+              {text ? "Check" : "Paste"}
+            </button>
+          ) : text ? (
             <button type="submit" disabled={pending} data-busy={pending} className="icon-btn" aria-label="Check token">
               <ArrowRight size={16} weight="bold" aria-hidden="true" />
             </button>
@@ -166,7 +171,7 @@ export function ScanForm() {
         </div>
       </div>
       {list && (
-        <div className="fade absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-panel border border-line-strong bg-raised shadow-[0_12px_32px_rgb(0_0_0/0.45)] max-md:fixed max-md:inset-x-4 max-md:top-14">
+        <div className={`fade absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-panel border border-line-strong bg-raised shadow-[0_12px_32px_rgb(0_0_0/0.45)] ${big ? "" : "max-md:fixed max-md:inset-x-4 max-md:top-14"}`}>
           <ul id={`${id}-list`} role="listbox" aria-label="Matching tokens" className="max-h-96 overflow-y-auto p-2">
             {hits?.map((t, i) => (
               <li
@@ -199,7 +204,7 @@ export function ScanForm() {
       <p aria-live="polite" className="sr-only">
         {list && (!hits ? "Searching X Layer" : hits.length ? `${hits.length} ${hits.length === 1 ? "token" : "tokens"} found` : `No token called "${q}" trades on X Layer. Paste its address to check it anyway.`)}
       </p>
-      <div aria-live="polite" className="absolute inset-x-0 top-full z-30 max-md:fixed max-md:inset-x-4 max-md:top-14">
+      <div aria-live="polite" className={`absolute inset-x-0 top-full z-30 ${big ? "" : "max-md:fixed max-md:inset-x-4 max-md:top-14"}`}>
         {error && (
           <p id={`${id}-err`} className="mt-2 rounded-control border border-line-strong bg-raised p-3 text-sm leading-5 text-down">
             {error}

@@ -43,7 +43,7 @@ export function AskChain({ signed }: { signed: SignedLock }) {
         {typeof state === "object" ? (
           <ul className="mt-1 divide-y divide-line">
             {line(state.real, "The signature that made this lock", state.real ? "Valid" : "Rejected")}
-            {line(!state.changed, "The same signature with one bit changed", state.changed ? "Accepted" : "Rejected")}
+            {line(!state.changed, "The same signature with one bit changed", state.changed ? "Accepted" : "Rejected, as it should be")}
           </ul>
         ) : state === "busy" ? (
           <p className="flex items-center gap-2 py-3 text-ink-2">

@@ -8,13 +8,13 @@ import { positionKind, VaultConfigError } from "@/lib/vault/config";
 import { readAllLocks, type LockInfo } from "@/lib/vault/read";
 import { ConnectButton } from "../components/connect";
 import { TimeLeft, useNow } from "../components/countdown";
-import { fmtAmount, fmtDate } from "../components/format";
-import { isoOf } from "../components/proof";
+import { fmtAmount, fmtDate, fmtPercent } from "../components/format";
+import { isoOf, percentOf } from "../components/proof";
 import { LockedToken } from "../components/token-icon";
 import { useWallet } from "../components/wallet-store";
 import { publicClient } from "../lock/wallet";
 
-type Mine = { lock: LockInfo; symbol: string | null; what: string };
+type Mine = { lock: LockInfo; symbol: string | null; what: string; /** of supply, null for a position or a supply that did not answer */ percent: number | null };
 type Read = { account: string; locks: Mine[]; error?: string };
 
 async function readMine(account: string): Promise<Mine[]> {
@@ -22,14 +22,14 @@ async function readMine(account: string): Promise<Mine[]> {
   const tokens = [...new Set(mine.filter((l) => !l.isNFT).map((l) => l.token))];
   const meta = await publicClient.multicall({
     allowFailure: true,
-    contracts: tokens.flatMap((address) => [{ address, abi: erc20Abi, functionName: "symbol" } as const, { address, abi: erc20Abi, functionName: "decimals" } as const]),
+    contracts: tokens.flatMap((address) => [{ address, abi: erc20Abi, functionName: "symbol" } as const, { address, abi: erc20Abi, functionName: "decimals" } as const, { address, abi: erc20Abi, functionName: "totalSupply" } as const]),
   });
   return mine.map((lock) => {
-    if (lock.isNFT) return { lock, symbol: null, what: positionKind(lock.token) ? `${positionKind(lock.token)} position ${lock.tokenId}` : `NFT ${lock.tokenId}` };
-    const i = tokens.indexOf(lock.token) * 2;
-    const [symbol, decimals] = [meta[i], meta[i + 1]];
+    if (lock.isNFT) return { lock, symbol: null, percent: null, what: positionKind(lock.token) ? `${positionKind(lock.token)} position ${lock.tokenId}` : `NFT ${lock.tokenId}` };
+    const i = tokens.indexOf(lock.token) * 3;
+    const [symbol, decimals, supply] = [meta[i], meta[i + 1], meta[i + 2]];
     const s = symbol.status === "success" ? (symbol.result as string) : null;
-    return { lock, symbol: s, what: decimals.status === "success" ? `${fmtAmount(lock.amount, decimals.result as number)} ${s ?? ""}` : (s ?? "Token") };
+    return { lock, symbol: s, percent: supply.status === "success" ? percentOf(lock.amount, supply.result as bigint) : null, what: decimals.status === "success" ? `${fmtAmount(lock.amount, decimals.result as number)} ${s ?? ""}` : (s ?? "Token") };
   });
 }
 
@@ -100,7 +100,7 @@ export function MyLocks() {
     <ul className={GRID}>
       {[...read.locks]
         .sort((a, b) => order(a.lock) - order(b.lock))
-        .map(({ lock, symbol, what }) => {
+        .map(({ lock, symbol, what, percent }) => {
           const open = ready(lock);
           return (
             <li key={lock.id.toString()} className={`relative flex flex-col rounded-panel p-5 transition-colors ${lock.released ? "bg-panel hover:bg-raised" : "bg-ice-panel hover:bg-ice-panel-hover"}`}>
@@ -112,7 +112,9 @@ export function MyLocks() {
                       {lock.released ? `${symbol ?? what}, released` : what}
                     </Link>
                   </h2>
-                  <p className="mt-1 text-ink-2">Lock {lock.id.toString()}</p>
+                  <p className="mt-1 text-ink-2">
+                    {percent !== null && !lock.released && `${fmtPercent(percent)} of supply, `}lock {lock.id.toString()}
+                  </p>
                 </div>
               </div>
               <div className="mt-auto flex min-h-9 items-end justify-between gap-3 pt-5">

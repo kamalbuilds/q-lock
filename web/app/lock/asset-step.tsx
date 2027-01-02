@@ -8,7 +8,7 @@ import { erc721Abi } from "@/lib/vault/abi";
 import { NFT_MANAGERS, NftNotAllowedError } from "@/lib/vault/config";
 import { checkLockTarget } from "@/lib/vault/read";
 import { shortAddress } from "../components/address";
-import { plainAmount } from "../components/amount";
+import { grouped, plainAmount } from "../components/amount";
 import { fmtAmount, fmtPercent, fmtUsd } from "../components/format";
 import { MIN_PERCENT, percentOf } from "../components/proof";
 import { ConnectButton } from "../components/connect";
@@ -131,7 +131,9 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address | nu
 
 /** The amount, with what it means: dollars and share of supply. */
 export function AmountField({ connected, token, market, text, onText, error }: { connected: boolean; token: Token; market: Market | null; text: string; onText: (s: string) => void; error: string | null }) {
-  const value = Number(plainAmount(text) ?? 0);
+  const [focused, setFocused] = useState(false);
+  const plain = plainAmount(text);
+  const value = Number(plain ?? 0);
   const supply = Number(formatUnits(token.supply, token.decimals));
   const pct = supply > 0 ? Math.min(100, (value / supply) * 100) : 0;
   return (
@@ -141,7 +143,7 @@ export function AmountField({ connected, token, market, text, onText, error }: {
           <label htmlFor="amount" className="sr-only">
             Amount of {token.symbol} to lock
           </label>
-          <input id="amount" className="w-full min-w-0 bg-transparent text-[32px] leading-10 font-semibold placeholder:text-ink-3 focus:outline-none" inputMode="decimal" value={text} onChange={(e) => onText(e.target.value)} placeholder="0" autoComplete="off" aria-invalid={!!error} aria-describedby="amount-note amount-err" />
+          <input id="amount" className="w-full min-w-0 bg-transparent text-[32px] leading-10 font-semibold placeholder:text-ink-3 focus:outline-none" inputMode="decimal" value={!focused && plain !== null ? grouped(plain) : text} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={(e) => onText(e.target.value)} placeholder="0" autoComplete="off" aria-invalid={!!error} aria-describedby="amount-note amount-err" />
           <span className="flex shrink-0 items-center gap-2 rounded-control bg-raised py-2 pr-3 pl-2 font-semibold">
             <TokenIcon address={token.address} symbol={token.symbol} size={28} />
             <span className="max-w-28 truncate">{token.symbol}</span>

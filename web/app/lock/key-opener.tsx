@@ -14,17 +14,17 @@ const sentence = (e: unknown) => {
 };
 
 /**
- * Key file plus passphrase in, seeds out. check throws when the keys are not the wanted ones: it runs on the public keys the file
- * carries in clear, so a wrong file is named before anyone types a passphrase, and again on the keys rebuilt from the seeds.
+ * The fields for a key file and its passphrase, and open() to turn them into seeds. check throws when the keys are not the wanted
+ * ones: it runs on the public keys the file carries in clear, so a wrong file is named before anyone types a passphrase, and again
+ * on the keys rebuilt from the seeds.
  */
-export function KeyOpener({ onOpen, label = "Open key file", check }: { onOpen: (o: Opened) => void; label?: string; check: (k: PublicKeys) => void }) {
+export function useKeyFile(check: (k: PublicKeys) => void) {
   const id = useId();
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [pasting, setPasting] = useState(false);
   const [over, setOver] = useState(false);
   const [pass, setPass] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [wrong, setError] = useState<string | null>(null);
 
   const look = (name: string, text: string) => {
     setFile({ name, text });
@@ -40,33 +40,23 @@ export function KeyOpener({ onOpen, label = "Open key file", check }: { onOpen: 
     if (f) f.text().then((t) => look(f.name, t), () => setError("That file could not be read."));
   };
 
-  async function open() {
-    if (!file?.text.trim()) return setError(pasting ? "Paste your key file first." : "Choose your key file first.");
-    if (!pass) return setError("Type the passphrase of this key file.");
-    setBusy(true);
-    setError(null);
+  /** Throws a sentence for the user. The passphrase stays in its field, so a declined wallet prompt does not ask for it again. */
+  async function open(): Promise<Opened> {
     try {
-      check(filePublicKeys(parseKeyFile(file.text)));
-      const seeds = await openKeyFile(file.text, pass);
+      const text = file?.text ?? "";
+      check(filePublicKeys(parseKeyFile(text)));
+      const seeds = await openKeyFile(text, pass);
       const keys = publicKeys(seeds);
       check(keys);
-      setPass("");
-      onOpen({ seeds, keys });
+      return { seeds, keys };
     } catch (e) {
-      setError(sentence(e));
-    } finally {
-      setBusy(false);
+      throw new Error(sentence(e));
     }
   }
+  const missing = !file?.text.trim() ? (pasting ? "Paste your key file" : "Choose your key file") : wrong ? "Choose the right key file" : !pass ? "Type its passphrase" : null;
 
-  return (
-    <form
-      className="space-y-4"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void open();
-      }}
-    >
+  const fields = (
+    <div className="space-y-4">
       {pasting ? (
         <div>
           <Label htmlFor={`${id}-t`}>Key file text</Label>
@@ -110,9 +100,36 @@ export function KeyOpener({ onOpen, label = "Open key file", check }: { onOpen: 
         <Label htmlFor={`${id}-p`}>Passphrase</Label>
         <input id={`${id}-p`} type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} className="field" />
       </div>
+      <Err>{wrong}</Err>
+    </div>
+  );
+  return { fields, open, missing };
+}
+
+/** The same fields with their own button: opens the file and hands over what was in it. */
+export function KeyOpener({ onOpen, label, check }: { onOpen: (o: Opened) => void; label: string; check: (k: PublicKeys) => void }) {
+  const { fields, open, missing } = useKeyFile(check);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError(null);
+        try {
+          onOpen(await open());
+        } catch (x) {
+          setError((x as Error).message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {fields}
       <Err>{error}</Err>
-      <button type="submit" disabled={busy || !file?.text.trim()} data-busy={busy} className="btn btn-primary btn-lg w-full">
-        {busy ? "Opening" : file?.text.trim() ? label : pasting ? "Paste your key file first" : "Choose your key file first"}
+      <button type="submit" disabled={busy || !!missing} data-busy={busy} className="btn btn-primary btn-lg mt-4 w-full">
+        {busy ? "Opening" : (missing ?? label)}
       </button>
     </form>
   );

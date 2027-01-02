@@ -14,8 +14,8 @@ test("the board ranks by share of supply, and a permanent lock is the longest an
   assert.equal(names(rows), "ABC", "the input is left alone");
 });
 
-test("value puts unpriced coins last, and equals go by share", () => {
-  assert.equal(names(arrange([row("N"), row("L", { value: 1 }), row("H", { value: 9 }), row("M", { percent: 20 })], "value")), "HLMN");
+test("equals go by share", () => {
+  assert.equal(names(arrange([row("N"), row("M", { percent: 20 })], "soonest")), "MN");
 });
 
 test("post-quantum locks lead whatever the order, but dust behind one does not buy the lead", () => {

@@ -5,6 +5,7 @@ import { ImageResponse } from "next/og";
 import { readLogo } from "@/lib/market";
 import type { Address, Hex } from "viem";
 import type { LockState } from "./proof";
+import { WALLET_KEY } from "./key-compare";
 import { platePaths } from "./key-plate";
 import { Mark } from "./padlock";
 import { SHACKLE, SWING, TONE, type LockKind } from "./token-icon";
@@ -51,16 +52,30 @@ export function OgLock({ logo, letters, kind, state, size }: { logo: string | nu
   );
 }
 
-export async function ogImage(children: ReactNode, foot: string) {
+/** The coin's own logo and nothing of ours: for a lock Q-Lock did not make, or no lock at all. */
+export const OgCoin = ({ logo, letters, size }: { logo: string | null; letters: string; size: number }) => (
+  <div style={{ display: "flex", width: size, height: size, borderRadius: size * 0.22, background: "#1a1d21", overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+    {logo ? (
+      // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- drawn into a PNG, not a page
+      <img src={logo} width={size} height={size} style={{ objectFit: "cover" }} />
+    ) : (
+      <div style={{ display: "flex", fontSize: size * 0.34, fontWeight: 800, color: INK }}>{letters}</div>
+    )}
+  </div>
+);
+
+/** Our name and mark head a card only when it is about us or about a Q-Lock. Any other card is headed by what it says. */
+export async function ogImage(children: ReactNode, head: "Q-Lock" | (string & {})) {
+  const ours = head === "Q-Lock";
   return new ImageResponse(
     (
       <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", padding: 56, background: "#090a0c", color: INK, fontFamily: "Hanken", fontWeight: 600 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-            <Mark size={48} />
-            <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>Q-Lock</div>
+            {ours && <Mark size={48} />}
+            <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>{head}</div>
           </div>
-          <div style={{ display: "flex", fontSize: 28, color: MUTED }}>{foot}</div>
+          <div style={{ display: "flex", fontSize: 28, color: MUTED }}>{ours ? SITE : `Checked on ${SITE}`}</div>
         </div>
         <div style={{ display: "flex", flex: 1, alignItems: "center" }}>{children}</div>
       </div>
@@ -69,20 +84,51 @@ export async function ogImage(children: ReactNode, foot: string) {
   );
 }
 
-/** The lock's public key along the bottom edge, every byte of it. No two cards share this strip. */
-export function OgKey({ hex }: { hex: Hex }) {
-  const { rows, paths } = platePaths(hex, 217);
+const Cells = ({ hex, color, width, cols }: { hex: Hex; color: string; width: number; cols: number }) => {
+  const { rows, paths } = platePaths(hex, cols);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>{"Steal the dev's wallet. This still won't open."}</div>
-    <svg width={1088} height={(1088 * rows) / 217} viewBox={`0 -.4 217 ${rows}`}>
+    <svg width={width} height={(width * rows) / cols} viewBox={`0 -.4 ${cols} ${rows}`}>
       {paths.map(({ d, opacity }) => (
-        <path key={opacity} d={d} fill="none" stroke={TONE.quantum} strokeWidth=".72" opacity={opacity} />
+        <path key={opacity} d={d} fill="none" stroke={color} strokeWidth=".72" opacity={opacity} />
       ))}
     </svg>
-    </div>
   );
-}
+};
+
+/** Both kinds of key at one scale along the bottom of a card. No two locks share the lower strip. */
+export const OgKeys = ({ hex, name }: { hex: Hex; name: string }) => (
+  <div style={{ display: "flex", flexDirection: "column", gap: 12, fontSize: 24 }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <div style={{ display: "flex", color: TONE.quantum }}>{name}, 1,952 bytes</div>
+      <div style={{ display: "flex", alignItems: "center", gap: 16, color: TONE.wallet }}>
+        <div style={{ display: "flex" }}>A wallet key, 33 bytes</div>
+        <Cells hex={WALLET_KEY} color={TONE.wallet} width={(1088 * 33) / 217} cols={33} />
+      </div>
+    </div>
+    <Cells hex={hex} color={TONE.quantum} width={1088} cols={217} />
+  </div>
+);
+
+/** A Q-Lock as a card: whose, how much, until when, and the one line a dev wants to post. */
+export const OgQuantum = ({ logo, letters, symbol, contract, head, note, publicKey, permanent }: { logo: string | null; letters: string; symbol: string; contract: string; head: string; note: string; publicKey: Hex | undefined | null; permanent: boolean }) => (
+  <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: 24 }}>
+    <div style={{ display: "flex", width: "100%", alignItems: "flex-end", gap: 48 }}>
+      <OgLock logo={logo} letters={letters} kind="quantum" state="locked" size={150} />
+      <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 20 }}>
+          <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>{symbol}</div>
+          <div style={{ display: "flex", fontSize: 24, color: MUTED }}>{contract}</div>
+        </div>
+        <div style={{ display: "flex", alignItems: "flex-end", gap: 24 }}>
+          <div style={{ display: "flex", fontSize: 128, fontWeight: 800, letterSpacing: -5, lineHeight: 1.05, color: TONE.quantum }}>{head}</div>
+          <div style={{ display: "flex", fontSize: 32, lineHeight: 1.1, color: MUTED, paddingBottom: 24 }}>{note}</div>
+        </div>
+      </div>
+    </div>
+    <div style={{ display: "flex", fontSize: 48, fontWeight: 800, letterSpacing: -1.2 }}>{permanent ? "Nobody can open this. Not even the dev." : "Steal the dev's wallet. This still won't open."}</div>
+    {publicKey && <OgKeys hex={publicKey} name="This lock's post-quantum key" />}
+  </div>
+);
 
 /** One line in place of a proof that cannot be drawn. */
 export const OgPlain = ({ title, line }: { title: string; line: string }) => (

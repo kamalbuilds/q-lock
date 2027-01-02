@@ -1,7 +1,7 @@
 import { MIN_PERCENT } from "./proof.ts";
 import type { BoardRow } from "./vault-data";
 
-export type Order = "share" | "soonest" | "longest" | "value";
+export type Order = "share" | "soonest" | "longest";
 
 /** Dollars in the pools under which a coin cannot really be traded, so its lock protects nobody yet. */
 export const REAL_POOL = 1000;
@@ -12,7 +12,6 @@ const VALUE: Record<Order, (r: BoardRow) => number> = {
   share: (r) => -r.percent,
   soonest: date,
   longest: (r) => -date(r),
-  value: (r) => -(r.value ?? -1),
 };
 
 /** Sorted copy, the larger share first between equals. */
