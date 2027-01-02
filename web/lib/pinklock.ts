@@ -36,7 +36,7 @@ export type PinkSnapshot = { block: bigint; total: number; records: PinkRecord[]
 const TTL_MS = 10 * 60_000;
 /** how soon an incomplete read is tried again, here and for the board built on it */
 export const RETRY_MS = 30_000;
-let cache: { until: number; snap: Promise<PinkSnapshot> } | undefined;
+let cache: { until: number; snap: PinkSnapshot } | undefined;
 
 export async function readPinkRecords(c: Pick<typeof client, "getBlockNumber" | "readContract" | "multicall"> = client, wait = 1000): Promise<PinkSnapshot> {
   const block = await c.getBlockNumber();
@@ -67,20 +67,18 @@ export async function readPinkRecords(c: Pick<typeof client, "getBlockNumber" | 
   return { block, total, records, failed };
 }
 
-/** Every PinkLock record, read at one block and kept for 10 minutes: there are thousands, mostly expired or spam. */
-export function readPinkSnapshot(): Promise<PinkSnapshot> {
-  if (!cache || Date.now() > cache.until) {
-    const entry = { until: Date.now() + TTL_MS, snap: readPinkRecords() };
-    // one with holes in it is read again as soon as the board is
-    entry.snap.then((s) => s.failed && (entry.until = Date.now() + RETRY_MS), () => cache === entry && (cache = undefined));
-    cache = entry;
-  }
-  return cache.snap;
+/** Every PinkLock record, read at one block and kept for 10 minutes: there are thousands, mostly expired or spam. Only finished reads are kept: a cached page must not wait on another request's promise. */
+export async function readPinkSnapshot(): Promise<PinkSnapshot> {
+  if (cache && Date.now() < cache.until) return cache.snap;
+  const snap = await readPinkRecords();
+  // one with holes in it is read again as soon as the board is
+  cache = { until: Date.now() + (snap.failed ? RETRY_MS : TTL_MS), snap };
+  return snap;
 }
 
 /** Every record for one token, read at one block straight from the contract's own index. */
-export async function readPinkToken(token: Address, c: Pick<typeof client, "getBlockNumber" | "readContract"> = client): Promise<{ block: bigint; records: PinkRecord[] }> {
-  const block = await c.getBlockNumber();
+export async function readPinkToken(token: Address, c: Pick<typeof client, "getBlockNumber" | "readContract"> = client, at?: bigint): Promise<{ block: bigint; records: PinkRecord[] }> {
+  const block = at ?? (await c.getBlockNumber());
   const total = await c.readContract({ address: PINKLOCK, abi, functionName: "totalLockCountForToken", args: [token], blockNumber: block });
   const records: PinkRecord[] = [];
   const size = 200n;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arrange, groups } from "./arrange.ts";
+import { arrange, groups, slotTitle } from "./arrange.ts";
 import type { BoardRow } from "./vault-data.ts";
 
 const row = (symbol: string, o: Partial<BoardRow> & { liq?: number | null } = {}): BoardRow => ({ symbol, percent: 10, quantum: 0, nearest: 100n, value: null, market: o.liq === undefined ? null : { liquidityUsd: o.liq }, ...o }) as BoardRow;
@@ -31,4 +31,10 @@ test("coins with a nearly empty pool rank apart, unless no market source answere
   const g = groups(rows, "share");
   assert.deepEqual([names(g.wallet), names(g.thin)], ["R", "TU"]);
   assert.equal(names(groups([row("X"), row("Y", { percent: 50 })], "share").wallet), "YX");
+});
+
+test("the first place is only called first when the vault was read and never held a lock", () => {
+  assert.match(slotTitle(0n), /^First/);
+  assert.match(slotTitle(1n), /^Your/, "a small lock, a short one or a position is a lock too");
+  assert.match(slotTitle(null), /^Your/, "not read");
 });

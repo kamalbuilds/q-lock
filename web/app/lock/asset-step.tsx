@@ -201,7 +201,8 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
   const [found, setFound] = useState<{ account: Address; list: Position[]; failed?: boolean } | null>(null);
   const [manager, setManager] = useState<Address>(NFT_MANAGERS.uniswapV4);
   const [idText, setIdText] = useState("");
-  const [res, setRes] = useState<{ key: string; error?: string; found?: { pair: Position["pair"]; holds: string | null; hook: boolean } } | null>(null);
+  const [tries, setTries] = useState(0);
+  const [res, setRes] = useState<{ key: string; error?: string; /** the chain was silent, so the same question may get an answer */ again?: boolean; found?: { pair: Position["pair"]; holds: string | null; hook: boolean } } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -215,7 +216,7 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
 
   const typed = idText.trim();
   const tokenId = /^\d{1,30}$/.test(typed) ? BigInt(typed) : null;
-  const key = `${account}|${manager}|${typed}`;
+  const key = `${account}|${manager}|${typed}|${tries}`;
   useEffect(() => {
     if (tokenId === null) return;
     let live = true;
@@ -223,13 +224,13 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
       .readContract({ address: manager, abi: erc721Abi, functionName: "ownerOf", args: [tokenId] })
       .then(async (owner) => {
         if (owner !== account) return live && setRes({ key, error: `This wallet does not own position ${tokenId}. ${shortAddress(owner)} does.` });
-        const [p] = await readPositions(publicClient, [{ manager, tokenId }]);
+        const [p] = await readPositions(publicClient, [{ manager, tokenId }], await publicClient.getBlockNumber());
         if (!live) return;
-        if (!p) setRes({ key, error: "What is in this position could not be read. Wait a few seconds and try again." });
+        if (!p) setRes({ key, again: true, error: "What is in this position could not be read." });
         else if (p.empty) setRes({ key, error: `Position ${tokenId} holds no liquidity, so there is nothing to lock.` });
         else setRes({ key, found: { pair: p.pair, holds: fmtHolds(p.pair), hook: p.hook !== null } });
       })
-      .catch((e) => live && setRes({ key, error: noAnswer(e) ? "X Layer did not answer. Wait a few seconds and try again." : `There is no position ${tokenId} on this manager.` }));
+      .catch((e) => live && setRes({ key, again: noAnswer(e), error: noAnswer(e) ? "X Layer did not answer." : `There is no position ${tokenId} on this manager.` }));
     return () => {
       live = false;
     };
@@ -282,6 +283,11 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
           <input id="posid" className="field min-w-0" inputMode="numeric" value={idText} onChange={(e) => setIdText(e.target.value)} placeholder="12345" autoComplete="off" aria-invalid={!!error} aria-describedby="posid-err" />
         </div>
         <Err id="posid-err">{error}</Err>
+        {hit?.again && (
+          <button type="button" className="btn btn-secondary mt-3" onClick={() => setTries(tries + 1)}>
+            Try again
+          </button>
+        )}
         {hit?.found && <p className="mt-2 text-sm leading-5 text-ink-2">{hit.found.holds ? `It holds ${hit.found.holds}.` : "Its amounts could not be read."}</p>}
         {hit?.found?.hook && <p className="mt-1 text-sm leading-5 text-warn">{HOOK}</p>}
         {hit?.found && !error && tokenId !== null && (

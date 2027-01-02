@@ -105,6 +105,10 @@ dialog::backdrop { background: rgb(5 6 8 / 0.72); }
   .btn-buy { background: #11291a; color: var(--color-up); }
   .btn-buy:hover { background: #173822; }
 
+  /* a line that opens: the arrow says so, and turns */
+  .fold::before { content: "\25B8"; margin-right: 8px; transition: transform 120ms; }
+  details[open] > .fold::before { transform: rotate(90deg); }
+
   .icon-btn { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius-chip); color: var(--color-ink-3); cursor: pointer; transition: background-color 120ms, color 120ms; position: relative; }
   .icon-btn::after { content: ""; position: absolute; inset: -10px; }
   .icon-btn:hover { color: var(--color-ink); background: var(--color-raised); }
@@ -180,5 +184,5 @@ dialog::backdrop { background: rgb(5 6 8 / 0.72); }
 
 @media (prefers-reduced-motion: reduce) {
   .shackle, .skeleton, .fade { animation: none; }
-  .btn, .icon-btn, .field, .link, .tabs button, .seg button { transition: none; }
+  .btn, .icon-btn, .fold::before, .field, .link, .tabs button, .seg button { transition: none; }
 }

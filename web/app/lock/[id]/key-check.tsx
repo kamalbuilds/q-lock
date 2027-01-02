@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle, Key } from "@phosphor-icons/react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { keccak256 } from "viem";
 import { assertKeysFitLock, wipe, type PublicKeys, type Seeds } from "@/lib/vault/keys";
 import type { LockInfo } from "@/lib/vault/read";
@@ -19,12 +19,24 @@ export const checkFor = (lock: LockInfo | null) => (k: PublicKeys) => {
 /** Opens the key file the way a release would, then stops: nothing is signed, sent or kept. */
 export function KeyCheck({ lock }: { lock: LockInfo }) {
   const [shown, setShown] = useState(false);
-  return shown ? (
-    <Panel lock={lock} />
-  ) : (
-    <button type="button" className="btn btn-secondary mt-6 !whitespace-normal" onClick={() => setShown(true)}>
-      <Key size={16} aria-hidden="true" /> Check my key still opens this
-    </button>
+  const box = useRef<HTMLDivElement>(null);
+  // My locks links straight to it
+  useEffect(() => {
+    if (window.location.hash !== "#check-key") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is only known in the browser
+    setShown(true);
+    box.current?.scrollIntoView({ block: "center" });
+  }, []);
+  return (
+    <div ref={box}>
+      {shown ? (
+        <Panel lock={lock} />
+      ) : (
+        <button type="button" className="btn btn-secondary mt-6 !whitespace-normal" onClick={() => setShown(true)}>
+          <Key size={16} aria-hidden="true" /> Check my key still opens this
+        </button>
+      )}
+    </div>
   );
 }
 

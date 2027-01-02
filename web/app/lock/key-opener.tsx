@@ -88,7 +88,7 @@ export function useKeyFile(check: (k: PublicKeys) => void) {
             <span className="block truncate font-semibold">{file ? file.name : "Choose your key file"}</span>
             <span className="block text-xs text-ink-3">{file ? "Tap to choose another" : "Or drop it here. Its name starts with qlock-."}</span>
           </span>
-          <input id={`${id}-f`} type="file" accept=".json,application/json" onChange={(e) => take(e.target.files?.[0])} className="sr-only" />
+          <input id={`${id}-f`} type="file" accept=".json,.txt,application/json,text/plain" onChange={(e) => take(e.target.files?.[0])} className="sr-only" />
         </label>
       )}
       <button

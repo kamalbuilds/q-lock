@@ -2,7 +2,8 @@ import { bytesToHex, decodeFunctionData, keccak256, type Address, type Hex, type
 import { keygenFromSeed } from "xlayer-pqc/ml-dsa";
 import { vaultAbi } from "./abi.ts";
 import { lockDigest } from "./digest.ts";
-import type { Proof } from "./proof.ts";
+import { createSeeds, wipe } from "./keys.ts";
+import { buildProof, type Proof } from "./proof.ts";
 import { signMl } from "./sign.ts";
 
 /** X Layer's native ML-DSA-65 check. Takes key, signature and message in a row and returns 1 when the signature is valid. */
@@ -41,6 +42,21 @@ export function sampleSigned(): SignedLock {
   secretKey.fill(0);
   return { publicKey: bytesToHex(publicKey), signature: bytesToHex(signMl(seed, digest)), digest: bytesToHex(digest), slh: null };
 }
+
+/** The same with both kinds of key a Q-Lock needs. The SLH-DSA signature takes a phone seconds, so it is made in a worker. */
+export async function sampleBoth(): Promise<SignedLock> {
+  const seeds = createSeeds();
+  const digest = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+  try {
+    const p = await buildProof(seeds, digest);
+    return { publicKey: p.mlDsaPk, signature: p.mlDsaSig, digest, slh: slhOf(p) };
+  } finally {
+    wipe(seeds);
+  }
+}
+
+/** The ML-DSA-65 question as an eth_call anyone can send to any X Layer RPC: the answer ends in 1 when the signature is valid. */
+export const callBody = (s: SignedLock) => JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: ML_DSA_PRECOMPILE, data: `0x${[s.publicKey, s.signature, s.digest].map((p) => p.slice(2)).join("")}` }, "latest"] });
 
 /** The signature with one bit flipped. */
 export const tampered = (sig: Hex): Hex => `0x${(Number.parseInt(sig.slice(2, 4), 16) ^ 1).toString(16).padStart(2, "0")}${sig.slice(4)}`;

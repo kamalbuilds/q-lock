@@ -1,5 +1,6 @@
-import { LockKeyOpen } from "@phosphor-icons/react";
+import { Key, LockKeyOpen } from "@phosphor-icons/react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { erc20Abi } from "viem";
 import { askEach } from "@/lib/rpc";
 import { positionKind } from "@/lib/vault/config";
@@ -31,6 +32,27 @@ export async function describeLocks(locks: LockInfo[]): Promise<Tile[]> {
 
 export const GRID = "grid gap-2 sm:grid-cols-2 md:gap-3 lg:grid-cols-3";
 
+type Shown = { icon: ReactNode; tone: string; title: ReactNode; sub: ReactNode; left: ReactNode; action?: ReactNode; foot?: ReactNode; tag?: string };
+
+/** One lock as a tile. The signed-out page shows a real one from PinkLock in the same shape. */
+export const LockTile = ({ icon, tone, title, sub, left, action, foot, tag }: Shown) => (
+  <div className={`relative flex h-full flex-col rounded-panel p-5 transition-colors ${tone}`}>
+    {tag && <span className="chip absolute top-3 right-3 bg-raised text-ink-2">{tag}</span>}
+    <div className="flex items-center gap-4">
+      {icon}
+      <div className="min-w-0">
+        {title}
+        <p className="mt-1 text-ink-2">{sub}</p>
+      </div>
+    </div>
+    <div className="mt-auto pt-5">
+      <p>{left}</p>
+      {foot && <div className="text-ink-3">{foot}</div>}
+      {action && <div className="mt-4 flex flex-wrap gap-2">{action}</div>}
+    </div>
+  </div>
+);
+
 export function LockTiles({ tiles, heading: Heading }: { tiles: Tile[]; heading: "h2" | "h3" }) {
   const now = useNow();
   const ready = (l: LockInfo) => !l.released && !l.permanent && Number(l.unlockTime) <= now;
@@ -42,49 +64,54 @@ export function LockTiles({ tiles, heading: Heading }: { tiles: Tile[]; heading:
         .sort((a, b) => order(a.lock) - order(b.lock))
         .map(({ lock, symbol, what, percent }) => {
           const open = ready(lock);
+          const dated = !lock.released && !lock.permanent;
           return (
-            <li key={lock.id.toString()} className={`relative flex flex-col rounded-panel p-5 transition-colors ${lock.released ? "bg-panel hover:bg-raised" : "bg-ice-panel hover:bg-ice-panel-hover"}`}>
-              <div className="flex items-center gap-4">
-                <LockedToken address={lock.isNFT ? null : lock.token} symbol={symbol} kind={lock.released ? "unknown" : "quantum"} state={lock.released ? "not_locked" : "locked"} size={56} empty="LP" />
-                <div className="min-w-0">
+            <li key={lock.id.toString()}>
+              <LockTile
+                tone={lock.released ? "bg-panel hover:bg-raised" : "bg-ice-panel hover:bg-ice-panel-hover"}
+                icon={<LockedToken address={lock.isNFT ? null : lock.token} symbol={symbol} kind={lock.released ? "unknown" : "quantum"} state={lock.released ? "not_locked" : "locked"} size={56} empty="LP" />}
+                title={
                   <Heading className="text-xl leading-6 font-bold break-words">
                     <Link href={`/lock/${lock.id}`} className="after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ice">
                       {lock.released ? `${symbol ?? what}, released` : what}
                     </Link>
                   </Heading>
-                  <p className="mt-1 text-ink-2">
+                }
+                sub={
+                  <>
                     {percent !== null && !lock.released && `${fmtPercent(percent)} of supply, `}
                     <span className="whitespace-nowrap">lock {lock.id.toString()}</span>
-                  </p>
-                </div>
-              </div>
-              <div className="mt-auto pt-5">
-                <div className="flex min-h-9 items-end justify-between gap-3">
-                  {lock.released ? (
-                    <span className="text-ink-2">Nothing left in it</span>
-                  ) : lock.permanent ? (
-                    <span>Locked for good</span>
-                  ) : (
-                    <span>{open ? "Date passed" : <><TimeLeft until={Number(lock.unlockTime)} /> left</>}</span>
-                  )}
-                  {open && (
-                    <span className="btn btn-primary" aria-hidden="true">
-                      <LockKeyOpen size={16} weight="fill" /> Release
-                    </span>
-                  )}
-                </div>
-                {!lock.released && !lock.permanent && (
-                  <div className="text-ink-3">
-                    <p>
-                      {open ? "Opened " : "Opens "}
-                      <When at={Number(lock.unlockTime)} />
-                    </p>
-                    <p className="mt-2 text-xs">
-                      Key file ending in <span className="font-mono whitespace-nowrap text-ink-2">{keyEnding(lock.mlDsaPkHash)}</span>
-                    </p>
-                  </div>
-                )}
-              </div>
+                  </>
+                }
+                left={lock.released ? <span className="text-ink-2">Nothing left in it</span> : lock.permanent ? "Locked for good" : open ? "Date passed" : <><TimeLeft until={Number(lock.unlockTime)} /> left</>}
+                foot={
+                  dated && (
+                    <>
+                      <p>
+                        {open ? "Opened " : "Opens "}
+                        <When at={Number(lock.unlockTime)} />
+                      </p>
+                      <p className="mt-2 text-xs">
+                        Key file ending in <span className="font-mono whitespace-nowrap text-ink-2">{keyEnding(lock.mlDsaPkHash)}</span>
+                      </p>
+                    </>
+                  )
+                }
+                action={
+                  dated && (
+                    <>
+                      {open && (
+                        <span className="btn btn-primary" aria-hidden="true">
+                          <LockKeyOpen size={16} weight="fill" /> Release
+                        </span>
+                      )}
+                      <Link href={`/lock/${lock.id}#check-key`} className="btn btn-secondary relative z-1">
+                        <Key size={16} aria-hidden="true" /> Check my key
+                      </Link>
+                    </>
+                  )
+                }
+              />
             </li>
           );
         })}

@@ -4,7 +4,6 @@ import { MagnifyingGlass, UploadSimple } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
 import { VaultConfigError } from "@/lib/vault/config";
 import { readAllLocks } from "@/lib/vault/read";
-import { vaultOpen } from "../components/vault-note";
 import { Err, Label, VAULT_SOON } from "../lock/ui";
 import { noAnswer, plainError, publicClient } from "../lock/wallet";
 import { matchLocks, readKeyText, readQuery, type Wanted } from "./find";
@@ -49,9 +48,6 @@ export function FindLock() {
       <h2 id="find" className="text-xl leading-6 font-bold">
         Lost that wallet?
       </h2>
-      {!vaultOpen() ? (
-        <p className="mt-2 text-ink-2">{VAULT_SOON} Once it is, you can find a lock here by its number, coin address or key file.</p>
-      ) : (
         <>
           <p className="mt-1 text-ink-2">Find the lock here. Any wallet can send the release, and the key file is what opens it.</p>
           <div className="mt-5 grid gap-6 md:grid-cols-2">
@@ -141,7 +137,6 @@ export function FindLock() {
               ))}
           </div>
         </>
-      )}
     </section>
   );
 }

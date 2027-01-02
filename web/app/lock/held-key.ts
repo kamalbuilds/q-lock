@@ -9,8 +9,8 @@ const madeHere = new Set<Hex>();
 /** Text pasted back into the page that made it proves nothing: it may be in the clipboard and nowhere else. name is null for pasted text. */
 export const onlyPasted = (keys: PublicKeys, name: string | null) => name === null && madeHere.has(keys.mlDsa);
 
-/** opened: the saved file was opened with its passphrase. copied: the developer says a second copy exists. */
-type Held = { keys: PublicKeys; file: KeyCopy; opened: boolean; copied: boolean };
+/** opened: the saved file was opened with its passphrase. copied and written: the developer says a copy is somewhere else, and the passphrase is on paper. */
+type Held = { keys: PublicKeys; file: KeyCopy; opened: boolean; copied: boolean; written: boolean };
 
 /**
  * The key the wizard holds while it is on screen. Next keeps a page's state when someone leaves and comes back but runs its effect
@@ -43,10 +43,10 @@ export function useHeldKey() {
     drop();
     if (!opened) madeHere.add(keys.mlDsa);
     seeds.current = s;
-    setHeld({ keys, file, opened, copied: false });
+    setHeld({ keys, file, opened, copied: false, written: false });
     setLeft(false);
   };
-  const mark = (done: Partial<Pick<Held, "opened" | "copied">>) => setHeld((h) => h && { ...h, ...done });
+  const mark = (done: Partial<Pick<Held, "opened" | "copied" | "written">>) => setHeld((h) => h && { ...h, ...done });
 
   /** Back to no key at all, for the next lock. */
   const reset = () => {
@@ -56,5 +56,5 @@ export function useHeldKey() {
     setLeft(false);
   };
 
-  return { seeds, keys: held?.keys ?? null, file: held?.file ?? null, verified: !!held?.opened, copied: !!held?.copied, tested: !!held?.opened && held.copied, mode, setMode, left, hold, mark, drop, reset };
+  return { seeds, keys: held?.keys ?? null, file: held?.file ?? null, verified: !!held?.opened, copied: !!held?.copied, written: !!held?.written, tested: !!held?.opened && held.copied && held.written, mode, setMode, left, hold, mark, drop, reset };
 }

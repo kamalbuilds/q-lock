@@ -7,11 +7,13 @@ import { VaultConfigError } from "@/lib/vault/config";
 import { readAllLocks } from "@/lib/vault/read";
 import { ConnectButton } from "../components/connect";
 import { LockedToken } from "../components/token-icon";
-import { VaultNote } from "../components/vault-note";
+import { TimeLeft, When } from "../components/countdown";
+import { fmtPercent } from "../components/format";
+import { vaultOpen } from "../components/vault-note";
 import { useWallet } from "../components/wallet-store";
 import { publicClient } from "../lock/wallet";
 import { FindLock } from "./find-lock";
-import { describeLocks, GRID, LockTiles, type Tile } from "./lock-tiles";
+import { describeLocks, GRID, LockTile, LockTiles, type Tile } from "./lock-tiles";
 
 type Read = { account: string; locks: Tile[]; error?: string };
 
@@ -28,28 +30,37 @@ const Empty = ({ title, text, children }: { title: string; text: string; childre
   </div>
 );
 
-/** What a tile will say, in words only: a made-up coin or number here would read as a real lock. */
-const Example = () => (
-  <section aria-labelledby="example" className="mt-6">
-    <h2 id="example" className="mb-3 font-semibold">
-      Example: what a lock looks like
-    </h2>
-    <div className="max-w-sm rounded-panel border border-dashed border-line-strong bg-ice-panel p-5">
-      <div className="flex items-center gap-4">
-        <LockedToken address={null} kind="quantum" state="locked" size={56} empty={<LockKey size={20} />} />
-        <div>
-          <p className="text-xl leading-6 font-bold">Amount and coin</p>
-          <p className="mt-1 text-ink-2">Share of supply, lock number</p>
-        </div>
-      </div>
-      <p className="pt-5">Time left</p>
-      <p className="text-ink-3">Opening date and time</p>
-      <p className="mt-2 text-xs text-ink-3">The ending of its key file name</p>
-    </div>
-  </section>
+/** A lock that is really on X Layer, shown the way this page shows yours. */
+export type Example = { token: string; symbol: string; percent: number; opens: number | null; locker: string };
+
+const ExampleTile = ({ e }: { e: Example }) => (
+  <LockTile
+    tag="Example"
+    tone="bg-panel hover:bg-raised"
+    icon={<LockedToken address={e.token} symbol={e.symbol} kind="wallet" state="locked" size={56} />}
+    title={
+      <h2 className="text-xl leading-6 font-bold break-words">
+        <Link href={`/t/${e.token}`} className="after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ice">
+          {fmtPercent(e.percent)} of {e.symbol}
+        </Link>
+      </h2>
+    }
+    sub={`A real lock on ${e.locker}`}
+    left={e.opens === null ? "Locked for good" : <><TimeLeft until={e.opens} /> left</>}
+    foot={
+      <>
+        {e.opens !== null && (
+          <p>
+            Opens <When at={e.opens} />
+          </p>
+        )}
+        <p className="mt-2 text-xs">Yours also name the key file that opens them, with a button to check it.</p>
+      </>
+    }
+  />
 );
 
-export function MyLocks() {
+export function MyLocks({ example }: { example: Example | null }) {
   const wallet = useWallet();
   const account = wallet?.account;
   const [read, setRead] = useState<Read | null>(null);
@@ -66,9 +77,12 @@ export function MyLocks() {
   }, [account]);
 
   const mine = !account ? (
-    <Empty title="Connect to see your locks" text="Every lock this wallet made is listed here, with its release button once the date comes.">
-      <ConnectButton className="btn btn-primary btn-lg" label="Connect wallet" />
-    </Empty>
+    <div className="grid gap-3 lg:grid-cols-2">
+      <Empty title="Connect to see your locks" text="Every lock this wallet made is listed here, with its release button once the date comes.">
+        <ConnectButton className="btn btn-primary btn-lg" label="Connect wallet" />
+      </Empty>
+      {example && <ExampleTile e={example} />}
+    </div>
   ) : read?.account !== account ? (
     <div role="status" aria-label="Reading your locks" className={GRID}>
       {[0, 1, 2].map((i) => (
@@ -84,9 +98,8 @@ export function MyLocks() {
   ) : !read.locks.length ? (
     <Empty title="No locks from this wallet" text="Lock a token or a liquidity position and it shows up here.">
       <Link href="/lock" className="btn btn-primary">
-        Lock a token
+        {vaultOpen() ? "Lock a token" : "Prepare a lock"}
       </Link>
-      <VaultNote className="mt-2" />
     </Empty>
   ) : (
     <LockTiles tiles={read.locks} heading="h2" />
@@ -95,8 +108,7 @@ export function MyLocks() {
   return (
     <>
       {mine}
-      <FindLock />
-      {!account && <Example />}
+      {vaultOpen() && <FindLock />}
     </>
   );
 }

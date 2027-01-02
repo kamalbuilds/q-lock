@@ -180,7 +180,8 @@ async function answer(q) {
       const data = (tx.data ?? tx.input ?? "").toLowerCase();
       // anything that does not touch the copy's own state is read from mainnet, which is much faster than through the fork
       if (method === "eth_call" && (to === ML || to === SLH || !local.some((a) => to.includes(a) || data.includes(a)))) {
-        const at = typeof params[1] === "string" && /^0x/.test(params[1]) && BigInt(params[1]) >= forkedAt ? "latest" : params[1];
+        // at the block the copy was made from: "latest" would mix today's prices into yesterday's copy
+        const at = before(params[1]) ? params[1] : toHex(forkedAt);
         return { ...(await ask(MAINNET, method, [tx, at, ...params.slice(2)])), id };
       }
       if (to === vault.toLowerCase()) await settle(tx);

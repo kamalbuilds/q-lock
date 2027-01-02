@@ -22,8 +22,10 @@ test("leaving the wizard and coming back keeps Lock off until the key file is op
   const open = async () => {
     const seeds = createSeeds();
     await act(async () => key.hold(seeds, publicKeys(seeds), { name: "qlock.json", text: "{}" }, true));
-    assert.equal(off(), true, "the second copy is not confirmed yet");
+    assert.equal(off(), true, "neither is confirmed yet");
     await act(async () => key.mark({ copied: true }));
+    assert.equal(off(), true, "a copy without the passphrase opens nothing");
+    await act(async () => key.mark({ written: true }));
     return seeds;
   };
 

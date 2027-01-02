@@ -1,15 +1,18 @@
 "use client";
 
 import { ArrowSquareOut, CheckCircle, CircleNotch, XCircle } from "@phosphor-icons/react";
-import { useEffect, useState, type ReactNode } from "react";
-import { askChain, ML_DSA_PRECOMPILE, sampleSigned, SLH_DSA_PRECOMPILE, type ChainAnswer, type SignedLock } from "@/lib/vault/onchain";
-import { publicClient } from "../lock/wallet";
+import type { ReactNode } from "react";
+import { callBody, ML_DSA_PRECOMPILE, sampleBoth, SLH_DSA_PRECOMPILE, type SignedLock } from "@/lib/vault/onchain";
 import { explorerUrl, shortAddress } from "./address";
+import { copyText } from "./copy";
+import { useChainCheck } from "./use-chain-check";
+
+export const ACT = "hit cursor-pointer text-sm text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink";
 
 const WORDS = {
   lock: { title: "Your browser just asked X Layer to check this lock", real: "The signature that made this lock", waiting: "Checked by X Layer, not by this site" },
   release: { title: "Your browser just asked X Layer to check this release", real: "The signature that opened this lock", waiting: "Checked by X Layer, not by this site" },
-  sample: { title: "Your browser just made a sample key and asked X Layer", real: "A signature from the sample key", waiting: "Making a sample key in your browser" },
+  sample: { title: "Your browser just made two sample keys and asked X Layer", real: "A signature from the sample key", waiting: "Making two sample keys in your browser" },
 };
 
 const Where = ({ name, address }: { name: string; address: string }) => (
@@ -21,28 +24,11 @@ const Where = ({ name, address }: { name: string; address: string }) => (
 
 /**
  * Puts signatures to X Layer's own precompiles from the visitor's browser, and a copy with one bit changed.
- * Without signed it makes a key on the spot and says it is a sample.
+ * Without signed it makes two keys on the spot and says they are a sample.
  */
 export function AskChain({ signed, what = signed ? "lock" : "sample" }: { signed?: SignedLock; what?: keyof typeof WORDS }) {
-  const [round, setRound] = useState(0);
-  const [got, setGot] = useState<{ round: number; answer: ChainAnswer | "failed" } | null>(null);
-  useEffect(() => {
-    let live = true;
-    // a sample is made anew each time, off the first paint: key and signature take a few milliseconds of work
-    const t = setTimeout(
-      () =>
-        askChain(publicClient, signed ?? sampleSigned()).then(
-          (answer) => live && setGot({ round, answer }),
-          () => live && setGot({ round, answer: "failed" }),
-        ),
-      0,
-    );
-    return () => {
-      live = false;
-      clearTimeout(t);
-    };
-  }, [signed, round]);
-  const answer = got?.round === round ? got.answer : null;
+  const { done, failed, again } = useChainCheck(signed ? () => signed : sampleBoth);
+  const answer = done?.answer ?? null;
   const words = WORDS[what];
   const line = (ok: boolean, text: ReactNode, said: string) => (
     <li className="flex items-center gap-3 py-2">
@@ -56,14 +42,14 @@ export function AskChain({ signed, what = signed ? "lock" : "sample" }: { signed
   const valid = (ok: boolean) => (ok ? "Valid" : "Rejected");
   return (
     <div className="rounded-control bg-ground/60 p-4">
-      <h3 className="font-semibold">{answer && answer !== "failed" ? words.title : words.waiting}</h3>
-      <div aria-live="polite" className={signed?.slh ? "min-h-30" : "min-h-20"}>
-        {answer === null ? (
+      <h3 className="font-semibold">{answer ? words.title : words.waiting}</h3>
+      <div aria-live="polite" className="min-h-30">
+        {failed ? (
+          <p className="py-3 text-ink-2">X Layer did not answer. Wait a few seconds and ask again.</p>
+        ) : answer === null ? (
           <p className="flex items-center gap-2 py-3 text-ink-2">
             <CircleNotch size={16} className="motion-safe:animate-spin" aria-hidden="true" /> Asking X Layer
           </p>
-        ) : answer === "failed" ? (
-          <p className="py-3 text-ink-2">X Layer did not answer. Wait a few seconds and ask again.</p>
         ) : (
           <ul className="mt-1 divide-y divide-line">
             {line(answer.ml, answer.slh === null ? words.real : <>{words.real}, <span className="whitespace-nowrap">ML-DSA-65</span></>, valid(answer.ml))}
@@ -73,12 +59,17 @@ export function AskChain({ signed, what = signed ? "lock" : "sample" }: { signed
         )}
       </div>
       <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs leading-5 text-ink-3">
-        {answer && answer !== "failed" && <span>Block {answer.block.toLocaleString("en-US")}</span>}
+        {answer && <span>Block {answer.block.toLocaleString("en-US")}</span>}
         <Where name="ML-DSA-65 check" address={ML_DSA_PRECOMPILE} />
-        {signed?.slh && <Where name="SLH-DSA check" address={SLH_DSA_PRECOMPILE} />}
-        {answer && (
-          <button type="button" className="hit cursor-pointer text-sm text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink" onClick={() => setRound(round + 1)}>
+        <Where name="SLH-DSA check" address={SLH_DSA_PRECOMPILE} />
+        {(answer || failed) && (
+          <button type="button" className={ACT} onClick={again}>
             Ask again
+          </button>
+        )}
+        {done && (
+          <button type="button" className={ACT} onClick={() => copyText(callBody(done.signed), "The eth_call")}>
+            Copy this call
           </button>
         )}
       </p>

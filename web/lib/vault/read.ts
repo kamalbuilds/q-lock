@@ -118,10 +118,10 @@ export type TokenLocks = {
 };
 
 /** One page, oldest first. */
-export async function readTokenLocks(client: PublicClient, token: Address, o: { offset?: bigint; limit?: bigint; vault?: Address } = {}): Promise<TokenLocks> {
+export async function readTokenLocks(client: PublicClient, token: Address, o: { offset?: bigint; limit?: bigint; vault?: Address; block?: bigint } = {}): Promise<TokenLocks> {
   const vault = o.vault ?? vaultAddress();
   const offset = o.offset ?? 0n;
-  const block = await client.getBlockNumber();
+  const block = o.block ?? (await client.getBlockNumber());
   const total = await client.readContract({ address: vault, abi: vaultAbi, functionName: "lockCountOf", args: [token], blockNumber: block });
   const ids = [...(await client.readContract({ address: vault, abi: vaultAbi, functionName: "locksOf", args: [token, offset, o.limit ?? 50n], blockNumber: block }))];
   const raws = await rawLocks(client, vault, ids, block);
@@ -162,9 +162,9 @@ export async function readPayout(client: PublicClient, token: Address, amount: b
 }
 
 /** What the vault has of each token against what it owes its lockers. A token that refuses to say counts as gone; silence from X Layer throws. */
-export async function readBacking(client: PublicClient, tokens: Address[], vault: Address = vaultAddress()): Promise<Map<Address, { owed: bigint; held: bigint }>> {
+export async function readBacking(client: PublicClient, tokens: Address[], vault: Address = vaultAddress(), blockNumber?: bigint): Promise<Map<Address, { owed: bigint; held: bigint }>> {
   const res = answered(
-    await askEach(client, { per: 2, contracts: tokens.flatMap((t) => [{ address: vault, abi: vaultAbi, functionName: "owed", args: [t] } as const, { address: t, abi: erc20Abi, functionName: "balanceOf", args: [vault] } as const]) }),
+    await askEach(client, { per: 2, blockNumber, contracts: tokens.flatMap((t) => [{ address: vault, abi: vaultAbi, functionName: "owed", args: [t] } as const, { address: t, abi: erc20Abi, functionName: "balanceOf", args: [vault] } as const]) }),
   );
   return new Map(tokens.map((t, i) => [t, { owed: res[i * 2].status === "success" ? (res[i * 2].result as bigint) : 1n, held: res[i * 2].status === "success" && res[i * 2 + 1].status === "success" ? (res[i * 2 + 1].result as bigint) : 0n }]));
 }
