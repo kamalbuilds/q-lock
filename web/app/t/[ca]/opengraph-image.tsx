@@ -3,7 +3,7 @@ import { ScanError, scanToken } from "@/lib/scan";
 import { diagnoseAddress, shortAddress } from "../../components/address";
 import { fmtDate, fmtPercent } from "../../components/format";
 import { type Figure, logoData, MUTED, OG, OgBar, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
-import { isoOf, kindOf, lockingWallets, MIN_PERCENT, nowSec } from "../../components/proof";
+import { isoOf, kindOf, LOOKED_FOR, lockingWallets, MIN_PERCENT, NOT_READ, nowSec } from "../../components/proof";
 import { TONE } from "../../components/token-icon";
 import { readDev, readProof } from "../../components/vault-data";
 import { checkedAt } from "../facts";
@@ -57,7 +57,7 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
         state="not_locked"
         beside={
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", fontSize: 96, fontWeight: 800, letterSpacing: -4, lineHeight: 1.1, color: TONE.none }}>{status.note ? `Under ${MIN_PERCENT}% locked` : "No lock found"}</div>
+            <div style={{ display: "flex", fontSize: sells ? 64 : 84, fontWeight: 800, letterSpacing: sells ? -2 : -3, lineHeight: 1.1, color: TONE.none }}>{status.note ? `Under ${MIN_PERCENT}% locked` : "No supply lock found"}</div>
             {sells && <OgFigures figures={[{ n: fmtPercent(dev.percent), label: "free to sell", sub: "in the launch wallet, others not checked", color: TONE.none }]} />}
           </div>
         }
@@ -65,7 +65,8 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
         {sells && <OgBar quantum={0} wallet={0} free={dev.percent} />}
         {dev && !sells && <Line text="The wallet that launched it holds none of it." />}
         {dev && !sells && <Line text="Other wallets are not checked." size={32} color={MUTED} />}
-        {(!sells || status.note) && <Line text={status.note ?? "Nothing in Q-Lock or PinkLock holds it in place."} size={32} color={MUTED} />}
+        <Line text={status.note ?? LOOKED_FOR} size={26} color={MUTED} />
+        <Line text={NOT_READ} size={26} color={MUTED} />
       </OgProof>,
       checked,
     );
