@@ -38,7 +38,8 @@ async function ask(url, method, params) {
     for (let i = 0; ; i++) {
       const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
       const j = await r.json().catch(() => null);
-      if (j && !(url === MAINNET && /limit|too many/i.test(j.error?.message ?? ""))) return j;
+      // a refusal for asking too often can come without an error field, and must not pass for an empty answer
+      if (j && ("result" in j || (j.error && !(url === MAINNET && /limit|too many/i.test(j.error.message ?? ""))))) return j;
       if (i === 5) throw new Error(`${method}: no answer, HTTP ${r.status}`);
       await new Promise((go) => setTimeout(go, 400 * 2 ** i));
     }
@@ -120,8 +121,8 @@ async function settle(tx) {
     [SLH, `0x${[proof.slhDsaPk, digest, proof.slhDsaSig].map((h) => h.slice(2)).join("")}`],
   ];
   for (const [to, input] of inputs) {
-    const { result } = await ask(MAINNET, "eth_call", [{ to, data: input }, "latest"]);
-    const answer = result && result.length === 66 ? result : encodeAbiParameters([{ type: "uint256" }], [0n]);
+    const result = await must("eth_call", [{ to, data: input }, "latest"], MAINNET);
+    const answer = result.length === 66 ? result : encodeAbiParameters([{ type: "uint256" }], [0n]);
     await must("anvil_setStorageAt", [to, keccak256(input), answer]);
     console.log(`${call.functionName}: mainnet ${to === ML ? "ML-DSA-65" : "SLH-DSA"} precompile says ${BigInt(answer) === 1n ? "valid" : "INVALID"}`);
   }
