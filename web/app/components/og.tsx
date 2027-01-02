@@ -27,7 +27,7 @@ const fonts = async () => {
 
 /** The image renderer draws PNG, JPEG and GIF only. Anything else falls back to the ticker's letters. */
 export async function logoData(address: Address): Promise<string | null> {
-  const l = await readLogo(address);
+  const l = (await readLogo(address)) ?? (await new Promise((done) => setTimeout(done, 800)).then(() => readLogo(address)));
   return l && l.type !== "image/webp" ? `data:${l.type};base64,${Buffer.from(l.bytes).toString("base64")}` : null;
 }
 

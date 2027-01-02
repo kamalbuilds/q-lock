@@ -71,7 +71,7 @@ export function ReleasePanel({ id }: { id: string }) {
       if (!live) return;
       setLock(l);
       // the pair is only a nicer name, so the page works without it
-      if (l.isNFT && positionKind(l.token)) void readPositions(publicClient, [{ manager: l.token, tokenId: l.tokenId }]).then(([p]) => live && setInside(p), () => {});
+      if (l.isNFT && positionKind(l.token)) void readPositions(publicClient, [{ manager: l.token, tokenId: l.tokenId }], l.block).then(([p]) => live && setInside(p), () => {});
       const vault = vaultAddress();
       void findLockTx(publicClient, l, vault).then(async (tx) => {
         const t = await publicClient.getTransaction({ hash: tx });

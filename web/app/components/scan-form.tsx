@@ -7,7 +7,7 @@ import { diagnoseAddress, shortAddress } from "./address";
 import { fmtPercent, fmtUsd } from "./format";
 import { TokenIcon } from "./token-icon";
 
-type Hit = { address: string; symbol: string; name: string; liquidityUsd: number | null; /** 0 when no lock that counts was found, null when a locker did not answer */ lockedPercent: number | null };
+type Hit = { address: string; symbol: string; name: string; liquidityUsd: number | null; /** 0 when no lock that counts was found, null when a locker did not answer */ lockedPercent: number | null; /** "on PinkLock until 31 Jan 2027" */ lock?: string };
 
 /** Reads like a ticker or a name rather than an address or a link. */
 const isTicker = (s: string) => s.length >= 2 && s.length <= 40 && !/^0x[0-9a-f]{6}/i.test(s) && !/[/:]/.test(s);
@@ -153,7 +153,7 @@ export function ScanForm({ big = false }: { big?: boolean }) {
         />
         <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-2">
           {big ? (
-            <button type={text ? "submit" : "button"} onClick={text ? undefined : paste} disabled={pending} data-busy={pending} className="btn btn-primary !min-h-9 md:!min-h-10">
+            <button type={text ? "submit" : "button"} onClick={text ? undefined : paste} disabled={pending} data-busy={pending} className={`btn ${text ? "btn-primary" : "btn-secondary !bg-line"} !min-h-9 md:!min-h-10`}>
               {text ? "Check" : "Paste"}
             </button>
           ) : text ? (
@@ -193,7 +193,7 @@ export function ScanForm({ big = false }: { big?: boolean }) {
                   <span className="block truncate font-mono text-xs text-ink-2">{shortAddress(t.address)}</span>
                 </span>
                 <span className="text-right text-xs leading-5">
-                  <span className={`block font-semibold ${t.lockedPercent === 0 ? "text-down" : ""}`}>{t.lockedPercent === null ? "" : t.lockedPercent === 0 ? "No lock found" : `${fmtPercent(t.lockedPercent)} locked`}</span>
+                  <span className={`block font-semibold ${t.lockedPercent === 0 ? "text-ink-2" : ""}`}>{t.lockedPercent === null ? "" : t.lockedPercent === 0 ? "No lock found" : `${fmtPercent(t.lockedPercent)} ${t.lock ?? "locked"}`}</span>
                   <span className="block text-ink-2">{fmtUsd(t.liquidityUsd)} liquidity</span>
                 </span>
               </li>

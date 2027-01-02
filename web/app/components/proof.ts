@@ -97,6 +97,9 @@ const printed = (n: number) => Number(n.toFixed(n < 10 ? 2 : 1));
 /** What the wallets behind a coin's locks hold outside them, in percent of supply, added up. */
 export type Held = { percent: number; wallets: number };
 
+/** Red is for this and nothing else: a share the page has read in a wallet, free to sell, and large enough to matter. */
+export const isLoose = (percent: number | null) => percent !== null && percent >= MIN_PERCENT;
+
 /** The wallets a share was read from. No page may call it the dev's: a dev can hold more in a wallet nobody reads. */
 export const lockingWallets = (n: number) => (n > 1 ? `${n} locking wallets` : "locking wallet");
 

@@ -9,10 +9,11 @@ import { readMarket, sameTicker, type Market } from "@/lib/market";
 import { client, ScanError, scanToken, type TokenScan } from "@/lib/scan";
 import { NFT_MANAGERS } from "@/lib/vault/config";
 import { diagnoseAddress, shortAddress } from "../../components/address";
-import { fmtDate, fmtPercent } from "../../components/format";
+import { TokenIcon } from "../../components/token-icon";
+import { fmtDate, fmtPercent, fmtUsd } from "../../components/format";
 import { SiteFooter, SiteHeader } from "../../components/header";
 import { nowSec, percentOf } from "../../components/proof";
-import { DevAnswer, DevPending, ProofCard, ProofSkeleton } from "../../components/proof-card";
+import { askText, DevAnswer, DevPending, LaunchLine, Lead, ProofCard, ProofSkeleton, type Launch } from "../../components/proof-card";
 import { readDev, readProof, readTokenPositions, vaultOrNull, type PositionRow, type Proof } from "../../components/vault-data";
 import { PasteAnother } from "../paste-another";
 
@@ -56,11 +57,12 @@ const SCAN_ERRORS: Record<ScanError["code"], { title: string; text: string }> = 
   rpc_unavailable: { title: "X Layer did not answer", text: "The network was too slow to answer. Wait a few seconds and try again." },
 };
 
-function Problem({ title, text, input, retry }: { title: string; text: string; input: string; retry?: boolean }) {
+function Problem({ title, text, input, retry, checked }: { title: string; text: string; input: string; retry?: boolean; /** the address that was asked about */ checked?: string }) {
   return (
     <section role="alert" className="gut mx-auto flex max-w-md flex-col items-center py-16 text-center">
       <WarningCircle size={32} className="text-warn" aria-hidden="true" />
       <h1 className="mt-4 text-xl font-bold">{title}</h1>
+      {checked && <p className="mt-2 font-mono text-xs break-all text-ink-2">{checked}</p>}
       <p className="mt-2 text-ink-2">{text}</p>
       <div className="mt-6 flex flex-col gap-2 sm:flex-row">
         {retry ? (
@@ -80,28 +82,42 @@ function Problem({ title, text, input, retry }: { title: string; text: string; i
 
 /** Silent when no other coin has the ticker, or when the search did not answer. */
 async function Ticker({ symbol, address }: { symbol: string; address: Address }) {
-  const n = await sameTicker(symbol, address);
-  return n ? (
-    <p className="mt-1 text-sm leading-5 text-warn">
-      {n === 1 ? "1 other coin uses" : `${n} other coins use`} this ticker. Check the address.
-    </p>
+  const others = await sameTicker(symbol, address);
+  return others?.length ? (
+    <details className="mt-1 text-sm leading-5">
+      <summary className="cursor-pointer text-warn underline decoration-warn/40 underline-offset-4">{others.length === 1 ? "1 other coin uses" : `${others.length} other coins use`} this ticker</summary>
+      <ul className="mt-2 grid max-w-md gap-1">
+        {others.map((t) => (
+          <li key={t.address} className="flex min-h-11 items-center gap-3 rounded-control bg-panel px-3 md:min-h-9">
+            <TokenIcon address={t.address} symbol={t.symbol} size={20} />
+            <Link href={`/t/${t.address}`} prefetch={false} className="link font-mono text-xs">
+              {shortAddress(t.address)}
+            </Link>
+            <span className="ml-auto text-ink-2">{fmtUsd(t.liquidityUsd)} liquidity</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   ) : null;
 }
 
-/** The launch wallet's balance, read again at a block we can name. The first look for a coin takes a few seconds. */
-async function Dev({ token, symbol, supply }: { token: Address; symbol: string; supply: bigint }) {
+/** The launch wallet's balance at a block we can name, once per request. The first look for a coin takes a few seconds. */
+const launchOnce = cache(async (token: Address, supply: bigint): Promise<Launch | null> => {
   const launch = await readDev(token, supply);
-  let dev: { wallet: Address; percent: number; block: bigint } | null = null;
-  if (launch)
-    try {
-      const block = await client.getBlockNumber();
-      const held = await client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [launch.wallet], blockNumber: block });
-      dev = { wallet: launch.wallet, percent: percentOf(held, supply), block };
-    } catch (e) {
-      console.error("launch wallet balance", token, e instanceof Error ? e.message.split("\n")[0] : e);
-    }
-  return <DevAnswer token={token} symbol={symbol} dev={dev} />;
-}
+  if (!launch) return null;
+  try {
+    const block = await client.getBlockNumber();
+    const held = await client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [launch.wallet], blockNumber: block });
+    return { wallet: launch.wallet, percent: percentOf(held, supply), block };
+  } catch (e) {
+    console.error("launch wallet balance", token, e instanceof Error ? e.message.split("\n")[0] : e);
+    return null;
+  }
+});
+
+const Dev = async ({ token, symbol, supply }: { token: Address; symbol: string; supply: bigint }) => <DevAnswer token={token} symbol={symbol} dev={await launchOnce(token, supply)} />;
+const LaunchOf = async ({ token, supply, lockers }: { token: Address; supply: bigint; lockers: string[] }) => <LaunchLine dev={await launchOnce(token, supply)} lockers={lockers} />;
+const LeadOf = async ({ token, supply, ...rest }: { token: Address; supply: bigint; ask: string; url: string; symbol: string }) => <Lead dev={await launchOnce(token, supply)} {...rest} />;
 
 async function origin() {
   if (process.env.NEXT_PUBLIC_SITE_URL) return process.env.NEXT_PUBLIC_SITE_URL.replace(/\/$/, "");
@@ -133,15 +149,19 @@ async function Result({ params }: Props) {
       problem = { ...m, retry: e.code === "rpc_unavailable" };
     }
   }
-  if (!scan || !read) return problem && <Problem {...problem} input={raw} />;
+  if (!scan || !read) return problem && <Problem {...problem} input={raw} checked={d.ok ? d.address : undefined} />;
   const token = getAddress(scan.address);
   const symbol = scan.symbol.value;
   const supply = BigInt(scan.totalSupply.value?.raw ?? 0);
+  const noLock = read.proof.status.state === "not_locked";
+  const name = symbol ?? "this coin";
+  const lockers = read.proof.locks.filter((l) => !l.skip).map((l) => l.pq?.creator ?? l.pink!.owner);
+  const site = await origin();
   return (
     <ProofCard
       scan={scan}
       {...read}
-      origin={await origin()}
+      origin={site}
       now={now}
       vault={vaultOrNull()}
       ticker={
@@ -152,9 +172,14 @@ async function Result({ params }: Props) {
         )
       }
       dev={
-        read.proof.status.state === "not_locked" && (
-          <Suspense fallback={<DevPending />}>
-            <Dev token={token} symbol={symbol ?? "this coin"} supply={supply} />
+        <Suspense fallback={noLock ? <DevPending /> : <p className="text-sm leading-5 text-ink-3">Reading the launch wallet</p>}>
+          {noLock ? <Dev token={token} symbol={name} supply={supply} /> : <LaunchOf token={token} supply={supply} lockers={lockers} />}
+        </Suspense>
+      }
+      lead={
+        noLock && (
+          <Suspense fallback={<div className="skeleton col-span-2 h-12" />}>
+            <LeadOf token={token} supply={supply} ask={askText(symbol ? `$${symbol}` : shortAddress(token))} url={`${site}/t/${token}`} symbol={symbol ? `$${symbol}` : shortAddress(token)} />
           </Suspense>
         )
       }

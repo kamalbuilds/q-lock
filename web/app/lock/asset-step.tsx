@@ -223,7 +223,7 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
       .readContract({ address: manager, abi: erc721Abi, functionName: "ownerOf", args: [tokenId] })
       .then(async (owner) => {
         if (owner !== account) return live && setRes({ key, error: `This wallet does not own position ${tokenId}. ${shortAddress(owner)} does.` });
-        const [p] = await readPositions(publicClient, [{ manager, tokenId }]);
+        const [p] = await readPositions(publicClient, [{ manager, tokenId }], await publicClient.getBlockNumber());
         if (!live) return;
         if (!p) setRes({ key, error: "What is in this position could not be read. Wait a few seconds and try again." });
         else if (p.empty) setRes({ key, error: `Position ${tokenId} holds no liquidity, so there is nothing to lock.` });

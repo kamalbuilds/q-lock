@@ -12,14 +12,14 @@ import { TimeLeft } from "./countdown";
 import { fmtAmount, fmtDate, fmtLeft, fmtPercent, fmtTime, fmtUsd, NONE } from "./format";
 import { KeyCompare } from "./key-compare";
 import { bytesOf } from "./key-plate";
-import { isoOf, kindOf, lockingWallets, MIN_DAYS, MIN_PERCENT, percentOf } from "./proof";
+import { isLoose, isoOf, kindOf, lockingWallets, MIN_DAYS, MIN_PERCENT, percentOf } from "./proof";
 import { mixedText, postUrl, shareText } from "./share";
 import { ShareButton } from "./share-button";
 import { SharePanel } from "./share-panel";
 import { SupplyBar, SupplyLegend } from "./supply-bar";
 import { LockedToken, type LockKind } from "./token-icon";
 import { verifiedSource, type LockView, type PositionRow, type Proof } from "./vault-data";
-import { VaultNote } from "./vault-note";
+import { VaultNote, vaultOpen } from "./vault-note";
 
 const DAY = 86_400;
 /** Locks listed before the rest are folded away. */
@@ -148,7 +148,7 @@ function Opening({ proof, counted, supply, now, quantum, pink }: { proof: Proof;
             The <Nw>Q-Lock</Nw> share needs the dev&apos;s key file. The PinkLock share opens with a wallet.
           </>
         ) : pink ? (
-          "From then anyone with the dev's wallet can take it."
+          "From then anyone with the locking wallet can take it."
         ) : (
           "It takes the dev's key file to open it."
         )}
@@ -157,35 +157,70 @@ function Opening({ proof, counted, supply, now, quantum, pink }: { proof: Proof;
   );
 }
 
+export type Launch = { wallet: string; percent: number; block: bigint };
+
 /** What the wallet that launched a coin holds right now. Null when the launch or the balance could not be read. */
-export function DevAnswer({ token, symbol, dev }: { token: string; symbol: string; dev: { wallet: string; percent: number; block: bigint } | null }) {
-  const sells = dev !== null && dev.percent >= 0.01;
+export function DevAnswer({ token, symbol, dev }: { token: string; symbol: string; dev: Launch | null }) {
+  const loose = isLoose(dev?.percent ?? null);
   return (
     <div className="grid gap-3">
-      {sells && (
+      {dev && (
         <>
-          <Figure n={fmtPercent(dev.percent)} label="free in the launch wallet" tone="text-down" />
-          <SupplyBar quantum={0} wallet={0} held={dev.percent} tall />
+          <Figure n={dev.percent >= 0.01 ? fmtPercent(dev.percent) : "0%"} label="in the launch wallet" tone={loose ? "text-down" : ""} />
+          {loose && <SupplyBar quantum={0} wallet={0} held={dev.percent} tall />}
         </>
       )}
-      {dev ? (
-        <p className="text-base leading-6">
-          {sells ? `The wallet that launched ${symbol} holds ${fmtPercent(dev.percent)} and can sell it today.` : `The wallet that launched ${symbol} holds none of it.`} Other wallets are not checked.{" "}
-          <span className="text-xs text-ink-3">
-            <Address a={dev.wallet} /> <Nw>read at block {dev.block.toLocaleString("en-US")}</Nw>
-          </span>
-        </p>
-      ) : (
-        <p className="text-base leading-6">
-          We could not read what the wallet that launched {symbol} holds. <OkxPage token={token}>See the holders on OKX</OkxPage>.
-        </p>
-      )}
-      <p className="text-ink-2">
-        The dev may hold more elsewhere. For linked wallets and bundlers, see <OkxPage token={token}>{symbol}&apos;s page on OKX</OkxPage>.
+      <p className="text-base leading-6">
+        {dev ? (
+          <>
+            <Address a={dev.wallet} /> launched {symbol}. Other wallets are not checked. For linked wallets and bundlers, see <OkxPage token={token}>{symbol}&apos;s page on OKX</OkxPage>.{" "}
+            <span className="text-xs text-ink-3">
+              <Nw>Read at block {dev.block.toLocaleString("en-US")}</Nw>
+            </span>
+          </>
+        ) : (
+          <>
+            We could not read what the wallet that launched {symbol} holds. <OkxPage token={token}>See the holders on OKX</OkxPage>.
+          </>
+        )}
       </p>
     </div>
   );
 }
+
+/** The launch wallet of a coin that has locks: who locked and who launched are often two wallets. */
+export const LaunchLine = ({ dev, lockers }: { dev: Launch | null; lockers: string[] }) => (
+  <p className="text-sm leading-5 text-ink-2">
+    {dev ? (
+      <>
+        Launch wallet <Address a={dev.wallet} /> holds <span className={`font-semibold ${isLoose(dev.percent) ? "text-down" : "text-ink"}`}>{dev.percent >= 0.01 ? fmtPercent(dev.percent) : "0%"}</span>.{" "}
+        {lockers.includes(dev.wallet) ? "It is a wallet behind these locks, so that share is counted above." : "It is not a wallet behind these locks."}
+      </>
+    ) : (
+      "The wallet that launched this coin could not be read."
+    )}
+  </p>
+);
+
+/** The first thing to do on a coin with no lock: asking a dev to lock makes sense only when a wallet we know has something to lock. */
+export const Lead = ({ dev, ask, url, symbol }: { dev: Launch | null; ask: string; url: string; symbol: string }) => {
+  const share = (cls: string) => <ShareButton className={`btn btn-lg ${cls}`} text={`No supply lock found for ${symbol} on PinkLock or Q-Lock. Checked on Q-Lock.`} url={url} label="Share" />;
+  return isLoose(dev?.percent ?? null) ? (
+    <>
+      <a className="btn btn-primary btn-lg" href={postUrl(ask, url)} target="_blank" rel="noopener noreferrer">
+        Ask the dev to lock
+      </a>
+      {share("btn-secondary")}
+    </>
+  ) : (
+    <>
+      {share("btn-primary")}
+      <a className="btn btn-secondary btn-lg" href={okxTokenUrl(url.slice(url.lastIndexOf("/") + 1))} target="_blank" rel="noopener noreferrer">
+        Holders on OKX
+      </a>
+    </>
+  );
+};
 
 export const DevPending = () => (
   <div role="status" className="grid gap-3">
@@ -253,6 +288,10 @@ async function VaultValue({ vault }: { vault: string }) {
   );
 }
 
+/** The post that asks for a lock. */
+export const askText = (tag: string) =>
+  `Dev of ${tag}: holders cannot see a lock on your supply. ${vaultOpen() ? "Lock it with Q-Lock" : "Make your key file on Q-Lock now and lock it the day the vault opens"}, so everyone can check.`;
+
 type Props = {
   scan: TokenScan;
   proof: Proof;
@@ -263,11 +302,13 @@ type Props = {
   vault: string | null;
   /** the warning that other coins use this ticker, streamed in */
   ticker?: ReactNode;
-  /** what the launch wallet holds, streamed in when nothing counted is locked */
+  /** what the launch wallet holds, streamed in */
   dev?: ReactNode;
+  /** what to do first on a coin with no lock, streamed in because it depends on that wallet */
+  lead?: ReactNode;
 };
 
-export function ProofCard({ scan, proof, market, positions, origin, now, vault, ticker, dev }: Props) {
+export function ProofCard({ scan, proof, market, positions, origin, now, vault, ticker, dev, lead }: Props) {
   const { address } = scan;
   const symbol = scan.symbol.value;
   const name = symbol ?? scan.name.value ?? shortAddress(address);
@@ -285,7 +326,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
   const counted = proof.locks.filter((l) => !l.skip);
   const others = proof.locks.filter((l) => l.skip);
   const total = proof.judgement?.counted ?? 0;
-  const ask = `Dev of ${tag}: holders cannot see a lock on your supply. Lock it with Q-Lock so everyone can check.`;
+  const ask = askText(tag);
   const post = !locked
     ? noLock
       ? ask
@@ -302,10 +343,12 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
 
   const free = proof.held?.percent ?? null;
   const mixed = hasQuantum && hasPink;
+  // the body of the padlock turns red by the part that is free
+  const split = locked && isLoose(free) ? free! / (free! + percent) : 0;
   const held = proof.held?.wallets ?? 1;
   const theWallets = `${held > 1 ? "" : "the "}${lockingWallets(held)}`;
   const fig = (n: string, label: string, tone: string) => <Figure key={label} n={n} label={label} tone={tone} small={mixed} />;
-  const freeFigure = free !== null && (free >= 0.01 ? fig(fmtPercent(free), `free in ${theWallets}`, "text-down") : fig("0%", `more in ${theWallets}`, "text-ink-2"));
+  const freeFigure = free !== null && (free >= 0.01 ? fig(fmtPercent(free), `free in ${theWallets}`, isLoose(free) ? "text-down" : "text-ink-2") : fig("0%", `more in ${theWallets}`, "text-ink-2"));
   const lockedFigure = fig(fmtPercent(percent), hasQuantum ? "locked in Q-Lock" : "locked on PinkLock", hasQuantum ? "text-ice" : "text-steel");
   // the larger share leads, except that a coin in both lockers always starts with ours
   const figures = mixed
@@ -315,13 +358,8 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
       : [lockedFigure, freeFigure];
   const wallets = held > 1 ? `the ${held} wallets behind these locks` : hasPink && !hasQuantum ? "the wallet that owns the lock" : hasPink ? "the wallet behind these locks" : "the wallet that made the lock";
 
-  const askButton = (size: string) => (
-    <a className={`btn btn-primary btn-lg ${size}`} href={postUrl(ask, url)} target="_blank" rel="noopener noreferrer">
-      Ask the dev to lock
-    </a>
-  );
   const buy = (
-    <a className={`btn btn-lg w-full ${locked ? "btn-buy" : "btn-secondary"}`} href={okxBuyUrl(address)} target="_blank" rel="noopener noreferrer">
+    <a className="btn btn-secondary btn-lg w-full" href={okxBuyUrl(address)} target="_blank" rel="noopener noreferrer">
       <Lightning size={16} weight="fill" aria-hidden="true" /> Buy on OKX DEX
     </a>
   );
@@ -332,10 +370,10 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
         <div className="grid grid-cols-[auto_minmax(0,1fr)] content-start items-center gap-x-4 md:gap-x-8">
           <div className="md:row-span-2 md:self-start">
             <span className="md:hidden">
-              <LockedToken address={address} symbol={symbol} kind={kind} state={status.state} size={64} />
+              <LockedToken address={address} symbol={symbol} kind={kind} state={status.state} size={64} split={split} />
             </span>
             <span className="max-md:hidden">
-              <LockedToken address={address} symbol={symbol} kind={kind} state={status.state} size={152} />
+              <LockedToken address={address} symbol={symbol} kind={kind} state={status.state} size={152} split={split} />
             </span>
           </div>
           <div className="min-w-0 md:self-end">
@@ -352,7 +390,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
             {locked ? (
               <div className={`grid gap-x-4 md:flex ${mixed ? "grid-cols-3 md:gap-x-10" : "grid-cols-2 md:gap-x-12"}`}>{figures}</div>
             ) : (
-              <p className={`text-[28px] leading-8 font-bold tracking-[-0.02em] md:text-[40px] md:leading-11 ${noLock ? "text-down" : ""}`}>
+              <p className={`text-[28px] leading-8 font-bold tracking-[-0.02em] md:text-[40px] md:leading-11 `}>
                 {noLock ? (status.note ? `Under ${MIN_PERCENT}% locked` : "No lock found") : "Could not read the locks"}
               </p>
             )}
@@ -392,30 +430,27 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
             <p className="text-sm leading-5 text-ink-2">
               {free === null ? `We could not read what ${wallets} still holds.` : `We check ${wallets} and no others.`} For linked wallets and bundlers, see <OkxPage token={address}>{symbol ?? "this coin"}&apos;s page on OKX</OkxPage>.
             </p>
+            {dev}
           </div>
         )}
 
         {noLock && (
           <div className="mt-3">
             <p className="max-w-2xl text-base leading-6 text-ink-2">
-              {status.note ?? `Nothing in Q-Lock or PinkLock holds ${MIN_PERCENT}% of ${tag} for ${MIN_DAYS} days or longer.`}
+              {status.note ?? `We looked in Q-Lock and PinkLock for ${MIN_PERCENT}% of supply or more, locked for ${MIN_DAYS} days or longer.`}
             </p>
             <section aria-labelledby="launch" className="mt-6">
-              <h2 id="launch" className="mb-3 text-xl font-bold">
+              <h2 id="launch" className="sr-only">
                 What the launch wallet holds
               </h2>
               {dev}
             </section>
-            <div className="mt-6 grid gap-2 max-md:hidden md:grid-cols-2">
-              {askButton("")}
-              <ShareButton className="btn btn-secondary btn-lg" text={ask} url={url} label="Share" />
-            </div>
+            <div className="mt-6 grid grid-cols-2 gap-2 max-md:hidden">{lead}</div>
             <p className="mt-2">
               <a className="link inline-flex min-h-11 items-center text-ink-2" href={`/lock?token=${address}`}>
-                Are you the dev? Lock {symbol ?? "it"}
+                Are you the dev? {vaultOpen() ? "Lock" : "Prepare a lock for"} {symbol ?? "it"}
               </a>
             </p>
-            <VaultNote className="mb-4" />
             {buy}
           </div>
         )}
@@ -535,9 +570,15 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
         </p>
       </aside>
 
-      <div className={`trade-bar fixed inset-x-0 bottom-0 z-20 grid grid-cols-[1fr_auto] gap-2 border-t border-line bg-ground p-2 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden`}>
-        {noLock ? askButton("w-full") : buy}
-        <ShareButton className="btn btn-secondary btn-lg" text={post} url={url} label="Share" />
+      <div className={`trade-bar fixed inset-x-0 bottom-0 z-20 grid gap-2 border-t border-line bg-ground p-2 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden ${noLock ? "grid-cols-2" : "grid-cols-[1fr_auto]"}`}>
+        {noLock ? (
+          lead
+        ) : (
+          <>
+            {buy}
+            <ShareButton className="btn btn-secondary btn-lg" text={post} url={url} label="Share" />
+          </>
+        )}
       </div>
     </article>
   );

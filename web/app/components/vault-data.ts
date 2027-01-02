@@ -248,7 +248,7 @@ export type Board = {
   /** the coins with the most volume over 24 hours and whether a lock that counts was found. Empty when the source or a locker did not answer. */
   busiest: Busy[];
   /** lock records read on PinkLock and how many different tokens they are for */
-  scanned: { records: number; tokens: number } | null;
+  scanned: { records: number; tokens: number; /** records of the one token that has the most */ most: number } | null;
   /** unix seconds: ages and "soon" are measured from here, so a cached page agrees with itself */
   readAt: number;
   /** block the PinkLock records were read at */
@@ -257,15 +257,11 @@ export type Board = {
   complete: boolean;
 };
 
-/** The vault's locks at most 30 seconds old: the board, the proof page and its image all ask. */
-let all: { at: number; p: Promise<AllLocks> } | undefined;
-function vaultLocks(vault: Address): Promise<AllLocks> {
-  if (!all || Date.now() - all.at > 30_000) {
-    const entry = { at: Date.now(), p: readAllLocks(client, { vault }) };
-    entry.p.catch(() => all === entry && (all = undefined));
-    all = entry;
-  }
-  return all.p;
+/** The vault's locks at most 30 seconds old: the board, the proof page and its image all ask. Only finished reads are kept: a cached page must not wait on another request's promise. */
+let all: { at: number; locks: AllLocks } | undefined;
+async function vaultLocks(vault: Address): Promise<AllLocks> {
+  if (!all || Date.now() - all.at > 30_000) all = { at: Date.now(), locks: await readAllLocks(client, { vault }) };
+  return all.locks;
 }
 
 /** The newest locks in the vault. A lock whose transaction cannot be found is left out rather than shown without proof. */
@@ -297,14 +293,14 @@ async function vaultRows(vault: Address, locks: LockInfo[]): Promise<VaultRow[]>
 }
 
 /** The newest 20 locked Uniswap positions that still count, for one token or for all, with the two tokens of each pool. */
-async function positionRows(vault: Address, locks: LockInfo[], now: bigint, token?: Address): Promise<PositionRow[]> {
+async function positionRows(vault: Address, { locks, block }: AllLocks, now: bigint, token?: Address): Promise<PositionRow[]> {
   const nfts = locks
     .flatMap((l) => (l.isNFT && positionKind(l.token) && skipReason({ amount: 0n, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted }, now) === null ? [l] : []))
     .reverse();
   if (!nfts.length) return [];
   // every position is looked at before the limit when a token is given, so other tokens' newer ones cannot push it out
   const asked = token ? nfts : nfts.slice(0, 20);
-  const inside = await readPositions(client, asked.map((l) => ({ manager: l.token, tokenId: l.tokenId })));
+  const inside = await readPositions(client, asked.map((l) => ({ manager: l.token, tokenId: l.tokenId })), block);
   const held = asked.flatMap((lock, i) => {
     const p = inside[i];
     return isLiquidity(p, token) ? [{ lock, p }] : [];
@@ -321,7 +317,7 @@ export async function readTokenPositions(token: Address, now: bigint): Promise<P
   const vault = vaultOrNull();
   if (!vault) return [];
   try {
-    return await positionRows(vault, (await vaultLocks(vault)).locks, now, token);
+    return await positionRows(vault, await vaultLocks(vault), now, token);
   } catch (e) {
     console.error("locked positions", e);
     return [];
@@ -475,7 +471,7 @@ async function buildBoard(): Promise<Board> {
   let own: Board["vault"] = null;
   let positions: PositionRow[] = [];
   if (vault && q.status === "fulfilled" && q.value) {
-    const [newest, held] = await Promise.all([vaultRows(vault, q.value.locks.filter((l) => l.isNFT || l.released || (backing.get(l.token)?.held ?? 0n) >= (backing.get(l.token)?.owed ?? 1n))), positionRows(vault, q.value.locks, now)]);
+    const [newest, held] = await Promise.all([vaultRows(vault, q.value.locks.filter((l) => l.isNFT || l.released || (backing.get(l.token)?.held ?? 0n) >= (backing.get(l.token)?.owed ?? 1n))), positionRows(vault, q.value, now)]);
     const lead = rows.filter((r) => r.quantum >= MIN_PERCENT).sort((a, b) => b.quantum - a.quantum)[0];
     const biggest = lead && q.value.locks.filter((l) => !l.isNFT && l.token === lead.token && skipReason({ ...l, amount: l.isNFT ? 0n : l.amount }, now) === null).sort((a, b) => (!a.isNFT && !b.isNFT && a.amount > b.amount ? -1 : 1))[0];
     const publicKey = biggest ? await readLockKey(biggest, vault) : null;
@@ -484,7 +480,9 @@ async function buildBoard(): Promise<Board> {
   }
   // with a hole in the lock records, "no lock" would be a guess
   const busiest = complete && busy.status === "fulfilled" ? await busyRows(busy.value, rows) : [];
-  const scanned = snap.status === "fulfilled" ? { records: snap.value.records.length, tokens: new Set(snap.value.records.map((r) => r.token)).size } : null;
+  const per = new Map<Address, number>();
+  if (snap.status === "fulfilled") for (const r of snap.value.records) per.set(r.token, (per.get(r.token) ?? 0) + 1);
+  const scanned = snap.status === "fulfilled" ? { records: snap.value.records.length, tokens: per.size, most: Math.max(0, ...per.values()) } : null;
   return { vault: own, rows, positions, busiest, scanned, readAt: Number(now), block: snap.status === "fulfilled" ? snap.value.block : null, complete };
 }
 

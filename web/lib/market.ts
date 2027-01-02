@@ -199,10 +199,10 @@ export async function searchTokens(q: string): Promise<TokenHit[] | null> {
     .slice(0, 8);
 }
 
-/** How many other coins trading on X Layer use exactly this ticker. Null when the source did not answer. */
-export async function sameTicker(symbol: string, address: Address): Promise<number | null> {
+/** The other coins trading on X Layer with exactly this ticker, the deepest pools first. Null when the source did not answer. */
+export async function sameTicker(symbol: string, address: Address): Promise<TokenHit[] | null> {
   const hits = await searchTokens(symbol);
-  return hits && hits.filter((t) => t.address !== address && t.symbol.toLowerCase() === symbol.toLowerCase()).length;
+  return hits && hits.filter((t) => t.address !== address && t.symbol.toLowerCase() === symbol.toLowerCase());
 }
 
 /** The pools with the most volume over 24 hours, the largest first. */
