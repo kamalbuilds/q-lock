@@ -2,7 +2,7 @@
 
 import { CheckCircle, Circle, CircleNotch, DownloadSimple, Plus } from "@phosphor-icons/react";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { erc20Abi, formatUnits, getAddress, keccak256, parseEventLogs, parseUnits, toHex, type Address } from "viem";
 import type { Market } from "@/lib/market";
 import { erc721Abi, vaultAbi } from "@/lib/vault/abi";
@@ -10,7 +10,7 @@ import { approveErc20Call, approveNftCall, lockCall } from "@/lib/vault/calls";
 import { NFT_MANAGERS, PERMANENT, VaultConfigError, vaultAddress } from "@/lib/vault/config";
 import { lockDigest } from "@/lib/vault/digest";
 import { sealKeyFile } from "@/lib/vault/keyfile";
-import { createSeeds, publicKeys, wipe, type PublicKeys, type Seeds } from "@/lib/vault/keys";
+import { createSeeds, publicKeys, wipe, type PublicKeys } from "@/lib/vault/keys";
 import { measureArrival } from "@/lib/vault/measure";
 import { buildProof } from "@/lib/vault/proof";
 import { readLock, readLockFee } from "@/lib/vault/read";
@@ -27,10 +27,11 @@ import { VaultNote, vaultOpen } from "../components/vault-note";
 import { useWallet, type Wallet } from "../components/wallet-store";
 import { AmountField, PositionPicker, TokenPicker, type PickedPosition, type Unit } from "./asset-step";
 import type { Token } from "./holdings";
+import { useHeldKey } from "./held-key";
 import { KeyOpener, type Opened } from "./key-opener";
 import { Err, Label, Missing, PassField, VAULT_SOON } from "./ui";
 import { downloadText, plainError, publicClient, send } from "./wallet";
-import { Locked, SaveAgain, type Done, type KeyCopy } from "./wizard-done";
+import { Locked, SaveAgain, type Done } from "./wizard-done";
 import { Intro } from "./wizard-intro";
 import { keyFileName, opensAt } from "./wizard-text";
 
@@ -112,17 +113,13 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   const [preset, setPreset] = useState<Preset>("90");
   const [customDate, setCustomDate] = useState("");
 
-  const seedsRef = useRef<Seeds | null>(null);
-  const [file, setFile] = useState<KeyCopy | null>(null);
-  const [mode, setMode] = useState<"new" | "old">("new");
+  const key = useHeldKey();
+  const { keys, file, verified, copied, tested, mode, setMode, hold } = key;
   const [pass, setPass] = useState("");
   const [pass2, setPass2] = useState("");
   const [show, setShow] = useState(false);
-  const [keys, setKeys] = useState<PublicKeys | null>(null);
   const [keyBusy, setKeyBusy] = useState(false);
   const [keyError, setKeyError] = useState<string | null>(null);
-  const [verified, setVerified] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   const [fee, setFee] = useState<bigint | null>(null);
   const [phase, setPhase] = useState<number | null>(null);
@@ -138,9 +135,23 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
     return () => {
       clearTimeout(t0);
       clearInterval(t);
-      if (seedsRef.current) wipe(seedsRef.current);
+      setPass("");
+      setPass2("");
     };
   }, []);
+
+  // a finished lock is shown once: someone who comes back here wants the next one
+  const reset = useEffectEvent(() => {
+    setDone(null);
+    setStep(0);
+    setPicked(null);
+    setPos(null);
+    setAmountText("");
+    key.reset();
+  });
+  useEffect(() => {
+    if (done) return () => reset();
+  }, [done]);
 
   useEffect(() => {
     if (!vaultReady) return;
@@ -230,7 +241,6 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   const assetOk = kind === "token" ? !!token && amount !== null && !amountError : !!position;
   const lockToken = kind === "token" ? token?.address : position?.manager;
   const lockAmount = kind === "token" ? amount : (position?.tokenId ?? null);
-  const tested = !!keys && verified && copied;
   const ready = !!wallet && assetOk && dateOk && tested && vaultReady && !measuring;
   const reach = !assetOk || !dateOk ? 0 : !tested ? 1 : 2;
   const at = Math.min(step, reach);
@@ -251,18 +261,10 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
 
   const nameFor = (mlDsa: PublicKeys["mlDsa"]) => keyFileName(face?.symbol, unlockTimeAt(BigInt(nowSec()))!, mlDsa);
 
-  /** Takes over the keys in hand. A file opened a moment ago counts as tested; a new one has yet to be. */
-  function hold(seeds: Seeds, pk: PublicKeys, copy: KeyCopy, opened: boolean) {
-    if (seedsRef.current) wipe(seedsRef.current);
-    seedsRef.current = seeds;
-    setFile(copy);
-    setKeys(pk);
-    setVerified(opened);
-    setCopied(false);
-    setPass("");
-    setPass2("");
-  }
-  const holdOld = ({ seeds, keys: pk, file: f }: Opened) => hold(seeds, pk, { name: f.name ?? nameFor(pk.mlDsa), text: f.text, pasted: f.name === null }, true);
+  const holdOld = ({ seeds, keys: pk, file: f }: Opened) => {
+    hold(seeds, pk, { name: f.name ?? nameFor(pk.mlDsa), text: f.text, pasted: f.name === null }, true);
+    setStep(1); // someone who left at step 3 stays here until the second copy is confirmed
+  };
 
   async function createKey() {
     if (passMissing) return;
@@ -274,6 +276,8 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       const made = { name: nameFor(pk.mlDsa), text: JSON.stringify(await sealKeyFile(seeds, pass), null, 2) };
       downloadText(made.name, made.text);
       hold(seeds, pk, made, false);
+      setPass("");
+      setPass2("");
     } catch (e) {
       setKeyError(plainError(e));
     } finally {
@@ -282,7 +286,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   }
 
   async function lock() {
-    if (!wallet || !ready || !what || !lockToken || lockAmount === null || !seedsRef.current || !keys) return;
+    if (!wallet || !ready || !what || !lockToken || lockAmount === null || !keys) return;
     setLockError(null);
     setPhase(0);
     const unlockTime = unlockTimeAt(BigInt(nowSec()))!;
@@ -290,9 +294,10 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       const vault = vaultAddress();
       const feeNow = await readLockFee(publicClient, vault);
       setFee(feeNow);
+      if (!key.seeds.current) return; // the page was left while the fee was read
       const digest = lockDigest({ vault, creator: wallet.account, token: lockToken, amount: lockAmount, unlockTime, slhDsaPk: keys.slhDsa });
       // Both signatures are made while the approval is being confirmed in the wallet.
-      const proofP = buildProof(seedsRef.current, digest, { slh: true });
+      const proofP = buildProof(key.seeds.current, digest, { slh: true });
       proofP.catch(() => {});
       if (kind === "token") {
         const allowance = await publicClient.readContract({ address: lockToken, abi: erc20Abi, functionName: "allowance", args: [wallet.account, vault] });
@@ -319,8 +324,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       if (id === undefined) throw new Error("The lock went through but its number could not be read. Check the transaction.");
       const stored = await readLock(publicClient, id, vault);
       if (stored.creator !== wallet.account || stored.unlockTime !== unlockTime || stored.released) throw new Error("The vault record does not match what you asked for. Check the transaction.");
-      wipe(seedsRef.current);
-      seedsRef.current = null;
+      key.drop();
       const tx = receipt.transactionHash;
       const permanent = unlockTime === PERMANENT;
       // what arrived, which is less than what was sent when the token takes a fee on transfers
@@ -494,7 +498,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                     {file && <SaveAgain file={file} />}
                     <p className="mt-4 text-base leading-6 font-semibold">Write the passphrase down, away from the file.</p>
                     <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3">
-                      <input type="checkbox" className="h-5 w-5 shrink-0 cursor-pointer" checked={copied} onChange={(e) => setCopied(e.target.checked)} />
+                      <input type="checkbox" className="h-5 w-5 shrink-0 cursor-pointer" checked={copied} onChange={(e) => key.mark({ copied: e.target.checked })} />
                       I have done both
                     </label>
                   </div>
@@ -502,7 +506,9 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                 </>
               ) : mode === "old" ? (
                 <>
-                  <p className="mb-4 max-w-xl text-base leading-6 text-ink-2">Pick a Q-Lock key file you made before and type its passphrase. It stays in this browser. {BOTH_SIGN}</p>
+                  <p className="mb-4 max-w-xl text-base leading-6 text-ink-2">
+                    {key.left ? "This page let go of your key when you left it. Open the file you saved to go on." : "Pick a Q-Lock key file you made before and type its passphrase."} It stays in this browser. {BOTH_SIGN}
+                  </p>
                   <KeyOpener key="old" label="Open my key file" check={() => {}} onOpen={holdOld} />
                   <VaultNote className="mt-2 text-center" />
                 </>
@@ -564,7 +570,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                       }}
                       onOpen={({ seeds }) => {
                         wipe(seeds);
-                        setVerified(true);
+                        key.mark({ opened: true });
                       }}
                     />
                     <VaultNote className="mt-2 text-center" />
