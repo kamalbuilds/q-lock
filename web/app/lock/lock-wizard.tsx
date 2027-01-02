@@ -297,7 +297,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       if (!key.seeds.current) return; // the page was left while the fee was read
       const digest = lockDigest({ vault, creator: wallet.account, token: lockToken, amount: lockAmount, unlockTime, slhDsaPk: keys.slhDsa });
       // Both signatures are made while the approval is being confirmed in the wallet.
-      const proofP = buildProof(key.seeds.current, digest, { slh: true });
+      const proofP = buildProof(key.seeds.current, digest);
       proofP.catch(() => {});
       if (kind === "token") {
         const allowance = await publicClient.readContract({ address: lockToken, abi: erc20Abi, functionName: "allowance", args: [wallet.account, vault] });

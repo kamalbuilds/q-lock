@@ -1,10 +1,8 @@
-import { getAddress, isAddress, type Address, type Hex } from "viem";
+import { getAddress, isAddress, type Address } from "viem";
 
 export const CHAIN_ID = 196;
 /** unlockTime that never opens */
 export const PERMANENT = 2n ** 64n - 1n;
-/** slhDsaPk of a lock that uses ML-DSA-65 only */
-export const NO_SLH: Hex = `0x${"00".repeat(32)}`;
 
 /**
  * NFT positions the vault accepts from this app, both read at X Layer block 79929063. V3: name() "Uniswap V3 Positions NFT-V1",

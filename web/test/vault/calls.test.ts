@@ -37,10 +37,10 @@ test("call builders encode to what the contract decodes, with the fee as value",
   assert.equal(lock.address, VAULT);
   assert.equal(lock.value, 7n);
   assert.deepEqual(roundtrip(lock), [TOKEN, 5n, 1_900_000_000n, proof]);
-  const ext = extendCall({ vault: VAULT, id: 3n, newUnlockTime: 1_950_000_000n, proof });
-  assert.deepEqual(roundtrip(ext), [3n, 1_950_000_000n, proof]);
-  const unl = unlockCall({ vault: VAULT, id: 3n, to: BOB, amount: 2n, proof });
-  assert.deepEqual(roundtrip(unl), [3n, BOB, 2n, proof]);
+  const ext = extendCall({ vault: VAULT, id: 3n, newUnlockTime: 1_950_000_000n, deadline: 9n, proof });
+  assert.deepEqual(roundtrip(ext), [3n, 1_950_000_000n, 9n, proof]);
+  const unl = unlockCall({ vault: VAULT, id: 3n, to: BOB, amount: 2n, deadline: 9n, proof });
+  assert.deepEqual(roundtrip(unl), [3n, BOB, 2n, 9n, proof]);
   assert.deepEqual(approveErc20Call({ vault: VAULT, token: TOKEN, amount: 9n }).args, [VAULT, 9n]);
   assert.equal(approveErc20Call({ vault: VAULT, token: TOKEN, amount: 9n }).abi, erc20Abi);
 });
@@ -68,7 +68,7 @@ test("the vault address comes from NEXT_PUBLIC_VAULT_ADDRESS and fails clearly w
     assert.throws(() => vaultAddress(), VaultConfigError);
     process.env.NEXT_PUBLIC_VAULT_ADDRESS = VAULT.toLowerCase();
     assert.equal(vaultAddress(), getAddress(VAULT));
-    assert.equal(unlockCall({ id: 0n, to: BOB, amount: 1n, proof }).address, VAULT);
+    assert.equal(unlockCall({ id: 0n, to: BOB, amount: 1n, deadline: 9n, proof }).address, VAULT);
   } finally {
     if (was === undefined) delete process.env.NEXT_PUBLIC_VAULT_ADDRESS;
     else process.env.NEXT_PUBLIC_VAULT_ADDRESS = was;

@@ -4,8 +4,8 @@ import { createPublicClient, custom, encodeEventTopics, getAddress, type Address
 import { xLayer } from "viem/chains";
 import { ALICE, BOB, NFT, TOKEN, VAULT, clientWith, erc20State, nftState, seedVault, type SeedLock } from "./harness.ts";
 import { vaultAbi } from "../../lib/vault/abi.ts";
-import { NFT_MANAGERS, NftNotAllowedError, NO_SLH, PERMANENT } from "../../lib/vault/config.ts";
-import { checkLockTarget, findLockTx, readAllLocks, readLock, readLockFee, readTokenLocks } from "../../lib/vault/read.ts";
+import { NFT_MANAGERS, NftNotAllowedError, PERMANENT } from "../../lib/vault/config.ts";
+import { checkLockTarget, findLockTx, readAllLocks, readLock, readLockFee, readPayout, readTokenLocks } from "../../lib/vault/read.ts";
 
 // Reads run against the compiled vault from out/ on X Layer, with storage placed through eth_call state overrides.
 // The lock index is its id. Token ids are 7, 9, 11, 12, 13.
@@ -38,10 +38,10 @@ test("readAllLocks: every lock at one block, the vault's own getLock fields, and
   assert.ok(all.locks.every((l, i) => l.id === BigInt(i) && l.block === all.block));
   assert.deepEqual(counted(all.locks), [0, 2, 4, 5]);
   const [l0, l1, l2, l3, l4, l5, l6, l7, l8] = all.locks;
-  assert.deepEqual([l0.isNFT, l0.released, l0.dual, l0.permanent, l0.lockedAtBlock, l0.creator, l0.token], [false, false, false, false, 100n, ALICE, TOKEN]);
+  assert.deepEqual([l0.isNFT, l0.released, l0.permanent, l0.lockedAtBlock, l0.creator, l0.token], [false, false, false, 100n, ALICE, TOKEN]);
   assert.equal(l0.isNFT === false && l0.amount, 100n);
   assert.equal(l1.released, true);
-  assert.deepEqual([l2.released, l2.dual, l2.counted], [false, true, true]); // unlock time passed, still held: not closed
+  assert.deepEqual([l2.released, l2.counted], [false, true]); // unlock time passed, still held: not closed
   assert.ok(l3.isNFT && l4.isNFT && l5.isNFT && l6.isNFT && l7.isNFT && l8.isNFT);
   if (!(l3.isNFT && l4.isNFT && l5.isNFT && l6.isNFT && l7.isNFT && l8.isNFT)) return;
   assert.deepEqual([l3.tokenId, l3.newest, l3.vaultOwns, l3.counted], [7n, false, true, false]); // superseded by lock 5
@@ -85,7 +85,7 @@ test("readTokenLocks pages agree with readAllLocks and with readLock", async () 
 test("the readers see what the contract stores: getLock fields match the seed", async () => {
   for (const [i, l] of locks.entries()) {
     const raw = await client.readContract({ address: VAULT, abi: vaultAbi, functionName: "getLock", args: [BigInt(i)] });
-    assert.deepEqual([raw.token, raw.unlockTime, raw.released, raw.isNFT, raw.creator, raw.lockedAtBlock, raw.amount, raw.slhDsaPk], [l.token, l.unlockTime, !!l.released, !!l.isNFT, l.creator, l.lockedAtBlock, l.amount, l.slhDsaPk ?? NO_SLH]);
+    assert.deepEqual([raw.token, raw.unlockTime, raw.released, raw.isNFT, raw.creator, raw.lockedAtBlock, raw.amount, raw.slhDsaPk], [l.token, l.unlockTime, !!l.released, !!l.isNFT, l.creator, l.lockedAtBlock, l.amount, l.slhDsaPk ?? h(0)]);
   }
 });
 
@@ -93,12 +93,19 @@ test("readLockFee returns the vault's fee", async () => {
   assert.equal(await readLockFee(client, VAULT), 12345n);
 });
 
+test("readPayout: all of it while the vault has what it owes, a share once the token shrank the balance", async () => {
+  const at = (held: bigint) => readPayout(clientWith({ ...o, [TOKEN]: erc20State([[VAULT, held]]) }), TOKEN, 60n, VAULT);
+  assert.deepEqual(await at(150n), { owed: 150n, held: 150n, pays: 60n });
+  assert.deepEqual(await at(900n), { owed: 150n, held: 900n, pays: 60n });
+  assert.deepEqual(await at(75n), { owed: 150n, held: 75n, pays: 30n });
+});
+
 test("findLockTx asks one block of logs for this lock's Locked event", async () => {
   const hash = h(0xabc);
   const seen: unknown[] = [];
   const serve = (logs: unknown[]) => createPublicClient({ chain: xLayer, transport: custom({ request: async ({ method, params }: { method: string; params?: unknown }) => (method === "eth_getLogs" ? (seen.push((params as unknown[])[0]), logs) : Promise.reject(new Error(method))) }) });
   const topics = encodeEventTopics({ abi: vaultAbi, eventName: "Locked", args: { id: 5n, token: NFT, creator: ALICE } });
-  const log = { address: VAULT, topics, data: "0x" + "0".repeat(128), blockNumber: "0x69", blockHash: h(1), transactionHash: hash, transactionIndex: "0x0", logIndex: "0x0", removed: false };
+  const log = { address: VAULT, topics, data: "0x" + "0".repeat(320), blockNumber: "0x69", blockHash: h(1), transactionHash: hash, transactionIndex: "0x0", logIndex: "0x0", removed: false };
   assert.equal(await findLockTx(serve([log]) as never, { id: 5n, lockedAtBlock: 105n }, VAULT), hash);
   const q = seen[0] as { address: string; fromBlock: string; toBlock: string; topics: string[] };
   assert.deepEqual([q.address.toLowerCase(), q.fromBlock, q.toBlock, q.topics[0], q.topics[1]], [VAULT.toLowerCase(), "0x69", "0x69", topics[0], topics[1]]);

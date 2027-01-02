@@ -1,7 +1,6 @@
 import { bytesToHex, decodeFunctionData, keccak256, type Address, type Hex, type PublicClient } from "viem";
 import { keygenFromSeed } from "xlayer-pqc/ml-dsa";
 import { vaultAbi } from "./abi.ts";
-import { NO_SLH } from "./config.ts";
 import { lockDigest } from "./digest.ts";
 import type { Proof } from "./proof.ts";
 import { signMl } from "./sign.ts";
@@ -12,7 +11,7 @@ export const ML_DSA_PRECOMPILE: Address = "0x786c6179657200000000000000000000000
 /** The same for SLH-DSA-SHA2-128s. Takes key, message and signature in a row. */
 export const SLH_DSA_PRECOMPILE: Address = "0x786c617965720000000000000000000000000101";
 
-/** A digest and what signed it: one ML-DSA-65 signature, and an SLH-DSA one when the lock has such a key. */
+/** A digest and what signed it: an ML-DSA-65 signature and, except on the sample, an SLH-DSA one. */
 export type SignedLock = { publicKey: Hex; signature: Hex; digest: Hex; slh: { publicKey: Hex; signature: Hex } | null };
 
 /**
@@ -32,7 +31,7 @@ export function signedLock(input: Hex, lock: { mlDsaPkHash: Hex; creator: Addres
   return { publicKey: proof.mlDsaPk, signature: proof.mlDsaSig, digest: lockDigest({ vault, creator: lock.creator, token, amount, unlockTime, slhDsaPk: proof.slhDsaPk }), slh: slhOf(proof) };
 }
 
-export const slhOf = (p: Proof): SignedLock["slh"] => (p.slhDsaPk === NO_SLH ? null : { publicKey: p.slhDsaPk, signature: p.slhDsaSig });
+export const slhOf = (p: Proof): SignedLock["slh"] => ({ publicKey: p.slhDsaPk, signature: p.slhDsaSig });
 
 /** A key nobody uses, made on the spot, and its signature over random bytes: shows the chain's check where there is no lock to check. */
 export function sampleSigned(): SignedLock {

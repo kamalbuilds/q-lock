@@ -209,14 +209,14 @@ const KeyStrip = ({ publicKey }: { publicKey: `0x${string}` }) => (
 
 /** The chain's own answer about the signature, and the key that gave it. */
 function TheKey({ lock, what, several }: { lock: LockView; /** what a wallet cannot open: this lock, these locks, or their share */ what: string; several: boolean }) {
-  const { signed, dual } = lock.pq!;
+  const { signed } = lock.pq!;
   return (
     <section aria-labelledby="key" className="rounded-panel bg-ice-panel p-4 md:p-6">
       <h2 id="key" className="text-xl font-bold text-ice">
         {lock.permanent ? `Nobody can open ${several ? "the newest lock" : "this lock"}` : `A stolen wallet cannot open ${what}`}
       </h2>
       <p className="mt-1 max-w-xl text-ink-2">
-        {lock.permanent ? "This lock is permanent, so the vault refuses every release." : dual ? "The dev's key file holds two post-quantum keys, and both have to sign." : "Only the dev's post-quantum key file can sign it open."}
+        {lock.permanent ? "This lock is permanent, so the vault refuses every release." : "The dev's key file holds two post-quantum keys, and both have to sign."}
         {several && " The check below is for the newest lock."}
       </p>
       {signed && (
@@ -361,6 +361,13 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
           <p role="status" className="mt-4 flex items-start gap-2 rounded-control bg-panel px-4 py-3 text-ink-2">
             <WarningCircle size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" />
             {proof.notes.join(" ")} The share shown is a minimum: locks held there are missing from it. Check again in a minute.
+          </p>
+        )}
+
+        {proof.backed !== null && (
+          <p role="status" className="mt-4 flex items-start gap-2 rounded-control bg-panel px-4 py-3 text-warn">
+            <WarningCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            The Q-Lock vault has only {fmtPercent(proof.backed)} of the {name} its locks add up to. The token shrank the balance by itself, and each release pays its share of what is left.
           </p>
         )}
 

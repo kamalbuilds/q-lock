@@ -11,7 +11,7 @@ import { assertKeysFitLock, wipe, type Seeds } from "@/lib/vault/keys";
 import { buildProof } from "@/lib/vault/proof";
 import { signedLock, slhOf, type SignedLock } from "@/lib/vault/onchain";
 import { measureArrival } from "@/lib/vault/measure";
-import { findLockTx, readLock, wasReleased, type LockInfo } from "@/lib/vault/read";
+import { findLockTx, readLock, readPayout, signedUntil, wasReleased, type LockInfo } from "@/lib/vault/read";
 import { AskChain } from "../../components/ask-chain";
 import { explorerUrl, shortAddress, txUrl } from "../../components/address";
 import { ConnectButton } from "../../components/connect";
@@ -34,7 +34,7 @@ import { icsText } from "./when";
 const nowSec = () => Math.floor(Date.now() / 1000);
 type Meta = { symbol: string; decimals: number };
 /** What a release did, and what opened the lock for it. at is the block's time, null when it could not be read. */
-type Result = { tx: string; amount: bigint; to: string; at: number | null; arrives: bigint | null; signed: SignedLock };
+type Result = { tx: string; amount: bigint; /** what the vault sent: less than amount when the token shrank its balance */ pays: bigint; to: string; at: number | null; arrives: bigint | null; signed: SignedLock };
 
 const REPO = "https://github.com/kamalbuilds/q-lock";
 const QLock = () => <span className="whitespace-nowrap">Q-Lock</span>;
@@ -55,8 +55,8 @@ export function ReleasePanel({ id }: { id: string }) {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
-  // what would reach the recipient, for the recipient and amount named in key
-  const [measured, setMeasured] = useState<{ key: string; arrives: bigint | null } | null>(null);
+  // what the vault would pay and what of it would reach the recipient, for the recipient and amount named in key
+  const [measured, setMeasured] = useState<{ key: string; pays: bigint; arrives: bigint | null } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -116,12 +116,12 @@ export function ReleasePanel({ id }: { id: string }) {
     const [recipient, raw] = measureKey.split(":");
     // a short wait, so typing an amount does not ask the chain once per digit
     const t = setTimeout(() => {
-      void Promise.resolve()
-        .then(() => measureArrival(publicClient, { token, from: vaultAddress(), to: getAddress(recipient), amount: BigInt(raw) }))
-        .then(
-          (arrives) => live && setMeasured({ key: measureKey, arrives }),
-          () => live && setMeasured({ key: measureKey, arrives: null }),
-        );
+      void (async () => {
+        const all = BigInt(raw);
+        const pays = await readPayout(publicClient, token, all).then((p) => p.pays, () => all);
+        const arrives = await measureArrival(publicClient, { token, from: vaultAddress(), to: getAddress(recipient), amount: pays }).catch(() => null);
+        if (live) setMeasured({ key: measureKey, pays, arrives });
+      })();
     }, 300);
     return () => {
       live = false;
@@ -146,11 +146,18 @@ export function ReleasePanel({ id }: { id: string }) {
       if (fresh.released) throw new Error("This lock was already released.");
       if (Number(fresh.unlockTime) > nowSec()) throw new Error("This lock has not reached its unlock date yet.");
       const recipient = getAddress(to.trim());
-      const digest = unlockDigestForLock(fresh, recipient, amount, { vault });
+      // a release is final, so it is only signed for the payout that is on the page
+      const pays = fresh.isNFT ? amount : (await readPayout(publicClient, fresh.token, amount, vault)).pays;
+      if (arrival && pays < arrival.pays) {
+        setMeasured({ ...arrival, pays, arrives: null });
+        throw new Error("What the vault can pay for this lock just went down. Read the new amount, then press the button again.");
+      }
+      const deadline = await signedUntil(publicClient);
+      const digest = unlockDigestForLock(fresh, recipient, amount, deadline, { vault });
       setStatus("Signing with your key file...");
-      const proof = await buildProof(seeds, digest, { slh: fresh.dual });
-      setStatus("Confirm the release in your wallet...");
-      const receipt = await send(wallet, unlockCall({ id: fresh.id, to: recipient, amount, proof, vault }), "Release");
+      const proof = await buildProof(seeds, digest);
+      setStatus("Confirm the release in your wallet. The signature works for 30 minutes.");
+      const receipt = await send(wallet, unlockCall({ id: fresh.id, to: recipient, amount, deadline, proof, vault }), "Release");
       const after = await readLock(publicClient, fresh.id, vault);
       if (!wasReleased(fresh, after, amount)) throw new Error("The vault record did not change as expected. Check the transaction.");
       const at = await publicClient.getBlock({ blockNumber: receipt.blockNumber }).then(
@@ -159,7 +166,7 @@ export function ReleasePanel({ id }: { id: string }) {
       );
       setLock(after);
       setTypedAmount(null);
-      setResult({ tx: receipt.transactionHash, amount, to: recipient, at, arrives: arrival?.arrives ?? null, signed: { publicKey: proof.mlDsaPk, signature: proof.mlDsaSig, digest, slh: slhOf(proof) } });
+      setResult({ tx: receipt.transactionHash, amount, to: recipient, at, pays, arrives: arrival?.arrives ?? null, signed: { publicKey: proof.mlDsaPk, signature: proof.mlDsaSig, digest, slh: slhOf(proof) } });
     } catch (e) {
       setError(e instanceof VaultConfigError ? VAULT_SOON : plainError(e));
     } finally {
@@ -289,7 +296,8 @@ export function ReleasePanel({ id }: { id: string }) {
               )}
               .
             </p>
-            {result.arrives !== null && result.arrives < result.amount && <p className="mt-2 text-warn">{meta?.symbol} keeps a fee, so about {fmtAmount(result.arrives, decimals)} arrived.</p>}
+            {result.pays < result.amount && <p className="mt-2 text-warn">The vault had shrunk, so it sent {say(result.pays)} for it.</p>}
+            {result.arrives !== null && result.arrives < result.pays && <p className="mt-2 text-warn">{meta?.symbol} keeps a fee, so about {fmtAmount(result.arrives, decimals)} arrived.</p>}
           </div>
           <a className="btn btn-secondary mt-4" href={txUrl(result.tx)} target="_blank" rel="noopener noreferrer">
             Transaction <ArrowSquareOut size={16} aria-hidden="true" />
@@ -345,19 +353,27 @@ export function ReleasePanel({ id }: { id: string }) {
               </p>
             )}
             <div aria-live="polite">
-              {arrival && amount !== null && arrival.arrives !== null && arrival.arrives < amount && (
+              {arrival && amount !== null && arrival.pays < amount && (
                 <p className="mb-4 flex items-start gap-2 text-warn">
                   <WarningCircle size={20} weight="fill" className="shrink-0" aria-hidden="true" />
                   <span>
-                    About {fmtAmount(arrival.arrives, decimals)} of the {say(amount)} arrives. {meta?.symbol} keeps a fee on every transfer.
+                    <strong>The vault pays {say(arrival.pays)} for these {say(amount)}.</strong> {meta?.symbol} shrank the vault&apos;s balance, so every lock takes its share of the loss. The lock goes down by the full {say(amount)}, and that is final.
                   </span>
                 </p>
               )}
-              {arrival && amount !== null && arrival.arrives === null && (
+              {arrival && arrival.arrives !== null && arrival.arrives < arrival.pays && (
                 <p className="mb-4 flex items-start gap-2 text-warn">
                   <WarningCircle size={20} weight="fill" className="shrink-0" aria-hidden="true" />
                   <span>
-                    How much of the {say(amount)} arrives could not be measured. If {meta?.symbol} keeps a transfer fee, less lands. You can still release.
+                    About {fmtAmount(arrival.arrives, decimals)} of the {say(arrival.pays)} arrives. {meta?.symbol} keeps a fee on every transfer.
+                  </span>
+                </p>
+              )}
+              {arrival && arrival.arrives === null && (
+                <p className="mb-4 flex items-start gap-2 text-warn">
+                  <WarningCircle size={20} weight="fill" className="shrink-0" aria-hidden="true" />
+                  <span>
+                    How much of the {say(arrival.pays)} arrives could not be measured. If {meta?.symbol} keeps a transfer fee, less lands. You can still release.
                   </span>
                 </p>
               )}
@@ -426,7 +442,7 @@ export function ReleasePanel({ id }: { id: string }) {
               [
                 "Signatures needed",
                 <span key="s" className="block py-2 text-right">
-                  {lock.dual ? "ML-DSA-65 and SLH-DSA" : "ML-DSA-65"}
+                  ML-DSA-65 and SLH-DSA
                   <span className="block text-xs text-ink-3">checked by X Layer</span>
                 </span>,
               ],

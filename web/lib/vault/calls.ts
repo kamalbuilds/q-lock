@@ -18,9 +18,9 @@ export function approveNftCall(p: { token: Address; tokenId: bigint; vault?: Add
 export const lockCall = (p: { token: Address; amount: bigint; unlockTime: bigint; proof: Proof; fee: bigint; vault?: Address }) =>
   ({ address: p.vault ?? vaultAddress(), abi: vaultAbi, functionName: "lock", args: [p.token, p.amount, p.unlockTime, p.proof], value: p.fee }) as const;
 
-export const extendCall = (p: { id: bigint; newUnlockTime: bigint; proof: Proof; vault?: Address }) =>
-  ({ address: p.vault ?? vaultAddress(), abi: vaultAbi, functionName: "extend", args: [p.id, p.newUnlockTime, p.proof] }) as const;
+export const extendCall = (p: { id: bigint; newUnlockTime: bigint; deadline: bigint; proof: Proof; vault?: Address }) =>
+  ({ address: p.vault ?? vaultAddress(), abi: vaultAbi, functionName: "extend", args: [p.id, p.newUnlockTime, p.deadline, p.proof] }) as const;
 
 /** amount may be less than what is locked, to release in parts. For an NFT it is the token id. */
-export const unlockCall = (p: { id: bigint; to: Address; amount: bigint; proof: Proof; vault?: Address }) =>
-  ({ address: p.vault ?? vaultAddress(), abi: vaultAbi, functionName: "unlock", args: [p.id, p.to, p.amount, p.proof] }) as const;
+export const unlockCall = (p: { id: bigint; to: Address; amount: bigint; deadline: bigint; proof: Proof; vault?: Address }) =>
+  ({ address: p.vault ?? vaultAddress(), abi: vaultAbi, functionName: "unlock", args: [p.id, p.to, p.amount, p.deadline, p.proof] }) as const;

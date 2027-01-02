@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
-import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, getAddress, keccak256, parseAbi, toHex } from "viem";
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, getAddress, keccak256, pad, parseAbi, toHex } from "viem";
 
 const PORT = Number(process.argv[2] ?? 8591);
 const ANVIL = `http://127.0.0.1:${PORT + 1}`;
@@ -23,9 +23,9 @@ const DEALT = 50_000_000n * 10n ** 18n;
 /** nobody's wallet: the last 20 bytes of keccak256("qlock fork test wallet") */
 const WALLET = getAddress(`0x${keccak256(toHex("qlock fork test wallet")).slice(26)}`);
 
-/** QLOCK_OUT points at another build of the contracts, to walk the app against a vault that is not on this branch yet. */
-const OUT = process.env.QLOCK_OUT ?? fileURLToPath(new URL("../../../out", import.meta.url));
-const artifact = (p) => JSON.parse(readFileSync(`${OUT}/${p}`, "utf8"));
+/** The repo root, or another checkout whose vault the app should be walked against. */
+const ROOT = process.env.QLOCK_ROOT ?? fileURLToPath(new URL("../../../", import.meta.url));
+const artifact = (p) => JSON.parse(readFileSync(`${ROOT}/out/${p}`, "utf8"));
 const VAULT = artifact("PQLockVault.sol/PQLockVault.json");
 const TAX = artifact("PQLockVault.t.sol/TaxToken.json");
 
@@ -72,8 +72,8 @@ await must("anvil_setBalance", [who, toHex(10n ** 19n)]);
 await must("anvil_impersonateAccount", [who]);
 for (const a of [ML, SLH]) await must("anvil_setCode", [a, LOOKUP]);
 
-async function deploy(art, from) {
-  const hash = await must("eth_sendTransaction", [{ from, data: art.bytecode.object, gas: toHex(6_000_000) }]);
+async function deploy(art, from, args = "") {
+  const hash = await must("eth_sendTransaction", [{ from, data: art.bytecode.object + args, gas: toHex(6_000_000) }]);
   let r = null;
   for (let i = 0; !r && i < 100; i++) {
     await new Promise((done) => setTimeout(done, 200));
@@ -86,18 +86,18 @@ async function deploy(art, from) {
 const admin = getAddress("0x00000000000000000000000000000000000ad111");
 await must("anvil_setBalance", [admin, toHex(10n ** 18n)]);
 await must("anvil_impersonateAccount", [admin]);
-const vault = await deploy(VAULT, admin);
+const vault = await deploy(VAULT, admin, pad(admin).slice(2));
 const tax = await deploy(TAX, who);
 await must("anvil_dealERC20", [who, IMOK, toHex(DEALT)]);
 
 const proofAbi = parseAbi([
   "struct Proof { bytes mlDsaPk; bytes mlDsaSig; bytes32 slhDsaPk; bytes slhDsaSig; }",
   "function lock(address token, uint256 amount, uint64 unlockTime, Proof proof) payable returns (uint256 id)",
-  "function extend(uint256 id, uint64 newUnlockTime, Proof proof)",
-  "function unlock(uint256 id, address to, uint256 amount, Proof proof)",
+  "function extend(uint256 id, uint64 newUnlockTime, uint64 deadline, Proof proof)",
+  "function unlock(uint256 id, address to, uint256 amount, uint64 deadline, Proof proof)",
   "function lockDigest(address creator, address token, uint256 amount, uint64 unlockTime, bytes32 slhDsaPk) view returns (bytes32)",
-  "function extendDigest(uint256 id, uint64 newUnlockTime, bytes32 slhDsaPk) view returns (bytes32)",
-  "function unlockDigest(uint256 id, address to, uint256 amount) view returns (bytes32)",
+  "function extendDigest(uint256 id, uint64 newUnlockTime, uint64 deadline) view returns (bytes32)",
+  "function unlockDigest(uint256 id, address to, uint256 amount, uint64 deadline) view returns (bytes32)",
 ]);
 
 /** Asks mainnet about the signatures in a call to the vault and stores the two answers on the copy. */
@@ -111,12 +111,14 @@ async function settle(tx) {
   }
   const a = call.args;
   const proof = a[a.length - 1];
-  const view = { lock: () => ["lockDigest", [tx.from, a[0], a[1], a[2], proof.slhDsaPk]], extend: () => ["extendDigest", [a[0], a[1], proof.slhDsaPk]], unlock: () => ["unlockDigest", [a[0], a[1], a[2]]] }[call.functionName];
+  const view = { lock: () => ["lockDigest", [tx.from, a[0], a[1], a[2], proof.slhDsaPk]], extend: () => ["extendDigest", [a[0], a[1], a[2]]], unlock: () => ["unlockDigest", [a[0], a[1], a[2], a[3]]] }[call.functionName];
   if (!view) return;
   const [functionName, args] = view();
   const digest = await must("eth_call", [{ to: vault, data: encodeFunctionData({ abi: proofAbi, functionName, args }) }, "latest"]);
-  const inputs = [[ML, `0x${[proof.mlDsaPk, proof.mlDsaSig, digest].map((h) => h.slice(2)).join("")}`]];
-  if (BigInt(proof.slhDsaPk) !== 0n) inputs.push([SLH, `0x${[proof.slhDsaPk, digest, proof.slhDsaSig].map((h) => h.slice(2)).join("")}`]);
+  const inputs = [
+    [ML, `0x${[proof.mlDsaPk, proof.mlDsaSig, digest].map((h) => h.slice(2)).join("")}`],
+    [SLH, `0x${[proof.slhDsaPk, digest, proof.slhDsaSig].map((h) => h.slice(2)).join("")}`],
+  ];
   for (const [to, input] of inputs) {
     const { result } = await ask(MAINNET, "eth_call", [{ to, data: input }, "latest"]);
     const answer = result && result.length === 66 ? result : encodeAbiParameters([{ type: "uint256" }], [0n]);

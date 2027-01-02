@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { Worker as ThreadWorker } from "node:worker_threads";
 import { createPublicClient, custom, encodeAbiParameters, getAddress, keccak256, pad, toHex, type Address, type Hex, type PublicClient } from "viem";
 import { xLayer } from "viem/chains";
-import { NO_SLH } from "../../lib/vault/config.ts";
 
-const build = new URL("../../../", import.meta.url);
+/** The repo root, or another checkout whose vault the tests should run against. */
+const build = process.env.QLOCK_ROOT ? pathToFileURL(`${process.env.QLOCK_ROOT}/`) : new URL("../../../", import.meta.url);
 const artifact = (p: string) => JSON.parse(readFileSync(new URL(p, build), "utf8"));
 
 export const VAULT_ART = artifact("out/PQLockVault.sol/PQLockVault.json");
@@ -60,10 +61,10 @@ const plus = (slot: Hex, n: number): Hex => word(BigInt(slot) + BigInt(n));
 
 export type SeedLock = { token: Address; unlockTime: bigint; released?: boolean; isNFT?: boolean; creator: Address; lockedAtBlock?: bigint; amount: bigint; mlDsaPkHash?: Hex; slhDsaPk?: Hex };
 
-/** Vault storage as lock() would leave it, slots from forge inspect: lockFee 0, feeRecipient 1, identitySBT 2, _locks 3, _locksByToken 4, _nftLock 5. */
+/** Vault storage as lock() would leave it, slots from forge inspect: _owner 0, _pendingOwner 1, lockFee 2, feeRecipient 3, identitySBT 4, owed 5, _locks 6, _locksByToken 7, _nftLock 8. */
 export function seedVault(locks: SeedLock[], fee = 0n): Override {
-  const d: Record<Hex, Hex> = { [word(3)]: word(locks.length), [word(0)]: word(fee) };
-  const base = BigInt(keccak256(word(3)));
+  const d: Record<Hex, Hex> = { [word(6)]: word(locks.length), [word(2)]: word(fee), [word(3)]: addrWord(ALICE) };
+  const base = BigInt(keccak256(word(6)));
   const perToken = new Map<Address, number[]>();
   locks.forEach((l, i) => {
     const s = word(base + BigInt(5 * i));
@@ -72,15 +73,18 @@ export function seedVault(locks: SeedLock[], fee = 0n): Override {
     d[plus(s, 1)] = word(BigInt(l.creator) | ((l.lockedAtBlock ?? 0n) << 160n));
     d[plus(s, 2)] = word(l.amount);
     d[plus(s, 3)] = l.mlDsaPkHash ?? word(0);
-    d[plus(s, 4)] = l.slhDsaPk ?? NO_SLH;
+    d[plus(s, 4)] = l.slhDsaPk ?? word(0);
     perToken.set(l.token, [...(perToken.get(l.token) ?? []), i]);
-    if (l.isNFT) d[mapping(word(l.amount), mapping(addrWord(l.token), word(5)))] = word(i);
+    if (l.isNFT) d[mapping(word(l.amount), mapping(addrWord(l.token), word(8)))] = word(i);
   });
   for (const [token, ids] of perToken) {
-    const arr = mapping(addrWord(token), word(4));
+    const arr = mapping(addrWord(token), word(7));
     d[arr] = word(ids.length);
     ids.forEach((lockId, i) => (d[plus(keccak256(arr), i)] = word(lockId)));
   }
+  const owed = new Map<Address, bigint>();
+  for (const l of locks) if (!l.isNFT && !l.released) owed.set(l.token, (owed.get(l.token) ?? 0n) + l.amount);
+  for (const [token, sum] of owed) d[mapping(addrWord(token), word(5))] = word(sum);
   return { code: VAULT_ART.deployedBytecode.object, stateDiff: d };
 }
 

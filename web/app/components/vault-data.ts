@@ -5,7 +5,7 @@ import { client, type TokenScan } from "@/lib/scan";
 import { vaultAbi } from "@/lib/vault/abi";
 import { CHAIN_ID, NFT_MANAGERS, positionKind, VaultConfigError, vaultAddress } from "@/lib/vault/config";
 import { signedLock, type SignedLock } from "@/lib/vault/onchain";
-import { findLockEvent, findLockTx, readAllLocks, readTokenLocks, type AllLocks, type LockInfo } from "@/lib/vault/read";
+import { findLockEvent, findLockTx, readAllLocks, readPayout, readTokenLocks, type AllLocks, type LockInfo } from "@/lib/vault/read";
 import { busiestCoins, readListed, type Market } from "@/lib/market";
 import { readPinkSnapshot, readPinkToken, RETRY_MS, schedule, type PinkSchedule } from "@/lib/pinklock";
 import { answered, askEach, unanswered } from "@/lib/rpc";
@@ -23,7 +23,7 @@ export type LockView = LockLike & {
   tx: Hex | null;
   /** unix seconds the lock was made, null when its block could not be read */
   madeAt: bigint | null;
-  pq?: { id: bigint; hash: Hex; creator: Address; dual: boolean; at: bigint; ours: boolean; /** null until its transaction is read, or when the lock came through another contract */ signed: SignedLock | null };
+  pq?: { id: bigint; hash: Hex; creator: Address; at: bigint; ours: boolean; /** null until its transaction is read, or when the lock came through another contract */ signed: SignedLock | null };
   pink?: { id: bigint; owner: Address; schedule: PinkSchedule };
 };
 
@@ -37,7 +37,7 @@ const unreadable = (what: string, e: unknown): Source => {
 };
 
 /** The vault's deployer. Locks it made are ours, and the pages say so. */
-const vaultAdmin = (vault: Address) => client.readContract({ address: vault, abi: vaultAbi, functionName: "ADMIN" });
+const vaultAdmin = (vault: Address) => client.readContract({ address: vault, abi: vaultAbi, functionName: "owner" });
 
 /** The key and signature in the transaction that made a lock. Null when they cannot be read: the fingerprint still identifies the key. */
 const readSigned = (hash: Hex, lock: { mlDsaPkHash: Hex; creator: Address }, vault: Address) =>
@@ -95,7 +95,7 @@ async function qlockSource(token: Address, now: bigint): Promise<Source> {
         skip: skipReason({ amount: l.amount, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted }, now),
         tx: null,
         madeAt: null,
-        pq: { id: l.id, hash: l.mlDsaPkHash, creator: l.creator, dual: l.dual, at: l.lockedAtBlock, ours: l.creator === admin, signed: null },
+        pq: { id: l.id, hash: l.mlDsaPkHash, creator: l.creator, at: l.lockedAtBlock, ours: l.creator === admin, signed: null },
       }))
       .sort((a, b) => Number(a.skip !== null) - Number(b.skip !== null) || Number(b.pq!.id - a.pq!.id));
     const shown = views.slice(0, SHOWN);
@@ -140,6 +140,8 @@ export type Proof = {
   locks: LockView[];
   /** what the wallets behind the counted locks hold outside them, in percent of supply. Null when it was not read. */
   held: Held | null;
+  /** percent of what the vault owes its lockers that it really has, null when that is all of it */
+  backed: number | null;
   /** locks left out of the totals, listed or not */
   skipped: number;
   /** blocks the lock records were read at */
@@ -151,13 +153,22 @@ export type Proof = {
 export async function readProof(scan: TokenScan, now: bigint): Promise<Proof> {
   const [q, p] = await Promise.all([qlockSource(scan.address, now), pinkSource(scan.address, now)]);
   const ok = [q, p].filter((s) => s.ok);
-  if (!ok.length) return { status: { state: "unavailable", reason: "Lock records cannot be read right now." }, judgement: null, quantumPercent: 0, opens: { quantum: null, wallet: null }, locks: [], held: null, skipped: 0, blocks: {}, notes: [] };
+  if (!ok.length) return { status: { state: "unavailable", reason: "Lock records cannot be read right now." }, judgement: null, quantumPercent: 0, opens: { quantum: null, wallet: null }, locks: [], held: null, backed: null, skipped: 0, blocks: {}, notes: [] };
   const supply = BigInt(scan.totalSupply.value?.raw ?? 0);
   const t = tally(ok.map((s) => s.locks), supply, now, SHOWN);
   const notes = [q, p].flatMap((s) => (!s.ok && !s.quiet ? [s.reason] : []));
   const wallets = walletsBehind(ok.flatMap((s) => s.locks.map((l) => ({ ...l, by: l.pq?.creator ?? l.pink!.owner }))), now);
-  const held = await heldBy(wallets.map((wallet) => ({ token: scan.address, wallet, supply })));
-  return { ...t, held: sumHeld(held), status: toStatus(t.judgement, notes.join(" ")), blocks: { qlock: q.ok ? q.block : undefined, pink: p.ok ? p.block : undefined }, notes };
+  const vault = vaultOrNull();
+  const [held, backed] = await Promise.all([
+    heldBy(wallets.map((wallet) => ({ token: scan.address, wallet, supply }))),
+    vault && t.quantumPercent > 0
+      ? readPayout(client, scan.address, 0n, vault).then(
+          (v) => (v.held < v.owed ? percentOf(v.held, v.owed) : null),
+          (e) => (console.error("vault balance", e), null),
+        )
+      : null,
+  ]);
+  return { ...t, backed, held: sumHeld(held), status: toStatus(t.judgement, notes.join(" ")), blocks: { qlock: q.ok ? q.block : undefined, pink: p.ok ? p.block : undefined }, notes };
 }
 
 const sumHeld = (shares: (number | null)[]): Held | null => (shares.length && shares[0] !== null ? { percent: shares.reduce<number>((a, b) => a + (b ?? 0), 0), wallets: shares.length } : null);

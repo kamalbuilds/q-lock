@@ -12,7 +12,7 @@ import { buildProof } from "../../lib/vault/proof.ts";
 const seeds = createSeeds();
 const keys = publicKeys(seeds);
 const terms = { vault: VAULT, token: TOKEN, amount: 5n, unlockTime: 1_900_000_000n };
-const proof = await buildProof(seeds, lockDigest({ ...terms, creator: ALICE, slhDsaPk: keys.slhDsa }), { slh: true });
+const proof = await buildProof(seeds, lockDigest({ ...terms, creator: ALICE, slhDsaPk: keys.slhDsa }));
 const input = encodeFunctionData(lockCall({ ...terms, proof, fee: 0n }));
 const lock = { mlDsaPkHash: keccak256(keys.mlDsa), creator: ALICE };
 
@@ -32,6 +32,6 @@ test("the key and signature read from a lock's transaction pass the live mainnet
 
 test("a key that is not the one the vault stored is never shown", () => {
   assert.equal(signedLock(input, { ...lock, mlDsaPkHash: keccak256("0x01") }, VAULT), null);
-  assert.equal(signedLock(encodeFunctionData(unlockCall({ vault: VAULT, id: 0n, to: BOB, amount: 5n, proof })), lock, VAULT), null);
+  assert.equal(signedLock(encodeFunctionData(unlockCall({ vault: VAULT, id: 0n, to: BOB, amount: 5n, deadline: 9n, proof })), lock, VAULT), null);
   assert.equal(signedLock("0x12345678", lock, VAULT), null);
 });

@@ -1,7 +1,8 @@
-import { getAddress, type Address, type Hex, type PublicClient } from "viem";
+import { erc20Abi, getAddress, type Address, type Hex, type PublicClient } from "viem";
 import { answered, askEach } from "../rpc.ts";
+import { SIGNED_FOR } from "./digest.ts";
 import { erc721Abi, vaultAbi } from "./abi.ts";
-import { isAllowedNft, NftNotAllowedError, NO_SLH, PERMANENT, vaultAddress } from "./config.ts";
+import { isAllowedNft, NftNotAllowedError, PERMANENT, vaultAddress } from "./config.ts";
 
 type RawLock = { token: Address; unlockTime: bigint; released: boolean; isNFT: boolean; creator: Address; lockedAtBlock: bigint; amount: bigint; mlDsaPkHash: Hex; slhDsaPk: Hex };
 
@@ -17,8 +18,6 @@ type LockBase = {
   lockedAtBlock: bigint;
   mlDsaPkHash: Hex;
   slhDsaPk: Hex;
-  /** the lock also needs an SLH-DSA signature */
-  dual: boolean;
   /** whether this lock should be counted as tokens held in the vault */
   counted: boolean;
   /** every read behind this lock was made at this block */
@@ -75,7 +74,6 @@ async function describe(client: PublicClient, vault: Address, ids: bigint[], raw
       lockedAtBlock: r.lockedAtBlock,
       mlDsaPkHash: r.mlDsaPkHash,
       slhDsaPk: r.slhDsaPk,
-      dual: r.slhDsaPk !== NO_SLH,
       block,
     };
     if (!r.isNFT) return { ...base, isNFT: false, amount: r.amount, counted: !r.released };
@@ -150,6 +148,18 @@ export async function readAllLocks(client: PublicClient, o: { vault?: Address } 
 
 /** Whether a release took its amount out of the lock. A token that charges the sender on top takes more out than was asked for. */
 export const wasReleased = (before: LockInfo, after: LockInfo, amount: bigint) => after.released || (!after.isNFT && !before.isNFT && after.amount <= before.amount - amount);
+
+/** The deadline to sign into a release: counted from the chain's clock, which is the one the vault checks. */
+export const signedUntil = async (client: PublicClient) => (await client.getBlock()).timestamp + SIGNED_FOR;
+
+/** What a token's locks add up to, what the vault has of it, and so what a release of amount pays. A token can shrink the vault's balance by itself; then every release pays its share of what is left. */
+export async function readPayout(client: PublicClient, token: Address, amount: bigint, vault: Address = vaultAddress()) {
+  const [owed, held] = await client.multicall({
+    allowFailure: false,
+    contracts: [{ address: vault, abi: vaultAbi, functionName: "owed", args: [token] } as const, { address: token, abi: erc20Abi, functionName: "balanceOf", args: [vault] } as const],
+  });
+  return { owed, held, pays: held < owed ? (amount * held) / owed : amount };
+}
 
 /** The vault's current fee for a new lock, in OKB wei. Read it right before building the lock call: lock() reverts unless msg.value equals it. */
 export const readLockFee = (client: PublicClient, vault: Address = vaultAddress()) =>
