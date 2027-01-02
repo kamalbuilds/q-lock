@@ -4,7 +4,7 @@
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Locked: lock, ML-DSA-65 proof of key
+  [*] --> Locked: lock, both keys proven
   Locked --> Locked: extend, both signatures
   Locked --> Permanent: extend to PERMANENT, both signatures
   Locked --> Open: unlock time passes
@@ -15,7 +15,7 @@ stateDiagram-v2
   Permanent --> [*]
 ```
 
-A lock that has an SLH-DSA key needs both signatures for every later action, including release. The app registers both by default.
+Every lock registers an ML-DSA-65 key and an SLH-DSA-SHA2-128s key. Extending and releasing always need a signature from both, and the keys of a lock never change.
 
 ## What each signature covers
 
@@ -23,9 +23,9 @@ Every message is a keccak256 hash that includes the chain ID and the vault addre
 
 | Action | Also bound into the message | Effect |
 |---|---|---|
-| Lock | creator, token, amount, unlock time, SLH-DSA key | Proves the creator holds the key before any tokens move |
-| Extend | lock ID, current unlock time, new unlock time, SLH-DSA key | Each extension cancels older signatures |
-| Unlock | lock ID, unlock time, amount still locked, recipient, amount | No replay, and no redirecting the payout |
+| Lock | creator, token, amount, unlock time, SLH-DSA key | Proves the creator holds both keys before any tokens move |
+| Extend | lock ID, current unlock time, amount still locked, new unlock time, deadline | Each extension and each release cancels older signatures |
+| Unlock | lock ID, unlock time, amount still locked, recipient, amount, deadline | No replay, no late submission, and no redirecting the payout |
 
 Release and extension can be submitted by any wallet. Authority comes from the signature, so losing the original wallet does not lose the tokens.
 
@@ -33,15 +33,13 @@ Release and extension can be submitted by any wallet. Authority comes from the s
 
 ```mermaid
 flowchart TD
-  A[extend or unlock] --> B{Key matches the hash<br/>stored with the lock?}
+  A[extend or unlock] --> B{Before the deadline, with<br/>both keys of this lock?}
   B -->|no| X[revert]
   B -->|yes| C{ML-DSA-65 precompile<br/>returns exactly 1?}
   C -->|no| X
-  C -->|yes| D{Does the lock have<br/>an SLH-DSA key?}
-  D -->|no| G[continue]
-  D -->|yes| E{SLH-DSA precompile<br/>returns exactly 1?}
+  C -->|yes| E{SLH-DSA precompile<br/>returns exactly 1?}
   E -->|no| X
-  E -->|yes| G
+  E -->|yes| G[continue]
 ```
 
 Key and signature lengths are checked before the call. An empty or malformed answer counts as a rejection.
@@ -54,6 +52,9 @@ Key and signature lengths are checked before the call. An empty or malformed ans
 ## Token handling
 
 - **Taxed tokens:** the vault records what arrived, measured by balance before and after.
+- **Sender surcharges:** if a token takes extra from the vault on release, the lock being released pays it.
+- **Shrinking balances:** the vault tracks what it owes per token. If a token cuts the vault's balance, its locks share the loss in proportion.
+- **Silent transfers:** a release that moves nothing reverts, and the lock stays open.
 - **Transfer caps:** a lock can be released in parts.
 - **Uniswap positions:** V3 and V4 position NFTs are held whole and returned whole. Each NFT is tied to its newest lock.
 - **Reentrancy:** lock, extend and unlock share one guard.

@@ -13,16 +13,20 @@ App: https://qlock-xlayer.vercel.app
 | Source verification | pending deployment |
 | Lock, extend, unlock transactions | pending deployment |
 
-Run it: `node --env-file=.env scripts/mainnet.mjs deploy`, then `node --env-file=.env scripts/mainnet.mjs e2e VAULT_ADDRESS`.
-The second command locks 0.0005 WOKB, shows an early unlock being refused, extends the lock with ML-DSA-65 and SLH-DSA, sends a release with a bad signature and checks that it reverts onchain, then unlocks and checks the balance.
-`node --env-file=.env scripts/mainnet.mjs permanent VAULT_ADDRESS` locks 0.0001 WOKB for good with both keys and checks that two valid signatures cannot release it.
+Run it: `node --env-file=.env scripts/mainnet.mjs deploy [OWNER]`, then `node --env-file=.env scripts/mainnet.mjs e2e VAULT_ADDRESS`.
+The first command builds the committed source from scratch and compares the code onchain with that build, byte for byte. OWNER sets the fee for new locks and can hand the role over in two steps.
+The second command locks 0.0005 WOKB, shows an early unlock being refused, extends the lock, sends a release with a bad signature and checks that it reverts onchain, then unlocks and checks the balance.
+`node --env-file=.env scripts/mainnet.mjs permanent VAULT_ADDRESS` locks 0.0001 WOKB for good and checks that two valid signatures cannot release it.
 `node --env-file=.env scripts/mainnet.mjs final TX...` waits until each transaction sits in a finalized block and reads its receipt again.
+`node scripts/dry-run.mjs` runs all of this on a local chain first, and checks that a stale build is never shipped and that a digest made up by the RPC is never signed.
 
 ## Guards
 
-`node scripts/guard-check.mjs` breaks each guard of the vault in a scratch copy and runs the test that protects it. On 2027-01-02 all 32 broken guards turned their test red, and the unbroken contract passes all 26 tests with `forge test`.
+`node scripts/guard-check.mjs` breaks each guard of the vault in a scratch copy and runs the test that protects it. On 2027-01-02 all 53 broken guards turned their test red, and the unbroken contract passed all 43 tests in `forge test`. One of those is an invariant test: over 2,880 random calls, open locks never add up to more than the vault holds.
 
 ## Precompiles
+
+`node scripts/gas.mjs` places the vault's code on mainnet through a state override, so the vault itself calls both live precompiles. At block 80117509 it made a lock with valid signatures and refused a spoiled one.
 
 Checked with `node scripts/precompile-check.mjs` at block 80108588 on 2027-01-02. Random keys and message each run.
 
