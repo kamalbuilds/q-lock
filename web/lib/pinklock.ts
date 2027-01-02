@@ -38,38 +38,39 @@ const TTL_MS = 10 * 60_000;
 export const RETRY_MS = 30_000;
 let cache: { until: number; snap: Promise<PinkSnapshot> } | undefined;
 
-async function read(): Promise<PinkSnapshot> {
-  const block = await client.getBlockNumber();
-  const total = Number(await client.readContract({ address: PINKLOCK, abi, functionName: "getTotalLockCount", blockNumber: block }));
-  const starts = Array.from({ length: Math.ceil(total / 100) }, (_, i) => i * 100);
+export async function readPinkRecords(c: Pick<typeof client, "getBlockNumber" | "readContract" | "multicall"> = client, wait = 1000): Promise<PinkSnapshot> {
+  const block = await c.getBlockNumber();
+  const total = Number(await c.readContract({ address: PINKLOCK, abi, functionName: "getTotalLockCount", blockNumber: block }));
   const records: PinkRecord[] = [];
-  let failed = 0;
-  // about 50 multicalls, six at a time
-  for (let g = 0; g < starts.length; g += 6) {
-    await Promise.all(
-      starts.slice(g, g + 6).map(async (i) => {
-        const res = await client.multicall({
-          blockNumber: block,
-          contracts: Array.from({ length: Math.min(100, total - i) }, (_, k) => ({ address: PINKLOCK, abi, functionName: "getLockById", args: [FIRST_ID + BigInt(i + k)] }) as const),
-        });
-        for (const r of res) {
-          if (r.status !== "success") failed++;
-          else {
+  let missing = Array.from({ length: total }, (_, i) => FIRST_ID + BigInt(i));
+  // about 50 multicalls, six at a time; the public RPC drops one now and then, so what is missing is asked for again
+  for (let tries = 0; missing.length && tries < 4; tries++) {
+    if (tries) await new Promise((done) => setTimeout(done, wait * tries));
+    const asked = missing;
+    missing = [];
+    for (let g = 0; g < asked.length; g += 600) {
+      await Promise.all(
+        Array.from({ length: Math.ceil(Math.min(600, asked.length - g) / 100) }, async (_, k) => {
+          const ids = asked.slice(g + k * 100, g + k * 100 + 100);
+          const res = await c.multicall({ blockNumber: block, contracts: ids.map((id) => ({ address: PINKLOCK, abi, functionName: "getLockById", args: [id] }) as const) });
+          res.forEach((r, i) => {
+            if (r.status !== "success") return void missing.push(ids[i]);
             // eslint-disable-next-line @typescript-eslint/no-unused-vars -- description is long text the page never shows
             const { description: _description, ...rec } = r.result;
             records.push(rec);
-          }
-        }
-      }),
-    );
+          });
+        }),
+      );
+    }
   }
+  const failed = missing.length;
   return { block, total, records, failed };
 }
 
 /** Every PinkLock record, read at one block and kept for 10 minutes: there are thousands, mostly expired or spam. */
 export function readPinkSnapshot(): Promise<PinkSnapshot> {
   if (!cache || Date.now() > cache.until) {
-    const entry = { until: Date.now() + TTL_MS, snap: read() };
+    const entry = { until: Date.now() + TTL_MS, snap: readPinkRecords() };
     // one with holes in it is read again as soon as the board is
     entry.snap.then((s) => s.failed && (entry.until = Date.now() + RETRY_MS), () => cache === entry && (cache = undefined));
     cache = entry;

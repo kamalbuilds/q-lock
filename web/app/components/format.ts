@@ -34,9 +34,27 @@ export function fmtChange(n: number | null): string {
   return Number(s) === 0 ? "0.00%" : `${n > 0 ? "+" : "-"}${s}%`;
 }
 
+/** Green up, red down, as on every trading page. */
+export const toneOf = (n: number | null | undefined) => (!n || fmtChange(n) === "0.00%" ? "text-ink-2" : n > 0 ? "text-up" : "text-down");
+
+/** Time since something happened, one unit: 45m, 3h, 9d, 4mo, 2y. */
+export function fmtAge(sec: number): string {
+  const s = Math.max(0, sec);
+  if (s < 60) return `${Math.floor(s)}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86_400) return `${Math.floor(s / 3600)}h`;
+  const d = Math.floor(s / 86_400);
+  return d < 60 ? `${d}d` : d < 365 ? `${Math.floor(d / 30)}mo` : `${Math.floor(d / 365)}y`;
+}
+
 /** Token amount from raw units, compact above 10,000 (1.2M). */
-export function fmtAmount(raw: bigint, decimals: number): string {
-  const n = Number(formatUnits(raw, decimals));
+export const fmtAmount = (raw: bigint, decimals: number) => compactNumber(Number(formatUnits(raw, decimals)));
+
+/** What a position holds, as "12.3 USDC and 0.4 WOKB". Null when an amount is missing. */
+export const fmtHolds = (pair: readonly { symbol: string; amount: bigint | null; decimals: number }[]) => (pair.some((s) => s.amount === null) ? null : pair.map((s) => `${fmtAmount(s.amount!, s.decimals)} ${s.symbol}`).join(" and "));
+
+/** A count of tokens: three figures under one, grouped up to 10,000, compact above. */
+export function compactNumber(n: number): string {
   if (n > 0 && n < 1) return new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 }).format(n);
   return n >= 10_000 ? compact.format(n) : new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n);
 }

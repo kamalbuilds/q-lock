@@ -1,7 +1,8 @@
-import { getAddress, type Address, type Hex, type PublicClient } from "viem";
-import { answered } from "../rpc.ts";
+import { erc20Abi, getAddress, type Address, type Hex, type PublicClient } from "viem";
+import { answered, askEach } from "../rpc.ts";
+import { SIGNED_FOR } from "./digest.ts";
 import { erc721Abi, vaultAbi } from "./abi.ts";
-import { isAllowedNft, NftNotAllowedError, NO_SLH, PERMANENT, vaultAddress } from "./config.ts";
+import { isAllowedNft, NftNotAllowedError, PERMANENT, vaultAddress } from "./config.ts";
 
 type RawLock = { token: Address; unlockTime: bigint; released: boolean; isNFT: boolean; creator: Address; lockedAtBlock: bigint; amount: bigint; mlDsaPkHash: Hex; slhDsaPk: Hex };
 
@@ -17,8 +18,6 @@ type LockBase = {
   lockedAtBlock: bigint;
   mlDsaPkHash: Hex;
   slhDsaPk: Hex;
-  /** the lock also needs an SLH-DSA signature */
-  dual: boolean;
   /** whether this lock should be counted as tokens held in the vault */
   counted: boolean;
   /** every read behind this lock was made at this block */
@@ -61,7 +60,7 @@ async function describe(client: PublicClient, vault: Address, ids: bigint[], raw
   const nfts = [...new Map(raws.filter((r) => r.isNFT).map((r) => [nftKey(r.token, r.amount), r])).values()];
   for (let i = 0; i < nfts.length; i += CHUNK) {
     const part = nfts.slice(i, i + CHUNK);
-    const owners = answered(await client.multicall({ contracts: part.map((r) => ({ address: r.token, abi: erc721Abi, functionName: "ownerOf", args: [r.amount] }) as const), allowFailure: true, blockNumber: block }));
+    const owners = answered(await askEach(client, { contracts: part.map((r) => ({ address: r.token, abi: erc721Abi, functionName: "ownerOf", args: [r.amount] }) as const), blockNumber: block }));
     part.forEach((r, j) => owned.set(nftKey(r.token, r.amount), owners[j].status === "success" && owners[j].result.toLowerCase() === vault.toLowerCase())); // a burned id reverts
   }
   return raws.map((r, i): LockInfo => {
@@ -75,7 +74,6 @@ async function describe(client: PublicClient, vault: Address, ids: bigint[], raw
       lockedAtBlock: r.lockedAtBlock,
       mlDsaPkHash: r.mlDsaPkHash,
       slhDsaPk: r.slhDsaPk,
-      dual: r.slhDsaPk !== NO_SLH,
       block,
     };
     if (!r.isNFT) return { ...base, isNFT: false, amount: r.amount, counted: !r.released };
@@ -147,6 +145,36 @@ export async function readAllLocks(client: PublicClient, o: { vault?: Address } 
   raws.forEach((r, i) => r.isNFT && newest.set(nftKey(r.token, r.amount), ids[i]));
   return { block, total, locks: await describe(client, vault, ids, raws, newest, block) };
 }
+
+/** Whether a release took its amount out of the lock. A token that charges the sender on top takes more out than was asked for. */
+export const wasReleased = (before: LockInfo, after: LockInfo, amount: bigint) => after.released || (!after.isNFT && !before.isNFT && after.amount <= before.amount - amount);
+
+/** The deadline to sign into a lock or a release: counted from the chain's clock, which is the one the vault checks. */
+export const signedUntil = async (client: PublicClient) => (await client.getBlock()).timestamp + SIGNED_FOR;
+
+/** What a token's locks add up to, what the vault has of it, and so what a release of amount pays. A token can shrink the vault's balance by itself; then every release pays its share of what is left. */
+export async function readPayout(client: PublicClient, token: Address, amount: bigint, vault: Address = vaultAddress()) {
+  const [owed, held] = await client.multicall({
+    allowFailure: false,
+    contracts: [{ address: vault, abi: vaultAbi, functionName: "owed", args: [token] } as const, { address: token, abi: erc20Abi, functionName: "balanceOf", args: [vault] } as const],
+  });
+  return { owed, held, pays: held < owed ? (amount * held) / owed : amount };
+}
+
+/** What the vault has of each token against what it owes its lockers. A token that refuses to say counts as gone; silence from X Layer throws. */
+export async function readBacking(client: PublicClient, tokens: Address[], vault: Address = vaultAddress()): Promise<Map<Address, { owed: bigint; held: bigint }>> {
+  const res = answered(
+    await askEach(client, { per: 2, contracts: tokens.flatMap((t) => [{ address: vault, abi: vaultAbi, functionName: "owed", args: [t] } as const, { address: t, abi: erc20Abi, functionName: "balanceOf", args: [vault] } as const]) }),
+  );
+  return new Map(tokens.map((t, i) => [t, { owed: res[i * 2].status === "success" ? (res[i * 2].result as bigint) : 1n, held: res[i * 2].status === "success" && res[i * 2 + 1].status === "success" ? (res[i * 2 + 1].result as bigint) : 0n }]));
+}
+
+/** ERC-20 locks with only what the vault still has of them: a token can take back what was locked. Locks of a token nobody asked about are left out. */
+export const stillThere = (locks: LockInfo[], backing: Map<Address, { owed: bigint; held: bigint }>): Erc20Lock[] =>
+  locks.flatMap((l) => {
+    const b = backing.get(l.token);
+    return l.isNFT || !b ? [] : [b.held < b.owed ? { ...l, amount: (l.amount * b.held) / b.owed } : l];
+  });
 
 /** The vault's current fee for a new lock, in OKB wei. Read it right before building the lock call: lock() reverts unless msg.value equals it. */
 export const readLockFee = (client: PublicClient, vault: Address = vaultAddress()) =>

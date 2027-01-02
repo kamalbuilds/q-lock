@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getAddress, type Address } from "viem";
-import { parseOkxPage, readMarkets, tokensOfPools, usableLogo } from "../lib/market.ts";
+import { busiestCoins, busiestOf, isMajor, parseListed, parseOkxPage, readListed, readMarket, tokensOfPools, usableLogo } from "../lib/market.ts";
 
 const A = "0xaCfC9277254f63Ede9C6Bb0521B20121C8654665";
 const page = (o: unknown) => `<script>window.__INIT_STATE__.appContext = parseData(${JSON.stringify(JSON.stringify(o))}, 'appContext');</script>`;
@@ -47,44 +47,113 @@ function upstream(okxKnows: (a: string) => boolean, gecko: Record<string, unknow
   return () => void (globalThis.fetch = real);
 }
 
-test("a token's price comes from the same source alone or anywhere in a long list", async () => {
+const nth = (i: number): Address => getAddress(`0x${i.toString(16).padStart(40, "0")}`);
+
+test("a list takes every token from one source, whatever its place in the list", async () => {
   const restore = upstream(() => true);
   try {
-    const many = Array.from({ length: 40 }, (_, i): Address => getAddress(`0x${(i + 1).toString(16).padStart(40, "0")}`));
-    const list = await readMarkets(many);
-    const alone = await readMarkets([many[39]]);
+    const many = Array.from({ length: 40 }, (_, i) => nth(i + 1));
+    const list = await readListed(many);
     assert.equal(list.size, 40);
-    assert.ok([...list.values()].every((m) => m.source === "OKX" && m.priceUsd === 1));
-    assert.deepEqual(list.get(many[39]), alone.get(many[39]));
+    assert.ok([...list.values()].every((m) => m.source === "GeckoTerminal" && m.priceUsd === 2));
+    assert.deepEqual(list.get(many[39]), (await readListed([many[39]])).get(many[39]));
   } finally {
     restore();
   }
 });
 
-test("a fully diluted value is never reported as market cap", async () => {
-  const restore = upstream(() => false, { market_cap_usd: null, fdv_usd: "90000000" });
+test("when the list call is refused, OKX fills in, and never for more than it answers", async () => {
+  const real = globalThis.fetch;
+  let okxAsked = 0;
+  globalThis.fetch = (async (input: string) => {
+    const url = new URL(input);
+    if (url.hostname !== "web3.okx.com") return new Response("slow down", { status: 429 });
+    okxAsked++;
+    return new Response(wrap({ tokenContractAddress: url.pathname.split("/").at(-1), price: "1", liquidity: "20" }));
+  }) as typeof fetch;
   try {
-    const m = (await readMarkets([A])).get(A)!;
-    assert.equal(m.source, "GeckoTerminal");
-    assert.equal(m.marketCapUsd, null);
-    assert.equal(m.fdvUsd, 90_000_000);
+    const got = await readListed(Array.from({ length: 30 }, (_, i) => nth(i + 50)));
+    assert.deepEqual(got.get(nth(51)), { source: "OKX", priceUsd: 1, liquidityUsd: 20, volumeUsd: null });
+    assert.equal(okxAsked, 12);
   } finally {
-    restore();
+    globalThis.fetch = real;
   }
 });
 
-test("a silent OKX holds a long list back once, not once per group", async (t) => {
-  const restore = upstream(() => true);
-  const quick = globalThis.fetch;
-  globalThis.fetch = ((input: string) => (new URL(input).hostname === "web3.okx.com" ? new Promise(() => {}) : quick(input))) as typeof fetch;
+test("a silent OKX does not hold the list back", async (t) => {
+  const real = globalThis.fetch;
+  let asked!: () => void;
+  const okxAsked = new Promise<void>((done) => (asked = done));
+  globalThis.fetch = (async (input: string) => {
+    if (new URL(input).hostname !== "web3.okx.com") return new Response("", { status: 429 });
+    asked();
+    return new Promise(() => {});
+  }) as typeof fetch;
   t.mock.timers.enable({ apis: ["setTimeout"] });
   try {
-    const many = Array.from({ length: 30 }, (_, i): Address => getAddress(`0x${(i + 900).toString(16).padStart(40, "0")}`));
-    const list = readMarkets(many);
-    t.mock.timers.tick(6000);
-    assert.deepEqual([...new Set([...(await list).values()].map((m) => m.source))], ["GeckoTerminal"]);
-    assert.equal((await list).size, 30);
+    const list = readListed([nth(700), nth(701)]);
+    await okxAsked;
+    await new Promise(setImmediate);
+    t.mock.timers.tick(3000);
+    assert.equal((await list).size, 0);
   } finally {
-    restore();
+    globalThis.fetch = real;
   }
+});
+
+test("one token has the board's source, and OKX only when that one is silent", async () => {
+  const real = globalThis.fetch;
+  let gecko = true;
+  globalThis.fetch = (async (input: string) => {
+    const url = new URL(input);
+    const a = url.pathname.split("/").at(-1)!;
+    if (url.hostname === "web3.okx.com") return new Response(wrap({ tokenContractAddress: a, price: "1" }));
+    return gecko ? Response.json({ data: [{ id: "t", type: "token", attributes: { address: a, price_usd: "2" } }] }) : new Response("", { status: 429 });
+  }) as typeof fetch;
+  try {
+    assert.equal((await readMarket(nth(900)))?.source, "GeckoTerminal");
+    gecko = false;
+    assert.equal((await readMarket(nth(900)))?.source, "OKX");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("the busiest coins add up every pool once, and leave out dollars, majors and stocks", () => {
+  const [X, Y, USD] = [nth(11), nth(12), nth(13)].map((a) => `x-layer_${a.toLowerCase()}`);
+  const pool = (id: string, base: string, quote: string, usd: string) => ({ id, type: "pool", attributes: { volume_usd: { h24: usd } }, relationships: { base_token: { data: { id: base } }, quote_token: { data: { id: quote } } } });
+  const included = [[X, "XENO"], [Y, "STAR"], [USD, "USD\u20ae0"]].map(([id, symbol]) => ({ id, type: "token", attributes: { symbol } }));
+  const pages = [{ data: [pool("a", X, USD, "60"), pool("b", Y, USD, "100")], included }, { data: [pool("b", Y, USD, "100"), pool("c", X, USD, "50")], included }];
+  assert.deepEqual(busiestOf(pages, 5).map((c) => c.symbol), ["XENO", "STAR"], "110 against 100, not 200");
+  assert.equal(busiestOf(pages, 1).length, 1);
+  for (const s of ["USDC", "USDe", "xUSDT", "WOKB", "OKB", "xBTC", "xETH", "wQQQx", "v4CRCL"]) assert.ok(isMajor(s), s);
+  for (const s of ["XENO", "\u91cf\u5b50\u732b", "LAIKA", "X0100", "XDOG", "ONE", "wojak", "SOLAR"]) assert.ok(!isMajor(s), s);
+});
+
+test("half a list of pools never names the busiest coins", async () => {
+  const real = globalThis.fetch;
+  let down = 0;
+  globalThis.fetch = (async (input: string) => {
+    const page = new URL(input).searchParams.get("page");
+    if (down === 2 || (down === 1 && page === "2")) return new Response("", { status: 429 });
+    const id = `x-layer_${nth(Number(page) + 20).toLowerCase()}`;
+    return Response.json({ data: [{ id: `p${page}`, type: "pool", attributes: { volume_usd: { h24: "5" } }, relationships: { base_token: { data: { id } } } }], included: [{ id, type: "token", attributes: { symbol: `C${page}` } }] });
+  }) as typeof fetch;
+  try {
+    down = 1;
+    assert.deepEqual(await busiestCoins(5), []);
+    down = 0;
+    const full = await busiestCoins(5);
+    assert.deepEqual(full.map((c) => c.symbol), ["C1", "C2"]);
+    down = 2;
+    assert.deepEqual(await busiestCoins(5), [], "half a list names the wrong coins");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("a price or a pool of zero means nobody reports one", () => {
+  const d = { data: [{ id: "t", type: "token", attributes: { address: A, price_usd: "0", total_reserve_in_usd: "0" } }] };
+  assert.deepEqual(parseListed(d).get(A), { source: "GeckoTerminal", priceUsd: null, liquidityUsd: null, volumeUsd: null });
+  assert.equal(parseListed(null).size, 0);
 });

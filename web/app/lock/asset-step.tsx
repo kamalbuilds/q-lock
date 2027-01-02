@@ -1,22 +1,24 @@
 "use client";
 
 import { CaretRight } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { erc20Abi, formatUnits, getAddress, isAddress, type Address } from "viem";
 import type { Market } from "@/lib/market";
 import { erc721Abi } from "@/lib/vault/abi";
 import { NFT_MANAGERS, NftNotAllowedError } from "@/lib/vault/config";
+import { readPositions } from "@/lib/vault/position";
 import { checkLockTarget } from "@/lib/vault/read";
 import { shortAddress } from "../components/address";
-import { plainAmount } from "../components/amount";
-import { fmtAmount, fmtPercent, fmtUsd } from "../components/format";
+import { grouped, plainAmount } from "../components/amount";
+import { fmtAmount, fmtHolds, fmtPercent, fmtUsd } from "../components/format";
 import { MIN_PERCENT, percentOf } from "../components/proof";
+import { ConnectButton } from "../components/connect";
 import { PairIcon, TokenIcon } from "../components/token-icon";
 import { readHoldings, readV3Positions, type Position, type Token } from "./holdings";
-import { Err, Label } from "./ui";
+import { Err, HOOK, Label } from "./ui";
 import { noAnswer, publicClient } from "./wallet";
 
-export type PickedPosition = { manager: Address; tokenId: bigint; pair: Position["pair"] | null };
+export type PickedPosition = { manager: Address; tokenId: bigint; pair: Position["pair"] | null; /** a V4 pool that runs somebody's code */ hook?: boolean };
 
 const ROW = "flex min-h-16 w-full cursor-pointer items-center gap-3 px-3 text-left transition-colors hover:bg-raised";
 const Loading = ({ label }: { label: string }) => (
@@ -31,13 +33,14 @@ const Loading = ({ label }: { label: string }) => (
   </div>
 );
 
-/** Pick from the wallet, or paste any address. */
-export function TokenPicker({ account, wanted, onPick }: { account: Address; wanted: string; onPick: (t: Token) => void }) {
+/** Pick from the wallet, or paste any address. Works before a wallet is connected, with a balance of 0. The token the page was opened for picks itself. */
+export function TokenPicker({ account, wanted, onPick }: { account: Address | null; wanted: string; onPick: (t: Token) => void }) {
   const [held, setHeld] = useState<{ account: Address; tokens: Token[]; failed?: boolean } | null>(null);
   const [text, setText] = useState(wanted);
   const [res, setRes] = useState<{ key: string; token?: Token; error?: string } | null>(null);
 
   useEffect(() => {
+    if (!account) return;
     let live = true;
     (async () => {
       try {
@@ -53,6 +56,11 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
     };
   }, [account]);
 
+  const pick = useRef(onPick);
+  useEffect(() => {
+    pick.current = onPick;
+  });
+
   const typed = text.trim();
   const key = `${account}|${typed}`;
   const valid = isAddress(typed, { strict: false });
@@ -64,8 +72,11 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
       try {
         if ((await checkLockTarget(publicClient, address)) === "nft") return live && setRes({ key, error: "That is a position manager. Use the Liquidity tab for it." });
         const read = (functionName: "symbol" | "decimals" | "totalSupply") => publicClient.readContract({ address, abi: erc20Abi, functionName });
-        const [symbol, decimals, supply, balance] = await Promise.all([read("symbol"), read("decimals"), read("totalSupply"), publicClient.readContract({ address, abi: erc20Abi, functionName: "balanceOf", args: [account] })]);
-        if (live) setRes({ key, token: { address, symbol: symbol as string, decimals: decimals as number, supply: supply as bigint, balance } });
+        const [symbol, decimals, supply, balance] = await Promise.all([read("symbol"), read("decimals"), read("totalSupply"), account ? publicClient.readContract({ address, abi: erc20Abi, functionName: "balanceOf", args: [account] }) : 0n]);
+        if (!live) return;
+        const token = { address, symbol: symbol as string, decimals: decimals as number, supply: supply as bigint, balance };
+        setRes({ key, token });
+        if (typed === wanted) pick.current(token);
       } catch (e) {
         if (live) setRes({ key, error: e instanceof NftNotAllowedError ? "Only tokens and Uniswap V3 or V4 positions can be locked." : noAnswer(e) ? "X Layer did not answer. Wait a few seconds and paste the address again." : "That address is not a token on X Layer." });
       }
@@ -73,7 +84,7 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
     return () => {
       live = false;
     };
-  }, [account, typed, valid, key]);
+  }, [account, typed, valid, key, wanted]);
   const hit = res?.key === key ? res : null;
   const error = typed && !valid ? "A token address starts with 0x and is 42 characters long." : hit?.error;
   const list = typed ? (hit?.token ? [hit.token] : []) : held?.account === account ? held.tokens : null;
@@ -81,11 +92,16 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
   return (
     <div>
       <Label htmlFor="token">Token address</Label>
-      <input id="token" className="field font-mono text-base" value={text} onChange={(e) => setText(e.target.value)} placeholder="0x..." autoComplete="off" spellCheck={false} aria-invalid={!!error} aria-describedby="token-err" />
+      <input id="token" className="field font-mono" value={text} onChange={(e) => setText(e.target.value)} placeholder="0x..." autoComplete="off" spellCheck={false} aria-invalid={!!error} aria-describedby="token-err" />
       <Err id="token-err">{error}</Err>
-      <p className="mt-4 mb-2 text-sm font-semibold text-ink-2">{typed ? "Token found" : "In your wallet"}</p>
+      <p className="mt-4 mb-2 text-xs text-ink-3">{typed ? "Token found" : "In your wallet"}</p>
       <div className="overflow-hidden rounded-control border border-line">
-        {list === null || (typed && valid && !hit) ? (
+        {!account && !typed ? (
+          <div className="px-4 py-8 text-center">
+            <p className="mb-4 text-ink-2">Connect to pick from the coins you hold, biggest share of supply first.</p>
+            <ConnectButton className="btn btn-primary" label="Connect wallet" />
+          </div>
+        ) : list === null || (typed && valid && !hit) ? (
           <Loading label="Reading your tokens" />
         ) : list.length ? (
           <ul className="max-h-80 divide-y divide-line overflow-y-auto">
@@ -94,12 +110,12 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
                 <button type="button" className={ROW} onClick={() => onPick(t)}>
                   <TokenIcon address={t.address} symbol={t.symbol} size={36} />
                   <span className="min-w-0 flex-1 leading-5">
-                    <span className="block truncate font-bold">{t.symbol}</span>
-                    <span className="block font-mono text-xs text-ink-2">{shortAddress(t.address)}</span>
+                    <span className="block truncate font-semibold">{t.symbol}</span>
+                    <span className="block font-mono text-xs text-ink-3">{shortAddress(t.address)}</span>
                   </span>
                   <span className="text-right text-sm leading-5">
-                    <span className="block font-semibold">{fmtAmount(t.balance, t.decimals)}</span>
-                    <span className="block text-ink-2">{fmtPercent(percentOf(t.balance, t.supply))} of supply</span>
+                    <span className="block">{fmtAmount(account ? t.balance : t.supply, t.decimals)}</span>
+                    <span className="block text-xs text-ink-3">{account ? `${fmtPercent(percentOf(t.balance, t.supply))} of supply` : "total supply"}</span>
                   </span>
                   <CaretRight size={16} className="text-ink-3" aria-hidden="true" />
                 </button>
@@ -114,40 +130,68 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
   );
 }
 
-/** The amount, with what it means: dollars and share of supply. */
-export function AmountField({ token, market, text, onText, error }: { token: Token; market: Market | null; text: string; onText: (s: string) => void; error: string | null }) {
-  const value = Number(plainAmount(text) ?? 0);
-  const supply = Number(formatUnits(token.supply, token.decimals));
-  const pct = supply > 0 ? Math.min(100, (value / supply) * 100) : 0;
+export type Unit = "token" | "percent";
+const UNITS: [Unit, string][] = [["token", "Tokens"], ["percent", "% of supply"]];
+
+/** The amount, typed in tokens or as a share of supply, with what it means beneath. amount is the typed text in raw units. */
+export function AmountField({ connected, token, market, text, onText, unit, onUnit, amount, error }: { connected: boolean; token: Token; market: Market | null; text: string; onText: (s: string) => void; unit: Unit; onUnit: (u: Unit) => void; amount: bigint | null; error: string | null }) {
+  const [focused, setFocused] = useState(false);
+  const plain = plainAmount(text);
+  const value = Number(formatUnits(amount ?? 0n, token.decimals));
+  const pct = percentOf(amount ?? 0n, token.supply);
+  const of = connected ? "of your balance" : "of supply";
+  // the buttons know an exact count of tokens, which a percent could not always spell
+  const put = (raw: bigint) => {
+    onUnit("token");
+    onText(formatUnits(raw, token.decimals));
+  };
   return (
     <div>
-      <div className={`rounded-control border bg-ground p-4 focus-within:border-ice ${error ? "border-down" : "border-line-strong"}`}>
+      <div className="seg -ml-1 mb-2" role="group" aria-label="Type the amount in">
+        {UNITS.map(([u, label]) => (
+          <button key={u} type="button" aria-pressed={unit === u} onClick={() => onUnit(u)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className={`rounded-control border bg-panel p-4 focus-within:border-ice ${error ? "border-down" : "border-line-strong"}`}>
         <div className="flex items-center gap-3">
           <label htmlFor="amount" className="sr-only">
-            Amount of {token.symbol} to lock
+            {unit === "token" ? `Amount of ${token.symbol} to lock` : `Percent of ${token.symbol} supply to lock`}
           </label>
-          <input id="amount" className="w-full min-w-0 bg-transparent text-[32px] leading-10 font-bold placeholder:text-ink-3 focus:outline-none" inputMode="decimal" value={text} onChange={(e) => onText(e.target.value)} placeholder="0" autoComplete="off" aria-invalid={!!error} aria-describedby="amount-note" />
-          <span className="flex shrink-0 items-center gap-2 rounded-control bg-raised py-1.5 pr-3 pl-1.5 font-bold">
+          <input id="amount" className="w-full min-w-0 bg-transparent text-[32px] leading-10 font-semibold placeholder:text-ink-3 focus:outline-none" inputMode="decimal" value={!focused && plain !== null ? grouped(plain) : text} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={(e) => onText(e.target.value)} placeholder="0" autoComplete="off" aria-invalid={!!error} aria-describedby="amount-note amount-err" />
+          <span className="flex shrink-0 items-center gap-2 rounded-control bg-raised py-2 pr-3 pl-2 font-semibold">
             <TokenIcon address={token.address} symbol={token.symbol} size={28} />
-            <span className="max-w-28 truncate">{token.symbol}</span>
+            <span className="max-w-28 truncate">{unit === "token" ? token.symbol : "%"}</span>
           </span>
         </div>
         <p id="amount-note" className="mt-1 flex flex-wrap justify-between gap-x-4 text-sm text-ink-2">
           <span>
-            {fmtPercent(pct)} of supply{market?.priceUsd ? ` · ${fmtUsd(value * market.priceUsd)}` : ""}
+            {unit === "token" ? `${fmtPercent(pct)} of supply` : `${fmtAmount(amount ?? 0n, token.decimals)} ${token.symbol}`}
+            {market?.priceUsd ? `, ${fmtUsd(value * market.priceUsd)}` : ""}
           </span>
-          <span>You hold {fmtAmount(token.balance, token.decimals)}</span>
+          <span>{connected ? `You hold ${fmtAmount(token.balance, token.decimals)}` : `Supply ${fmtAmount(token.supply, token.decimals)}`}</span>
         </p>
       </div>
-      <div className="mt-2 grid grid-cols-4 gap-2">
+      <p className="mt-3 mb-2 text-xs text-ink-3">{connected ? "Of your balance" : "Of supply"}</p>
+      <div className="grid grid-cols-4 gap-2">
         {[25n, 50n, 75n, 100n].map((p) => (
-          <button key={p.toString()} type="button" className="btn btn-secondary btn-sm !px-2" onClick={() => onText(formatUnits((token.balance * p) / 100n, token.decimals))}>
+          <button key={p.toString()} type="button" className="btn btn-secondary !px-2" aria-label={`${p === 100n ? "All" : `${p}%`} ${of}`} onClick={() => put(((connected ? token.balance : token.supply) * p) / 100n)}>
             {p === 100n ? "All" : `${p}%`}
           </button>
         ))}
       </div>
-      <Err>{error}</Err>
-      {!error && value > 0 && pct < MIN_PERCENT && <p className="mt-2 text-sm leading-5 text-warn">Under {MIN_PERCENT}% of supply does not rank on the board. Traders still see the lock on the proof page.</p>}
+      <Err id="amount-err">{error}</Err>
+      {!error && value > 0 && pct < MIN_PERCENT && (
+        <p className="mt-2 text-sm leading-5 text-warn">
+          Under {MIN_PERCENT}% of supply does not rank on the board.{" "}
+          {(!connected || token.balance * 100n >= token.supply * BigInt(MIN_PERCENT)) && (
+            <button type="button" className="hit cursor-pointer font-semibold underline underline-offset-4" onClick={() => put((token.supply * BigInt(MIN_PERCENT) + 99n) / 100n)}>
+              Lock {MIN_PERCENT}% to rank
+            </button>
+          )}
+        </p>
+      )}
     </div>
   );
 }
@@ -157,7 +201,7 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
   const [found, setFound] = useState<{ account: Address; list: Position[]; failed?: boolean } | null>(null);
   const [manager, setManager] = useState<Address>(NFT_MANAGERS.uniswapV4);
   const [idText, setIdText] = useState("");
-  const [res, setRes] = useState<{ key: string; error?: string } | null>(null);
+  const [res, setRes] = useState<{ key: string; error?: string; found?: { pair: Position["pair"]; holds: string | null; hook: boolean } } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -177,7 +221,14 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
     let live = true;
     publicClient
       .readContract({ address: manager, abi: erc721Abi, functionName: "ownerOf", args: [tokenId] })
-      .then((owner) => live && setRes({ key, error: owner === account ? undefined : `This wallet does not own position ${tokenId}. ${shortAddress(owner)} does.` }))
+      .then(async (owner) => {
+        if (owner !== account) return live && setRes({ key, error: `This wallet does not own position ${tokenId}. ${shortAddress(owner)} does.` });
+        const [p] = await readPositions(publicClient, [{ manager, tokenId }]);
+        if (!live) return;
+        if (!p) setRes({ key, error: "What is in this position could not be read. Wait a few seconds and try again." });
+        else if (p.empty) setRes({ key, error: `Position ${tokenId} holds no liquidity, so there is nothing to lock.` });
+        else setRes({ key, found: { pair: p.pair, holds: fmtHolds(p.pair), hook: p.hook !== null } });
+      })
       .catch((e) => live && setRes({ key, error: noAnswer(e) ? "X Layer did not answer. Wait a few seconds and try again." : `There is no position ${tokenId} on this manager.` }));
     return () => {
       live = false;
@@ -190,7 +241,7 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
   return (
     <div className="space-y-6">
       <div>
-        <p className="mb-2 text-sm font-semibold text-ink-2">Uniswap V3 positions in your wallet</p>
+        <p className="mb-2 text-xs text-ink-3">Uniswap V3 positions in your wallet</p>
         <div className="overflow-hidden rounded-control border border-line">
           {list === null ? (
             <Loading label="Reading your positions" />
@@ -203,7 +254,7 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
                     <button type="button" aria-pressed={on} className={`${ROW} ${on ? "bg-raised" : ""}`} onClick={() => onPick({ manager: NFT_MANAGERS.uniswapV3, tokenId: p.tokenId, pair: p.pair })}>
                       <PairIcon a={p.pair[0]} b={p.pair[1]} />
                       <span className="min-w-0 flex-1 leading-5">
-                        <span className="block truncate font-bold">
+                        <span className="block truncate font-semibold">
                           {p.pair[0].symbol} / {p.pair[1].symbol}
                         </span>
                         <span className="block text-sm text-ink-2">
@@ -228,12 +279,14 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
             <option value={NFT_MANAGERS.uniswapV4}>Uniswap V4</option>
             <option value={NFT_MANAGERS.uniswapV3}>Uniswap V3</option>
           </select>
-          <input id="posid" className="field min-w-0" inputMode="numeric" value={idText} onChange={(e) => setIdText(e.target.value)} placeholder="12345" autoComplete="off" aria-invalid={!!error} />
+          <input id="posid" className="field min-w-0" inputMode="numeric" value={idText} onChange={(e) => setIdText(e.target.value)} placeholder="12345" autoComplete="off" aria-invalid={!!error} aria-describedby="posid-err" />
         </div>
-        <Err>{error}</Err>
-        {hit && !error && tokenId !== null && (
-          <button type="button" className="btn btn-secondary btn-sm mt-3" onClick={() => onPick({ manager, tokenId, pair: null })}>
-            Use position {typed}
+        <Err id="posid-err">{error}</Err>
+        {hit?.found && <p className="mt-2 text-sm leading-5 text-ink-2">{hit.found.holds ? `It holds ${hit.found.holds}.` : "Its amounts could not be read."}</p>}
+        {hit?.found?.hook && <p className="mt-1 text-sm leading-5 text-warn">{HOOK}</p>}
+        {hit?.found && !error && tokenId !== null && (
+          <button type="button" className="btn btn-secondary mt-3" onClick={() => onPick({ manager, tokenId, pair: hit.found!.pair, hook: hit.found!.hook })}>
+            {picked?.manager === manager && picked.tokenId === tokenId ? `Position ${typed} picked` : `Use position ${typed}`}
           </button>
         )}
       </div>

@@ -1,49 +1,60 @@
-# Q-Lock design contract
+# Q-Lock design contract, v4
 
-Screen job: tell a memecoin trader, in three seconds, whether the dev can dump. Second job: let a dev lock in under two minutes.
-Category: trading product (OKX Wallet, GMGN, Pump.fun, Uniswap explore) crossed with a token locker (UNCX). Measured references live in `design-research/REFS.md`.
+Screen job: a trader sees who locked how much, until when, and which kind of key opens it. Second job: a dev locks in three short steps and posts the proof.
+OKX already shows price, liquidity, holders, tax and risk for every coin. Q-Lock shows none of that. It shows the promise and links out for the rest.
+Category: token lockers (UNCX, PinkLock), dressed for people who live in OKX Wallet, GMGN and Pump.fun. Measured references and what each screen takes from them: `design-research/REFS-v3.md`.
 
-## The one idea
+## What is ours
 
-**The coin is the padlock.** A token's own logo is the body of the lock and a shackle closes over it. Two channels, never mixed:
-
-- Shackle position says how much is locked: shut (50% or more), part open (1% to 50%), swung open (nothing that counts), dashed (could not be read).
-- Colour says what opens it: **ice** for a post-quantum key (Quantum-Locked), **steel** for an ordinary wallet key, **red** for no lock.
-
-Used at hero size on the home page, the proof page and the share image, where the shackle is the token's share. On one lock (the wizard summary, its result and the lock's own page) the shackle is that lock: shut while it holds, part open once its date has passed or before it is made, swung open after release. Lists use the plain logo.
+1. **The coin is the padlock.** The token's own logo is the body of the lock and a shackle closes over it. Shut means it holds, however small the share. Open means no lock, a date that has passed, or a lock not made yet. Dashed means it could not be read.
+2. **The key is drawn.** A public key is a plate with one cell per byte, brighter for a higher value: 1,952 cells for ML-DSA-65, 33 for a wallet key, 20 for a wallet address. Always the real bytes, read from the lock's own transaction. It is the public half, and the page says so: what opens the lock is the secret half in the dev's key file. A plate means nothing by itself, so it is only ever shown with a wallet's key at the same scale, each with its name and size over it: home, proof page, How it works, Q-Lock share images. Never caption the size as "stronger": the caption says what each kind is expected to survive.
+3. **Ice means a post-quantum key, steel means a wallet key.** Ice is the one brand colour. A panel tinted ice is about a post-quantum lock.
+4. **The chain can be asked.** A proof page puts the lock's signature, and a copy with one bit changed, to X Layer's own precompiles. Home and How it works do the same with a sample key made in the visitor's browser, and call it a sample.
+5. **Whose lock it is.** Every share image carries our mark and name as the checker, with the date and block. The padlock shows the state: open and red for no lock found, shut and steel for a wallet-key lock, shut and ice for a Q-Lock. The words name the locker, the date and who can open it from that date, so an ordinary lock never passes for ours.
+6. **Locked and free, side by side.** The share that is locked and the share the same wallet can still sell stand next to each other at one size, on proof pages and cards. The larger one leads, and the free share is always red. A coin in both lockers starts with the Q-Lock share, then PinkLock's, then the free one. Several wallets are never called one. The wallet that was read is always named, the number is never called the dev's, and a zero says that other wallets are not checked.
 
 ## Type
 
-Hanken Grotesk 400 / 500 / 600 / 700 / 800 for everything, loaded with `next/font/google`. Its default figures are tabular, so numbers line up without a second family. IBM Plex Mono 500 only for addresses, hashes and block numbers.
-Scale: 12 / 13 / 14 / 16 / 20 / 24 / 32 / 44 / 64. Sentence case everywhere. No uppercase labels.
-Share images are 1200x630 pictures seen at a third of that size, so they have their own scale: text 22 / 26 / 30 / 34 / 38 / 42 / 46 / 84 / 92 / 108, frame padding 52 by 64, gaps 8 to 34.
+Hanken Grotesk 400 / 500 / 600 / 700 (800 in share images) with `next/font/google`. Its default figures are tabular. IBM Plex Mono 500 for addresses, hashes and key files.
+Scale: 12 / 14 / 16 / 20 / 24 / 28 / 32 / 40 / 56 / 64. Page titles 28 on phones and 40 from 768px. The share of supply is the largest thing on a screen: 24 to 32 in the list and on a tile, 40 to 56 on a proof page, 28 to 40 when three shares share a row. Sentence case. No uppercase labels.
+Share images are 1200x630 pictures seen at a third of that size, so they have their own scale: text 24 / 28 / 32 / 40 / 96 / 112 / 128, frame padding 56. 112 leaves room for a key under it, 96 is for three shares.
 
 ## Colour (CSS variables in `app/globals.css`)
 
 | Token | Value | Use |
 |---|---|---|
-| ground | #0e1013 | page |
-| panel | #15181c | rows, cards |
-| raised | #1d2126 | inputs, chips, table head |
-| line / line-strong | #262b31 / #3a414a | hairlines / control borders |
-| ink / ink-2 / ink-3 | #f2f4f6 / #a8b0ba / #8a939e | text, secondary, tertiary |
-| ice | #8cd4ff, text on it #06202e | primary action and Quantum-Locked, nothing else |
+| ground | #090a0c | page |
+| panel | #101215 | tiles, dialogs, form rails |
+| raised | #1a1d21 | inputs, chips, tile hover |
+| ice-panel / hover | #0e1c25 / #12242f | anything about a post-quantum lock |
+| line / line-strong | #1f2328 / #363c44 | hairlines / control borders |
+| ink / ink-2 / ink-3 | #f4f5f6 / #b9c0c7 / #a0a8b1 | text, secondary, labels. The faintest text measures 6.6 to 1 on the lightest panel it sits on |
+| ice | #8cd4ff, text on it #06202e | post-quantum, Connect and Lock buttons |
 | steel | #c6ccd4 | wallet-key locks |
-| up / down | #4fd08a / #ff7d7d | price change, success, error, no lock |
-| warn | #ffc14d | a date close to opening, a partial read |
+| up / down | #35bf63 / #f4587c | confirmed, valid, buy / error, rejected, no lock |
+| warn | #ffb729 | a date close to opening, a partial read, what cannot be undone |
+
+Buy is the one green button, only on a proof page, and only when something is locked. On a coin with no lock it is neutral and comes after "Ask the dev to lock" and "Share".
 
 ## Space and shape
 
-Spacing 4 / 8 / 12 / 16 / 24 / 32 / 48 / 72. Panels 16px radius, controls 10px, chips 6px, token logos 22% of their size. Content is 1120px wide with a 16px gutter on phones. List rows are 72px on desktop. Touch targets are at least 44px.
+4 / 8 / 12 / 16 / 20 / 24 / 32 / 40. Content column 1200px wide with 16px gutters, 24px from 768px. Radius: tiles and panels 12, controls 8, chips 4, token logos 22% of their size. Panels have a tint and no border. Touch targets are at least 44px on phones.
 
 ## Layout
 
-Top bar with search and wallet on every page. The home page carries that search at full size right under the bar instead of twice. Phones get a bottom tab bar (Explore, Lock, My locks). Tables become two-line rows on phones, never a sideways scroll.
+- Header 56px, sticky: mark, tabs, search with `/`, wallet. Status bar 32px from 1024px: block the board was read at, price sources.
+- Home: headline and checker in about 250px, then the list. The key card and the live sample check come under it. No fee text here.
+- List: one dense list with the same facts at both widths: coin, locked, what the launch or locking wallet holds, when it opens, locked value, 24 hour volume. Groups in order: Q-Locks, the ten busiest coins with no lock, PinkLock's, then coins with under $1,000 to trade against. Until there is a Q-Lock, the first row is an empty ice padlock, "First Q-Lock goes here", with one action.
+- Before the vault has an address, one plain line beside every lock button says so. No date, no sign-up.
+- Proof page: padlock, the shares, supply bar, value, what opens next and who can open it, the locks, the chain's answer, the two keys. Fingerprint, whole key and contracts fold behind "Technical proof". Share image, share buttons and Buy in a 368px rail.
+- Wizard: amount and date, key, lock. The warning about losing the key comes before the key is made, and a second copy is confirmed before locking. The rail shows what holders will see. What a transfer fee keeps is said in amber before anything is signed. The lock button is off until the saved key has been opened, and goes off again when the page is left.
+- Release page: what the lock holds, then the form with one button, then the live check. On a desktop the form is a 400px rail. Every locked page has "Check my key still opens this".
+- Fees: one small block on the lock start page and on How it works, nowhere else.
 
 ## Numbers
 
-Dollars compact ($2.9K), prices with subscript zeros ($0.0₄1481), shares with one decimal from 10% up. A number nobody reports is shown as `--`. A diluted value is labelled FDV, never market cap. A sum with unpriced rows says how many were priced. Countdowns tick every second on the proof page.
+Dollars compact ($2.9K), shares with one decimal from 10% up. A number nobody reports is shown as `--` or left out. A sum with unpriced rows says how many were priced. "No lock found" names the lockers that were read.
 
 ## Motion
 
-The shackle swings shut once when a proof opens (560ms). Presses move 1px. Toasts and dialogs fade in 160ms. Everything stops under `prefers-reduced-motion`.
+The shackle swings shut once when a page opens (560ms). Dialogs and a new key fade in 160ms. Nothing else moves. Everything stops under `prefers-reduced-motion`.

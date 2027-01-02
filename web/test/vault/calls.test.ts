@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decodeFunctionData, encodeFunctionData, erc20Abi, getAddress, toFunctionSelector, type Abi, type AbiFunction, type AbiItem } from "viem";
-import { ALICE, BOB, NFT, TOKEN, VAULT, VAULT_ART } from "./harness.ts";
+import { decodeFunctionData, encodeFunctionData, getAddress, toFunctionSelector, type Abi, type AbiFunction, type AbiItem } from "viem";
+import { ALICE, BOB, clientWith, NFT, TOKEN, VAULT, VAULT_ART } from "./harness.ts";
 import { erc721Abi, vaultAbi } from "../../lib/vault/abi.ts";
 import { NFT_MANAGERS, NftNotAllowedError, VaultConfigError, vaultAddress } from "../../lib/vault/config.ts";
 import { approveErc20Call, approveNftCall, extendCall, lockCall, unlockCall } from "../../lib/vault/calls.ts";
@@ -33,16 +33,22 @@ test("call builders encode to what the contract decodes, with the fee as value",
     assert.equal(back.functionName, c.functionName);
     return back.args as readonly unknown[];
   };
-  const lock = lockCall({ vault: VAULT, token: TOKEN, amount: 5n, unlockTime: 1_900_000_000n, proof, fee: 7n });
+  const lock = lockCall({ vault: VAULT, token: TOKEN, amount: 5n, unlockTime: 1_900_000_000n, deadline: 9n, proof, fee: 7n });
   assert.equal(lock.address, VAULT);
   assert.equal(lock.value, 7n);
-  assert.deepEqual(roundtrip(lock), [TOKEN, 5n, 1_900_000_000n, proof]);
-  const ext = extendCall({ vault: VAULT, id: 3n, newUnlockTime: 1_950_000_000n, proof });
-  assert.deepEqual(roundtrip(ext), [3n, 1_950_000_000n, proof]);
-  const unl = unlockCall({ vault: VAULT, id: 3n, to: BOB, amount: 2n, proof });
-  assert.deepEqual(roundtrip(unl), [3n, BOB, 2n, proof]);
+  assert.deepEqual(roundtrip(lock), [TOKEN, 5n, 1_900_000_000n, 9n, proof]);
+  const ext = extendCall({ vault: VAULT, id: 3n, newUnlockTime: 1_950_000_000n, deadline: 9n, proof });
+  assert.deepEqual(roundtrip(ext), [3n, 1_950_000_000n, 9n, proof]);
+  const unl = unlockCall({ vault: VAULT, id: 3n, to: BOB, amount: 2n, deadline: 9n, proof });
+  assert.deepEqual(roundtrip(unl), [3n, BOB, 2n, 9n, proof]);
   assert.deepEqual(approveErc20Call({ vault: VAULT, token: TOKEN, amount: 9n }).args, [VAULT, 9n]);
-  assert.equal(approveErc20Call({ vault: VAULT, token: TOKEN, amount: 9n }).abi, erc20Abi);
+});
+
+test("a token whose approve returns nothing can be approved, and so can one that returns true", async () => {
+  const call = approveErc20Call({ vault: VAULT, token: TOKEN, amount: 9n });
+  // STOP: succeeds and returns no data, like USDT on Ethereum
+  for (const code of ["0x00", "0x600160005260206000f3"] as const) await assert.doesNotReject(clientWith({ [TOKEN]: { code } }).simulateContract({ account: ALICE, ...call }), code);
+  await assert.rejects(clientWith({ [TOKEN]: { code: "0x60006000fd" } }).simulateContract({ account: ALICE, ...call }));
 });
 
 test("NFT approvals are for one position, and only the Uniswap V3 and V4 managers", () => {
@@ -61,14 +67,14 @@ test("the vault address comes from NEXT_PUBLIC_VAULT_ADDRESS and fails clearly w
   try {
     delete process.env.NEXT_PUBLIC_VAULT_ADDRESS;
     assert.throws(() => vaultAddress(), (e) => e instanceof VaultConfigError && /NEXT_PUBLIC_VAULT_ADDRESS is not set/.test(e.message));
-    assert.throws(() => lockCall({ token: TOKEN, amount: 1n, unlockTime: 1n, proof, fee: 0n }), VaultConfigError);
+    assert.throws(() => lockCall({ token: TOKEN, amount: 1n, unlockTime: 1n, deadline: 9n, proof, fee: 0n }), VaultConfigError);
     process.env.NEXT_PUBLIC_VAULT_ADDRESS = "0x1234";
     assert.throws(() => vaultAddress(), VaultConfigError);
     process.env.NEXT_PUBLIC_VAULT_ADDRESS = "0x" + "0".repeat(40);
     assert.throws(() => vaultAddress(), VaultConfigError);
     process.env.NEXT_PUBLIC_VAULT_ADDRESS = VAULT.toLowerCase();
     assert.equal(vaultAddress(), getAddress(VAULT));
-    assert.equal(unlockCall({ id: 0n, to: BOB, amount: 1n, proof }).address, VAULT);
+    assert.equal(unlockCall({ id: 0n, to: BOB, amount: 1n, deadline: 9n, proof }).address, VAULT);
   } finally {
     if (was === undefined) delete process.env.NEXT_PUBLIC_VAULT_ADDRESS;
     else process.env.NEXT_PUBLIC_VAULT_ADDRESS = was;

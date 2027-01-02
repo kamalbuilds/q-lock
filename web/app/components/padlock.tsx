@@ -1,5 +1,5 @@
 /** The Q-Lock mark: a padlock whose keyhole tail makes it a Q. Plain SVG attributes, so next/og can draw it too. */
-export function Mark({ size, color = "#8cd4ff", ground = "#0e1013" }: { size: number; color?: string; ground?: string }) {
+export function Mark({ size, color = "#8cd4ff", ground = "#090a0c" }: { size: number; color?: string; ground?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false">
       <path d="M20 30 V20 a12 12 0 0 1 24 0 V30" fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" />

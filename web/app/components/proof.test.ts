@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { schedule } from "../../lib/pinklock.ts";
-import { isoOf, judge, kindOf, percentOf, pinkLike, skipReason, supplyParts, tally, toStatus, type LockLike } from "./proof.ts";
+import { isoOf, judge, kindOf, percentOf, pinkLike, skipReason, supplyParts, tally, toStatus, walletsBehind, type LockLike } from "./proof.ts";
 
 const NOW = 1_800_000_000n;
 const DAY = 86_400n;
@@ -86,12 +86,28 @@ test("totals cover every lock of every source, however few are listed", () => {
   assert.equal(t.locks.length, 24);
 });
 
+test("each kind of key has its own first opening, and none when that part is permanent", () => {
+  const wallet = [lock({ unlockTime: NOW + 40n * DAY }), lock({ unlockTime: NOW + 20n * DAY }), lock({ unlockTime: NOW + DAY })];
+  const quantum = [lock({ unlockTime: NOW + 90n * DAY, pq: {} } as Partial<LockLike>)];
+  assert.deepEqual(tally([quantum, wallet], SUPPLY, NOW, 12).opens, { quantum: NOW + 90n * DAY, wallet: NOW + 20n * DAY });
+  assert.equal(tally([[lock({ permanent: true, pq: {} } as Partial<LockLike>)], wallet], SUPPLY, NOW, 12).opens.quantum, null);
+});
+
 test("supply in a lock that opens this week is never called free to move", () => {
   const j = judge([lock({ amount: 1000n, unlockTime: NOW + DAY })], SUPPLY, NOW);
   assert.equal(j.percent, 0);
-  const rest = supplyParts(0, j.percent).at(-1)!;
+  const rest = supplyParts(0, j.percent, null).at(-1)!;
   assert.equal(rest[1], 100);
+  assert.equal(supplyParts(11.25, 20, null).at(-1)![1].toFixed(1), "68.7");
+  assert.equal(supplyParts(11.25, 20, { percent: 3.18, wallets: 1 }).at(-1)![1].toFixed(1), "65.5");
+  // two wallets added up are never called one
+  assert.match(supplyParts(2, 20, { percent: 6.18, wallets: 2 })[2][0], /2 locking wallets/);
   assert.doesNotMatch(rest[0], /free|unlocked|move/i);
+});
+
+test("only wallets behind locks that count are looked at, each once", () => {
+  const by = (wallet: string, o: Partial<LockLike> = {}) => ({ ...lock(o), by: wallet });
+  assert.deepEqual(walletsBehind([by("a"), by("a"), by("b", { released: true }), by("c", { unlockTime: NOW + DAY }), by("d", { permanent: true })], NOW), ["a", "d"]);
 });
 
 test("a PinkLock lock that opens in steps keeps counting for what later steps release", () => {

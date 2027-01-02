@@ -1,7 +1,8 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { fmtLeftShort } from "./format";
+import { fmtWhen, localWhen } from "../lock/[id]/when";
+import { fmtLeft, fmtLeftShort } from "./format";
 
 const tick = (f: () => void) => {
   const t = setInterval(f, 1000);
@@ -18,24 +19,31 @@ export function TimeLeft({ until }: { until: number }) {
   return <span className={left < 7 * 86400 ? "text-warn" : undefined}>{left <= 0 ? "Open now" : fmtLeftShort(left)}</span>;
 }
 
-/** Days, hours, minutes and seconds, each in its own cell. */
+/** "28 days 20 hours", the largest way a page says how long is left. */
 export function Countdown({ until }: { until: number }) {
   const now = useNow();
-  const left = Math.max(0, until - now);
-  const parts: [string, number][] = [
-    ["days", Math.floor(left / 86400)],
-    ["hrs", Math.floor((left % 86400) / 3600)],
-    ["min", Math.floor((left % 3600) / 60)],
-    ["sec", left % 60],
-  ];
   return (
-    <div role="timer" aria-live="off" aria-label={now ? `${parts[0][1]} days ${parts[1][1]} hours ${parts[2][1]} minutes ${parts[3][1]} seconds left` : "Time left"} className="grid max-w-sm grid-cols-4 gap-2">
-      {parts.map(([unit, n]) => (
-        <span key={unit} aria-hidden="true" className="rounded-control bg-raised py-2 text-center">
-          <span className="block text-2xl leading-7 font-bold">{now ? String(n).padStart(2, "0") : "--"}</span>
-          <span className="block text-[13px] leading-4 text-ink-2">{unit}</span>
-        </span>
-      ))}
-    </div>
+    <p role="timer" aria-live="off" className="text-2xl leading-8 font-bold tracking-[-0.01em]">
+      {now ? fmtLeft(until - now) : <span className="inline-block h-6 w-44 rounded bg-raised align-middle" />}
+    </p>
+  );
+}
+
+/** The moment a lock opens, with its zone, and on the visitor's clock when that differs. Only for what renders in the browser: a server has no local time. */
+export function When({ at }: { at: number }) {
+  const local = localWhen(at);
+  // a narrow screen may wrap between date and time, never inside either
+  const [date, time] = fmtWhen(at).split(", ");
+  const [localDate, localTime] = local?.split(", ") ?? [];
+  return (
+    <>
+      <span className="whitespace-nowrap">{date},</span> <span className="whitespace-nowrap">{time}</span>
+      {local && (
+        <>
+          {" "}
+          <span className="whitespace-nowrap">({localDate},</span> <span className="whitespace-nowrap">{localTime}</span> <span className="whitespace-nowrap">your time)</span>
+        </>
+      )}
+    </>
   );
 }

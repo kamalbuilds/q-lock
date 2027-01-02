@@ -7,13 +7,13 @@ import { diagnoseAddress, shortAddress } from "./address";
 import { fmtPercent, fmtUsd } from "./format";
 import { TokenIcon } from "./token-icon";
 
-type Hit = { address: string; symbol: string; name: string; liquidityUsd: number | null; lockedPercent: number | null };
+type Hit = { address: string; symbol: string; name: string; liquidityUsd: number | null; /** 0 when no lock that counts was found, null when a locker did not answer */ lockedPercent: number | null };
 
 /** Reads like a ticker or a name rather than an address or a link. */
 const isTicker = (s: string) => s.length >= 2 && s.length <= 40 && !/^0x[0-9a-f]{6}/i.test(s) && !/[/:]/.test(s);
 
 /** One field for an address, an OKX link or a ticker. Suggestions come from the board and from pools on X Layer. */
-export function ScanForm({ compact = false }: { compact?: boolean }) {
+export function ScanForm({ big = false }: { big?: boolean }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
@@ -32,11 +32,12 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
     const t = setTimeout(async () => {
       try {
         const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: ac.signal });
+        if (!r.ok) throw new Error(String(r.status));
         const { tokens } = (await r.json()) as { tokens: Hit[] };
         setFound({ q, hits: tokens });
         setActive(-1);
       } catch {
-        if (!ac.signal.aborted) setFound({ q, hits: [] });
+        if (!ac.signal.aborted) setError("The token list did not answer. Paste the coin's 0x address, that always works.");
       }
     }, 220);
     return () => {
@@ -45,6 +46,17 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
     };
   }, [q, searching]);
   const hits = searching && found?.q === q ? found.hits : null;
+
+  // "/" jumps to the search, as on the sites traders come from
+  useEffect(() => {
+    const jump = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea, select, [contenteditable]")) return;
+      e.preventDefault();
+      input.current?.focus();
+    };
+    document.addEventListener("keydown", jump);
+    return () => document.removeEventListener("keydown", jump);
+  }, []);
 
   function visit(address: string) {
     setError(null);
@@ -88,18 +100,20 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
       method="get"
       role="search"
       noValidate
-      className="relative"
+      className={`relative ${list || error ? "z-20" : ""}`}
       onSubmit={(e) => {
         e.preventDefault();
         go(text);
       }}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
     >
+      {/* the page behind steps back while results lie over it */}
+      {list && <div aria-hidden="true" className="fade pointer-events-none fixed inset-0 -z-1 bg-ground/80" />}
       <label htmlFor={id} className="sr-only">
         Token address or ticker on X Layer
       </label>
       <div className="relative">
-        <MagnifyingGlass size={compact ? 18 : 22} className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
+        <MagnifyingGlass size={big ? 20 : 16} className={`pointer-events-none absolute top-1/2 ${big ? "left-4" : "left-3"} -translate-y-1/2 text-ink-3`} aria-hidden="true" />
         <input
           ref={input}
           id={id}
@@ -111,7 +125,7 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
           aria-controls={`${id}-list`}
           aria-autocomplete="list"
           aria-activedescendant={list && active >= 0 ? `${id}-${active}` : undefined}
-          placeholder="Ticker or 0x address"
+          placeholder={big ? "Ticker or 0x address" : "Ticker or 0x..."}
           autoComplete="off"
           autoCapitalize="off"
           autoCorrect="off"
@@ -131,26 +145,36 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
             if (!hits?.length || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
             e.preventDefault();
             setOpen(true);
-            setActive((a) => (e.key === "ArrowDown" ? (a + 1) % hits.length : (a <= 0 ? hits.length : a) - 1));
+            const next = e.key === "ArrowDown" ? (active + 1) % hits.length : (active <= 0 ? hits.length : active) - 1;
+            setActive(next);
+            document.getElementById(`${id}-${next}`)?.scrollIntoView({ block: "nearest" });
           }}
-          className={`field ${compact ? "!min-h-11 pr-22 pl-11 text-base md:text-base" : "!min-h-16 pr-34 pl-12 text-base sm:pr-44 sm:pl-13 "}`}
+          className={big ? "field !min-h-13 !bg-raised !pr-28 !pl-11 text-ellipsis md:!min-h-14 md:!text-lg" : "field !min-h-11 !border-transparent !bg-raised !pr-11 !pl-9 max-sm:!text-base sm:text-sm md:!min-h-9 lg:!pr-18"}
         />
-        <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1.5">
-          {!text && (
-            <button type="button" onClick={paste} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control bg-raised px-3 text-sm font-semibold text-ink-2 hover:text-ink ${compact ? "hit h-8" : "h-12"}`}>
-              <ClipboardText size={16} aria-hidden="true" /> <span className={compact ? "" : "max-sm:sr-only"}>Paste</span>
+        <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-2">
+          {big ? (
+            <button type={text ? "submit" : "button"} onClick={text ? undefined : paste} disabled={pending} data-busy={pending} className="btn btn-primary !min-h-9 md:!min-h-10">
+              {text ? "Check" : "Paste"}
             </button>
-          )}
-          {(!compact || text) && (
-            <button type="submit" disabled={pending} data-busy={pending} className={`btn btn-primary ${compact ? "hit !min-h-8 !px-3" : "!min-h-[52px] max-sm:!px-4"}`}>
-              {compact ? <ArrowRight size={16} weight="bold" aria-label="Check token" /> : pending ? "Checking" : "Check"}
+          ) : text ? (
+            <button type="submit" disabled={pending} data-busy={pending} className="icon-btn" aria-label="Check token">
+              <ArrowRight size={16} weight="bold" aria-hidden="true" />
             </button>
+          ) : (
+            <>
+              <button type="button" onClick={paste} className="icon-btn" aria-label="Paste an address">
+                <ClipboardText size={16} aria-hidden="true" />
+              </button>
+              <kbd aria-hidden="true" className="chip font-sans text-ink-3 ring-1 ring-line-strong max-lg:hidden">
+                /
+              </kbd>
+            </>
           )}
         </div>
       </div>
       {list && (
-        <div className="fade absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-panel border border-line-strong bg-raised shadow-[0_12px_32px_rgb(0_0_0/0.45)]">
-          <ul id={`${id}-list`} role="listbox" aria-label="Matching tokens" className="max-h-96 overflow-y-auto p-1.5">
+        <div className={`fade absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-panel border border-line-strong bg-raised shadow-[0_12px_32px_rgb(0_0_0/0.45)] ${big ? "" : "max-md:fixed max-md:inset-x-4 max-md:top-14"}`}>
+          <ul id={`${id}-list`} role="listbox" aria-label="Matching tokens" className="max-h-96 overflow-y-auto p-2">
             {hits?.map((t, i) => (
               <li
                 key={t.address}
@@ -161,27 +185,30 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => visit(t.address)}
                 onMouseMove={() => setActive(i)}
-                className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-control px-2.5 ${i === active ? "bg-line" : ""}`}
+                className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-control px-2 ${i === active ? "bg-line ring-1 ring-ice ring-inset" : ""}`}
               >
                 <TokenIcon address={t.address} symbol={t.symbol} size={36} />
                 <span className="min-w-0 flex-1 leading-5">
                   <span className="block truncate font-semibold">{t.symbol || t.name}</span>
                   <span className="block truncate font-mono text-xs text-ink-2">{shortAddress(t.address)}</span>
                 </span>
-                <span className="text-right text-[13px] leading-5">
-                  <span className="block font-semibold">{t.lockedPercent !== null ? `${fmtPercent(t.lockedPercent)} locked` : ""}</span>
+                <span className="text-right text-xs leading-5">
+                  <span className={`block font-semibold ${t.lockedPercent === 0 ? "text-down" : ""}`}>{t.lockedPercent === null ? "" : t.lockedPercent === 0 ? "No lock found" : `${fmtPercent(t.lockedPercent)} locked`}</span>
                   <span className="block text-ink-2">{fmtUsd(t.liquidityUsd)} liquidity</span>
                 </span>
               </li>
             ))}
           </ul>
-          {!hits && <p className="px-4 pb-4 text-sm text-ink-2">Searching X Layer</p>}
-          {hits?.length === 0 && <p className="px-4 pb-4 text-sm leading-5 text-ink-2">No token called &quot;{q}&quot; trades on X Layer. Paste its 0x address to check it anyway.</p>}
+          {!hits && <p aria-hidden="true" className="px-4 pb-4 text-sm text-ink-2">Searching X Layer</p>}
+          {hits?.length === 0 && <p aria-hidden="true" className="px-4 pb-4 text-sm leading-5 text-ink-2">No token called &quot;{q}&quot; trades on X Layer. Paste its 0x address to check it anyway.</p>}
         </div>
       )}
-      <div aria-live="polite" className={compact ? "md:absolute md:inset-x-0 md:top-full md:z-30" : ""}>
+      <p aria-live="polite" className="sr-only">
+        {list && (!hits ? "Searching X Layer" : hits.length ? `${hits.length} ${hits.length === 1 ? "token" : "tokens"} found` : `No token called "${q}" trades on X Layer. Paste its address to check it anyway.`)}
+      </p>
+      <div aria-live="polite" className={`absolute inset-x-0 top-full z-30 ${big ? "" : "max-md:fixed max-md:inset-x-4 max-md:top-14"}`}>
         {error && (
-          <p id={`${id}-err`} className={`mt-2 text-sm leading-5 text-down ${compact ? "md:rounded-control md:border md:border-line-strong md:bg-raised md:p-3" : ""}`}>
+          <p id={`${id}-err`} className="mt-2 rounded-control border border-line-strong bg-raised p-3 text-sm leading-5 text-down">
             {error}
           </p>
         )}

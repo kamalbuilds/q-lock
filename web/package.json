@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test test/*.test.ts app/components/*.test.ts",
+    "test": "node --test test/*.test.ts app/components/*.test.ts app/lock/*.test.ts",
     "test:vault": "node --test test/vault/*.test.ts"
   },
   "dependencies": {
@@ -25,6 +25,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
+    "react-test-renderer": "19.3.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }

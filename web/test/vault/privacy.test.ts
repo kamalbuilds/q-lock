@@ -46,7 +46,7 @@ test("running every secret-handling path makes no network call, console output o
     for (const bad of [() => openKeyFile(body, "wrong"), () => openKeyFile(body.replace(/"ciphertext":"([0-9a-f])/, (_m, c) => `"ciphertext":"${c === "0" ? "1" : "0"}`), "correct horse battery staple"), () => openKeyFile("{}", "x")]) {
       await bad().then(() => errors.push("opened"), (e: Error) => errors.push(e.message));
     }
-    await buildProof(seeds, ("0x" + "ab".repeat(32)) as `0x${string}`, { slh: true });
+    await buildProof(seeds, ("0x" + "ab".repeat(32)) as `0x${string}`);
     assert.ok(!errors.some((m) => m.includes(secret.slice(2, 22))), "a seed appears in an error message");
     assert.ok(!errors.includes("opened"));
     assert.ok(errors.every((m) => m.length > 10), "errors must be readable sentences");

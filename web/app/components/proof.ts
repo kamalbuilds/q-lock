@@ -21,6 +21,9 @@ export type LockLike = { amount: bigint; unlockTime: bigint; permanent: boolean;
 
 const DAY = 86_400n;
 
+/** The wallets behind the locks that count, each once. What they hold outside the lock is free to sell. */
+export const walletsBehind = <T extends LockLike & { by: string }>(locks: T[], now: bigint): T["by"][] => [...new Set(locks.filter((l) => skipReason(l, now) === null).map((l) => l.by))];
+
 export const percentOf = (amount: bigint, supply: bigint): number => (supply === 0n ? 0 : Math.min(100, Number((amount * 1_000_000n) / supply) / 10_000));
 
 /** Why a lock is left out of the totals, in plain words. Null means it counts. */
@@ -78,19 +81,31 @@ export function pinkLike(r: PinkTerms, now: bigint): LockLike {
 /** Totals over every lock of every source. The page lists at most shown per source, which must never change the totals. */
 export function tally<T extends LockLike & { pq?: unknown }>(sources: T[][], supply: bigint, now: bigint, shown: number) {
   const all = sources.flat();
+  const quantum = judge(all.filter((l) => l.pq), supply, now);
   return {
     judgement: judge(all, supply, now),
-    quantumPercent: judge(all.filter((l) => l.pq), supply, now).percent,
+    quantumPercent: quantum.percent,
+    opens: { quantum: quantum.nearest, wallet: judge(all.filter((l) => !l.pq), supply, now).nearest },
     locks: sources.flatMap((s) => s.slice(0, shown)),
     skipped: all.filter((l) => skipReason(l, now) !== null).length,
   };
 }
 
-/** The supply bar in words. The last part is not "free": locks about to open are left out of the count but still shut. */
-export const supplyParts = (quantum: number, wallet: number): [string, number][] => [
+/** As printed: two decimals under 10%, one from there. */
+const printed = (n: number) => Number(n.toFixed(n < 10 ? 2 : 1));
+
+/** What the wallets behind a coin's locks hold outside them, in percent of supply, added up. */
+export type Held = { percent: number; wallets: number };
+
+/** The wallets a share was read from. No page may call it the dev's: a dev can hold more in a wallet nobody reads. */
+export const lockingWallets = (n: number) => (n > 1 ? `${n} locking wallets` : "locking wallet");
+
+/** The supply bar in words, adding up to 100 as printed. held is null when it was not read. */
+export const supplyParts = (quantum: number, wallet: number, held: Held | null): [string, number][] => [
   ["Post-quantum key", quantum],
   ["Wallet key", wallet],
-  ["Not counted as locked", Math.max(0, 100 - quantum - wallet)],
+  [held && held.wallets > 1 ? `${lockingWallets(held.wallets)}, not locked` : "Locking wallet, not locked", held?.percent ?? 0],
+  [held === null ? "Not counted as locked" : "Everything else", Math.max(0, 100 - printed(quantum) - printed(wallet) - printed(held?.percent ?? 0))],
 ];
 
 /** The shackle's position for a share of supply. */

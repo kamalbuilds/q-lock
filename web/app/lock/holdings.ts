@@ -1,5 +1,5 @@
 import { erc20Abi, formatUnits, getAddress, parseAbi, type Address } from "viem";
-import { answered } from "@/lib/rpc";
+import { answered, askEach } from "@/lib/rpc";
 import { NFT_MANAGERS } from "@/lib/vault/config";
 import { publicClient } from "./wallet";
 
@@ -7,8 +7,8 @@ export type Token = { address: Address; symbol: string; decimals: number; balanc
 
 /** What this wallet holds among the given tokens, read in one call from X Layer. */
 export async function readHoldings(account: Address, tokens: Address[]): Promise<Token[]> {
-  const res = answered(await publicClient.multicall({
-    allowFailure: true,
+  const res = answered(await askEach(publicClient, {
+    per: 4,
     contracts: tokens.flatMap((address) => [
       { address, abi: erc20Abi, functionName: "balanceOf", args: [account] } as const,
       { address, abi: erc20Abi, functionName: "symbol" } as const,
@@ -36,13 +36,6 @@ const v3Abi = parseAbi([
 export type Side = { address: Address; symbol: string };
 export type Position = { tokenId: bigint; fee: number; pair: [Side, Side] };
 
-/** The two tokens inside one V3 position, whoever owns it now. */
-export async function readV3Pair(tokenId: bigint): Promise<[Side, Side]> {
-  const p = await publicClient.readContract({ address: NFT_MANAGERS.uniswapV3, abi: v3Abi, functionName: "positions", args: [tokenId] });
-  const side = async (raw: Address): Promise<Side> => ({ address: getAddress(raw), symbol: await publicClient.readContract({ address: raw, abi: erc20Abi, functionName: "symbol" }) });
-  return Promise.all([side(p[2]), side(p[3])]);
-}
-
 /** The wallet's Uniswap V3 positions, newest first, that still hold liquidity. V4 keeps no list per owner, so those are entered by number. */
 export async function readV3Positions(account: Address): Promise<Position[]> {
   const nft = { address: NFT_MANAGERS.uniswapV3, abi: v3Abi } as const;
@@ -53,7 +46,7 @@ export async function readV3Positions(account: Address): Promise<Position[]> {
   const infos = await publicClient.multicall({ allowFailure: false, contracts: ids.map((id) => ({ ...nft, functionName: "positions", args: [id] }) as const) });
   const open = infos.flatMap((p, i) => (p[7] > 0n ? [{ tokenId: ids[i], token0: getAddress(p[2]), token1: getAddress(p[3]), fee: p[4] }] : []));
   const tokens = [...new Set(open.flatMap((p) => [p.token0, p.token1]))];
-  const symbols = await publicClient.multicall({ allowFailure: true, contracts: tokens.map((address) => ({ address, abi: erc20Abi, functionName: "symbol" }) as const) });
+  const symbols = await askEach(publicClient, { contracts: tokens.map((address) => ({ address, abi: erc20Abi, functionName: "symbol" }) as const) });
   const sides = new Map(tokens.map((address, i): [Address, Side] => [address, { address, symbol: symbols[i].result ?? address.slice(0, 6) }]));
   return open.map((p) => ({ tokenId: p.tokenId, fee: p.fee, pair: [sides.get(p.token0)!, sides.get(p.token1)!] }));
 }

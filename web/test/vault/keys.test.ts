@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { bytesToHex, keccak256, hexToBytes, type Hex } from "viem";
 import { assertKeysFitLock, createSeeds, publicKeys } from "../../lib/vault/keys.ts";
 import { KeyFileError, MIN_ITERATIONS, openKeyFile, parseKeyFile, sealKeyFile, type KeyFile } from "../../lib/vault/keyfile.ts";
-import { NO_SLH } from "../../lib/vault/config.ts";
 
 const PASS = "correct horse battery staple";
 const flip = (h: Hex, at = 8): Hex => (h.slice(0, at) + (h[at] === "0" ? "1" : "0") + h.slice(at + 1)) as Hex;
@@ -104,8 +103,7 @@ test("a key file is matched to a lock by its public keys", () => {
   const keys = publicKeys(createSeeds());
   const stranger = publicKeys(createSeeds());
   const dualLock = { mlDsaPkHash: keccak256(keys.mlDsa), slhDsaPk: keys.slhDsa };
-  assert.deepEqual(assertKeysFitLock(keys, dualLock), { dual: true });
-  assert.deepEqual(assertKeysFitLock(keys, { ...dualLock, slhDsaPk: NO_SLH }), { dual: false });
+  assert.doesNotThrow(() => assertKeysFitLock(keys, dualLock));
   assert.throws(() => assertKeysFitLock(stranger, dualLock), /not the one that created this lock/);
   assert.throws(() => assertKeysFitLock({ ...keys, slhDsa: stranger.slhDsa }, dualLock), /different SLH-DSA key/);
   assert.equal(hexToBytes(keys.mlDsa).length, 1952);

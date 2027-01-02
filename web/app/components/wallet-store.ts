@@ -108,7 +108,9 @@ export async function ensureXLayer(p: EIP1193Provider) {
   try {
     await p.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
   } catch (e) {
-    if ((e as { code?: number }).code !== 4902) throw e;
+    // some wallets put "unknown chain" a level down
+    const code = (e as { code?: number }).code;
+    if (code !== 4902 && (e as { data?: { originalError?: { code?: number } } }).data?.originalError?.code !== 4902) throw e;
     await p.request({
       method: "wallet_addEthereumChain",
       params: [{ chainId, chainName: "X Layer", nativeCurrency: { name: "OKB", symbol: "OKB", decimals: 18 }, rpcUrls: ["https://rpc.xlayer.tech"], blockExplorerUrls: ["https://www.oklink.com/x-layer"] }],
