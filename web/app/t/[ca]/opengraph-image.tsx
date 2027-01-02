@@ -1,108 +1,60 @@
-import { ImageResponse } from "next/og";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { connection } from "next/server";
 import { ScanError, scanToken } from "@/lib/scan";
 import { diagnoseAddress, shortAddress } from "../../components/address";
-import { fmtAmount, fmtDate, fmtPercent } from "../../components/format";
-import { TONE, wordOf } from "../../components/lock-status";
-import { Padlock } from "../../components/padlock";
-import { isoOf } from "../../components/proof";
-import { OPENS_WITH, readProof } from "../../components/vault-data";
+import { fmtDate, fmtPercent } from "../../components/format";
+import { logoData, MUTED, OG, OgLock, ogImage } from "../../components/og";
+import { isoOf, kindOf, nowSec } from "../../components/proof";
+import { TONE, type LockKind } from "../../components/token-icon";
+import { readProof } from "../../components/vault-data";
 
 export const alt = "Q-Lock proof for an X Layer token";
-export const size = { width: 1200, height: 630 };
+export const size = OG;
 export const contentType = "image/png";
 
-const GROUND = "#09090b";
-const INK = "#fafafa";
-const MUTED = "#a1a1aa";
+const SITE = new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://qlock-xlayer.vercel.app").host;
 
-const fonts = () =>
-  Promise.all(["BarlowCondensed-Bold.ttf", "IBMPlexMono-Medium.ttf"].map((f) => readFile(join(process.cwd(), "app/components/fonts", f)))).then(([display, mono]) => [
-    { name: "Barlow", data: display, weight: 700 as const, style: "normal" as const },
-    { name: "Plex Mono", data: mono, weight: 500 as const, style: "normal" as const },
-  ]);
+const Plain = ({ title, line }: { title: string; line: string }) => (
+  <div style={{ display: "flex", flexDirection: "column" }}>
+    <div style={{ display: "flex", fontSize: 92, fontWeight: 800, letterSpacing: -3 }}>{title}</div>
+    <div style={{ display: "flex", fontSize: 34, color: MUTED, marginTop: 16 }}>{line}</div>
+  </div>
+);
 
 export default async function Image({ params }: { params: Promise<{ ca: string }> }) {
   await connection();
-  const raw = decodeURIComponent((await params).ca);
-  const d = diagnoseAddress(raw);
-  let body;
-  if (!d.ok) body = <Plain title="Not an address" line={d.message} />;
-  else {
-    try {
-      const scan = await scanToken(d.address);
-      const now = BigInt(Math.floor(Date.now() / 1000));
-      const proof = await readProof(scan, now);
-      const { status } = proof;
-      const tone = TONE[status.state];
-      const counted = proof.locks.filter((l) => !l.skip);
-      const first = counted[0];
-      const j = proof.judgement;
-      const lines: [string, string][] = [];
-      if (j && j.locked > 0n && scan.decimals.value !== null) {
-        lines.push(["Locked", `${fmtAmount(j.locked, scan.decimals.value)} ${scan.symbol.value ?? ""}`.trim()]);
-        lines.push(["Unlocks", j.nearest === null ? "Never" : fmtDate(isoOf(j.nearest))]);
-        if (first) lines.push(["Opens with", OPENS_WITH[first.locker]]);
-        if (first?.pq) lines.push(["Key fingerprint", `${first.pq.hash.slice(0, 18)}...${first.pq.hash.slice(-8)}`]);
-      } else lines.push(["Contract", shortAddress(scan.address)]);
-      const headline = j && j.locked > 0n ? fmtPercent(j.percent) : null;
-      body = (
-        <div style={{ display: "flex", width: "100%", height: "100%", padding: 56 }}>
-          <div style={{ display: "flex", flexDirection: "column", flex: 1, justifyContent: "space-between" }}>
-            <Mark />
-            <div style={{ display: "flex", flexDirection: "column" }}>
-              <div style={{ display: "flex", fontFamily: "Barlow", fontWeight: 700, fontSize: 132, lineHeight: 1, color: INK }}>{scan.symbol.value ?? shortAddress(scan.address)}</div>
-              <div style={{ display: "flex", fontSize: 30, color: MUTED, marginTop: 8 }}>{scan.name.value ?? "Unnamed token"} · {shortAddress(scan.address)}</div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {lines.map(([k, v]) => (
-                <div key={k} style={{ display: "flex", alignItems: "baseline", gap: 16 }}>
-                  <div style={{ display: "flex", width: 190, fontSize: 22, color: MUTED, textTransform: "uppercase", letterSpacing: 2 }}>{k}</div>
-                  <div style={{ display: "flex", fontFamily: "Plex Mono", fontWeight: 500, fontSize: 28, color: INK }}>{v}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", width: 420, marginLeft: 40, padding: 36, borderRadius: 20, border: `2px solid ${tone}`, background: GROUND }}>
-            <Padlock state={status.state} size={150} tone={tone} forImage ground={GROUND} />
-            <div style={{ display: "flex", flexDirection: "column" }}>
-              <div style={{ display: "flex", fontFamily: "Barlow", fontWeight: 700, fontSize: 84, lineHeight: 0.95, color: tone, textTransform: "uppercase" }}>{wordOf(status)}</div>
-              {headline && <div style={{ display: "flex", fontFamily: "Barlow", fontWeight: 700, fontSize: 52, color: INK, marginTop: 10 }}>{headline} of supply</div>}
-            </div>
-          </div>
+  const d = diagnoseAddress(decodeURIComponent((await params).ca));
+  if (!d.ok) return ogImage(<Plain title="Not an address" line={d.message} />, SITE);
+  const scan = await scanToken(d.address).catch((e) => {
+    if (e instanceof ScanError) return e;
+    throw e;
+  });
+  if (scan instanceof ScanError)
+    return ogImage(<Plain title="No token here" line={scan.code === "not_a_contract" ? "Nothing is deployed at this address on X Layer." : "This contract does not answer as a token."} />, SITE);
+  const [proof, logo] = await Promise.all([readProof(scan, nowSec()), logoData(scan.address)]);
+  const { status, judgement } = proof;
+  const percent = judgement?.percent ?? 0;
+  const quantum = proof.quantumPercent;
+  const kind: LockKind = status.state === "unavailable" ? "unknown" : kindOf(percent, quantum);
+  const symbol = scan.symbol.value ?? shortAddress(scan.address);
+  const locked = status.state === "locked" || status.state === "partly_locked";
+  const head = locked ? `${fmtPercent(percent)} locked` : status.state === "unavailable" ? "Lock unknown" : status.state === "not_locked" && status.note ? "Under 1% locked" : "No lock found";
+  const until = !locked ? null : judgement!.nearest === null ? "For good" : `Until ${fmtDate(isoOf(judgement!.nearest))}`;
+  const line = status.state === "unavailable" ? "Lock records could not be read right now" : !locked ? "Nothing that counts stops the dev from selling" : quantum > 0 && quantum < percent ? "Part post-quantum key, part wallet key" : kind === "quantum" ? "Only a post-quantum key opens it" : "Opens with the owner's wallet key";
+  return ogImage(
+    <div style={{ display: "flex", width: "100%", alignItems: "center", gap: 72 }}>
+      <OgLock logo={logo} letters={[...symbol].slice(0, 2).join("").toUpperCase()} kind={kind} state={status.state} size={262} />
+      <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+        <div style={{ display: "flex", fontSize: 46, fontWeight: 800, color: MUTED, letterSpacing: -1 }}>${symbol.slice(0, 16)}</div>
+        <div style={{ display: "flex", fontSize: head.length > 13 ? 84 : 108, fontWeight: 800, letterSpacing: -4, lineHeight: 1.05, color: TONE[kind] }}>{head}</div>
+        {until && <div style={{ display: "flex", fontSize: 42, marginTop: 8 }}>{until}</div>}
+        <div style={{ display: "flex", width: "100%", height: 22, borderRadius: 7, overflow: "hidden", background: "#1d2126", marginTop: 30 }}>
+          <div style={{ display: "flex", width: `${quantum}%`, height: 22, background: TONE.quantum }} />
+          <div style={{ display: "flex", width: `${percent - quantum}%`, height: 22, background: TONE.wallet }} />
         </div>
-      );
-    } catch (e) {
-      if (!(e instanceof ScanError)) throw e;
-      body = <Plain title="No token here" line={e.code === "not_a_contract" ? "Nothing is deployed at this address on X Layer." : "This contract does not answer as a token."} />;
-    }
-  }
-  return new ImageResponse(
-    <div style={{ display: "flex", width: "100%", height: "100%", background: GROUND, color: INK, fontFamily: "Plex Mono" }}>{body}</div>,
-    { ...size, fonts: await fonts() },
-  );
-}
-
-function Mark() {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-      <Padlock state="locked" size={34} tone={INK} forImage ground={GROUND} />
-      <div style={{ display: "flex", fontFamily: "Barlow", fontWeight: 700, fontSize: 38, letterSpacing: 4, color: INK }}>Q-LOCK</div>
-    </div>
-  );
-}
-
-function Plain({ title, line }: { title: string; line: string }) {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", width: "100%", padding: 56 }}>
-      <Mark />
-      <div style={{ display: "flex", flexDirection: "column" }}>
-        <div style={{ display: "flex", fontFamily: "Barlow", fontWeight: 700, fontSize: 110, color: INK, textTransform: "uppercase" }}>{title}</div>
-        <div style={{ display: "flex", fontSize: 30, color: MUTED, marginTop: 12 }}>{line}</div>
+        <div style={{ display: "flex", fontSize: 30, color: kind === "quantum" ? TONE.quantum : MUTED, marginTop: 22 }}>{line}</div>
+        <div style={{ display: "flex", fontFamily: "Plex Mono", fontWeight: 500, fontSize: 22, color: MUTED, marginTop: 12 }}>{shortAddress(scan.address)} on X Layer</div>
       </div>
-      <div style={{ display: "flex", fontSize: 22, color: MUTED }}>Locked supply on X Layer</div>
-    </div>
+    </div>,
+    SITE,
   );
 }

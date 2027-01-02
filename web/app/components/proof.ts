@@ -1,4 +1,12 @@
-import type { LockStatus } from "./lock-status";
+import type { PinkRecord } from "../../lib/pinklock.ts";
+
+export type LockState = "locked" | "partly_locked" | "not_locked" | "unavailable";
+
+/** What the lockers say about a token. Pages render whatever they are given and never invent a lock. */
+export type LockStatus =
+  | { state: "locked" | "partly_locked"; lockedPercent: number; unlocksAt: string | null }
+  | { state: "not_locked"; note?: string }
+  | { state: "unavailable"; reason: string };
 
 /** Below this share of supply a token's locks are dust: anyone can lock a few tokens, so it must not read as a commitment. */
 export const MIN_PERCENT = 1;
@@ -41,14 +49,66 @@ export function judge(locks: LockLike[], supply: bigint, now: bigint): Judgement
   const percent = percentOf(locked, supply);
   const dated = live.filter((l) => !l.permanent).map((l) => l.unlockTime);
   const nearest = dated.length ? dated.reduce((a, b) => (b < a ? b : a)) : null;
-  const state = percent >= FULL_PERCENT ? "locked" : percent >= MIN_PERCENT ? "partly_locked" : "not_locked";
-  return { state, percent, locked, nearest, counted: live.length };
+  return { state: stateOf(percent), percent, locked, nearest, counted: live.length };
 }
 
-export const isoOf = (sec: bigint) => new Date(Number(sec) * 1000).toISOString();
+type PinkTerms = Pick<PinkRecord, "amount" | "unlockedAmount" | "tgeDate" | "tgeBps" | "cycle" | "cycleBps">;
 
-/** The plate's input. A not-locked token with some dust says so instead of "no lock found". */
-export function toStatus(j: Judgement): LockStatus {
+/** PinkLock opens this one in steps rather than all at once. */
+export const inSteps = (r: Pick<PinkRecord, "tgeBps" | "cycle" | "cycleBps">) => r.cycle > 0n && r.cycleBps > 0n && r.tgeBps < 10_000n;
+
+/**
+ * A PinkLock record as a lock. One that opens in steps holds what no step before the cutoff releases, whether or not
+ * the owner has taken the released part, and its date is the first step after that.
+ */
+export function pinkLike(r: PinkTerms, now: bigint): LockLike {
+  const left = r.amount - r.unlockedAmount;
+  const like = { amount: left, unlockTime: r.tgeDate, permanent: false, released: left <= 0n, counted: true };
+  const cutoff = now + BigInt(MIN_DAYS) * DAY;
+  if (like.released || !inSteps(r) || r.tgeDate >= cutoff) return like;
+  const steps = (cutoff - 1n - r.tgeDate) / r.cycle;
+  const openBps = r.tgeBps + steps * r.cycleBps;
+  const needed = (10_000n - r.tgeBps + r.cycleBps - 1n) / r.cycleBps;
+  if (openBps >= 10_000n) return { ...like, unlockTime: r.tgeDate + needed * r.cycle };
+  // PinkLock rounds the first release and each step down on their own
+  const held = r.amount - (r.amount * r.tgeBps) / 10_000n - steps * ((r.amount * r.cycleBps) / 10_000n);
+  return { ...like, amount: held < left ? held : left, unlockTime: r.tgeDate + (steps + 1n) * r.cycle };
+}
+
+/** Totals over every lock of every source. The page lists at most shown per source, which must never change the totals. */
+export function tally<T extends LockLike & { pq?: unknown }>(sources: T[][], supply: bigint, now: bigint, shown: number) {
+  const all = sources.flat();
+  return {
+    judgement: judge(all, supply, now),
+    quantumPercent: judge(all.filter((l) => l.pq), supply, now).percent,
+    locks: sources.flatMap((s) => s.slice(0, shown)),
+    skipped: all.filter((l) => skipReason(l, now) !== null).length,
+  };
+}
+
+/** The supply bar in words. The last part is not "free": locks about to open are left out of the count but still shut. */
+export const supplyParts = (quantum: number, wallet: number): [string, number][] => [
+  ["Post-quantum key", quantum],
+  ["Wallet key", wallet],
+  ["Not counted as locked", Math.max(0, 100 - quantum - wallet)],
+];
+
+/** The shackle's position for a share of supply. */
+export const stateOf = (percent: number): Judgement["state"] => (percent >= FULL_PERCENT ? "locked" : percent >= MIN_PERCENT ? "partly_locked" : "not_locked");
+
+/** Which key guards most of what is locked. */
+export const kindOf = (percent: number, quantum: number): "quantum" | "wallet" | "none" => (percent < MIN_PERCENT ? "none" : quantum * 2 >= percent ? "quantum" : "wallet");
+
+/** The last second a Date can hold. PinkLock takes any number as a date, and a date past this one would throw. */
+const LAST_SEC = 8_640_000_000_000;
+export const isoOf = (sec: bigint) => new Date(Math.min(Number(sec), LAST_SEC) * 1000).toISOString();
+
+/**
+ * The plate's input. A not-locked token with some dust says so instead of "no lock found".
+ * missing names a locker that did not answer: "no lock" would then be a guess, so the state is unknown. A share that was found stands as a minimum.
+ */
+export function toStatus(j: Judgement, missing?: string): LockStatus {
+  if (j.state === "not_locked" && missing) return { state: "unavailable", reason: missing };
   if (j.state === "not_locked") return { state: "not_locked", note: j.locked > 0n ? `A lock exists, but it holds ${j.percent < 0.01 ? "under 0.01" : `only ${j.percent.toFixed(2)}`}% of the supply, too little to count.` : undefined };
   return { state: j.state, lockedPercent: j.percent, unlocksAt: j.nearest === null ? null : isoOf(j.nearest) };
 }

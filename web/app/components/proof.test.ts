@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { schedule } from "../../lib/pinklock.ts";
-import { judge, percentOf, skipReason, toStatus, type LockLike } from "./proof.ts";
+import { isoOf, judge, kindOf, percentOf, pinkLike, skipReason, supplyParts, tally, toStatus, type LockLike } from "./proof.ts";
 
 const NOW = 1_800_000_000n;
 const DAY = 86_400n;
@@ -65,4 +65,65 @@ test("PinkLock plain lock opens all at once, vesting lock opens in steps", () =>
   assert.equal((schedule({ tgeDate: 0n, tgeBps: 200n, cycle: 86400n, cycleBps: 200n }) as { fullBy: bigint }).fullBy, 49n * 86400n);
   // uneven split rounds up to one more cycle
   assert.equal((schedule({ tgeDate: 0n, tgeBps: 0n, cycle: 100n, cycleBps: 3000n }) as { fullBy: bigint }).fullBy, 400n);
+});
+
+test("the lock takes the colour of the key that guards most of it", () => {
+  assert.equal(kindOf(20, 0), "wallet");
+  assert.equal(kindOf(20, 10), "quantum");
+  assert.equal(kindOf(20, 9), "wallet");
+  assert.equal(kindOf(0.9, 0.9), "none");
+});
+
+test("totals cover every lock of every source, however few are listed", () => {
+  // the lock that matters is the oldest, behind 300 tiny ones, and one source must not use up the other's places
+  const pink = [...Array.from({ length: 300 }, () => lock({ amount: 0n })), lock({ amount: 600n })];
+  const quantum = [...Array.from({ length: 20 }, () => lock({ amount: 1n, released: true })), lock({ amount: 200n })].map((l) => ({ ...l, pq: {} }));
+  const t = tally<LockLike & { pq?: object }>([quantum, pink], SUPPLY, NOW, 12);
+  assert.equal(t.judgement.percent, 80);
+  assert.equal(t.judgement.counted, 302);
+  assert.equal(t.quantumPercent, 20);
+  assert.equal(t.skipped, 20);
+  assert.equal(t.locks.length, 24);
+});
+
+test("supply in a lock that opens this week is never called free to move", () => {
+  const j = judge([lock({ amount: 1000n, unlockTime: NOW + DAY })], SUPPLY, NOW);
+  assert.equal(j.percent, 0);
+  const rest = supplyParts(0, j.percent).at(-1)!;
+  assert.equal(rest[1], 100);
+  assert.doesNotMatch(rest[0], /free|unlocked|move/i);
+});
+
+test("a PinkLock lock that opens in steps keeps counting for what later steps release", () => {
+  // 20% first, then 10% every 30 days, and nothing withdrawn yet
+  const r = { amount: 1000n, unlockedAmount: 0n, tgeDate: NOW - 40n * DAY, tgeBps: 2000n, cycle: 30n * DAY, cycleBps: 1000n };
+  const l = pinkLike(r, NOW);
+  assert.equal(l.amount, 700n); // 20% and one step are out
+  assert.equal(l.unlockTime, NOW + 20n * DAY);
+  assert.equal(skipReason(l, NOW), null);
+  // a step inside the next 7 days is as good as out
+  assert.equal(pinkLike({ ...r, tgeDate: NOW - 25n * DAY }, NOW).amount, 700n);
+  // taking the opened part out changes nothing for the rest
+  assert.equal(pinkLike({ ...r, unlockedAmount: 300n }, NOW).amount, 700n);
+  // not started yet: all of it is held until the first step
+  assert.deepEqual([pinkLike({ ...r, tgeDate: NOW + 30n * DAY }, NOW).amount, pinkLike({ ...r, tgeDate: NOW + 30n * DAY }, NOW).unlockTime], [1000n, NOW + 30n * DAY]);
+  // PinkLock rounds every release down by itself: 1 + 8 * 1 of 19 are out, not 90% of 19
+  assert.equal(pinkLike({ amount: 19n, unlockedAmount: 0n, tgeDate: NOW - 76n * DAY, tgeBps: 1000n, cycle: 10n * DAY, cycleBps: 1000n }, NOW).amount, 10n);
+  // every step has passed
+  assert.match(skipReason(pinkLike({ ...r, tgeDate: NOW - 400n * DAY }, NOW), NOW)!, /Past/);
+  // a plain lock past its date still opens at once
+  assert.match(skipReason(pinkLike({ ...r, tgeBps: 0n, cycle: 0n, cycleBps: 0n }, NOW), NOW)!, /Past/);
+});
+
+test("a date no calendar can hold does not throw", () => {
+  assert.match(isoOf(2n ** 256n - 1n), /^\+275760/);
+  assert.equal(isoOf(0n), "1970-01-01T00:00:00.000Z");
+});
+
+test("no lock found is only said when every locker answered", () => {
+  const none = judge([], SUPPLY, NOW);
+  assert.deepEqual(toStatus(none, "PinkLock did not answer."), { state: "unavailable", reason: "PinkLock did not answer." });
+  assert.equal(toStatus(none, "").state, "not_locked");
+  // a share that was found still stands
+  assert.equal(toStatus(judge([lock({ amount: 200n })], SUPPLY, NOW), "PinkLock did not answer.").state, "partly_locked");
 });

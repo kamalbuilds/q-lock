@@ -1,5 +1,6 @@
 import { createPublicClient, erc20Abi, erc20Abi_bytes32, formatUnits, getAddress, hexToString, http, isAddress, type Address } from "viem";
 import { xLayer } from "viem/chains";
+import { answered } from "./rpc.ts";
 
 export type Field<T> = { value: T; source: string } | { value: null; source: string; reason: string };
 
@@ -49,7 +50,7 @@ async function scan(address: Address): Promise<TokenScan> {
           { address, abi: erc20Abi_bytes32, functionName: "name" },
           { address, abi: erc20Abi_bytes32, functionName: "symbol" },
         ],
-      }),
+      }).then(answered),
     ]);
   } catch (e) {
     throw new ScanError("rpc_unavailable", errMsg(e));

@@ -1,33 +1,41 @@
 "use client";
 
+import { ArrowSquareOut, CheckCircle, LinkSimple, TelegramLogo, WarningCircle, XLogo } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { erc20Abi, formatUnits, getAddress, isAddress, parseUnits } from "viem";
 import { unlockCall } from "@/lib/vault/calls";
-import { vaultAddress, VaultConfigError } from "@/lib/vault/config";
+import { NFT_MANAGERS, positionKind, vaultAddress, VaultConfigError } from "@/lib/vault/config";
 import { unlockDigestForLock } from "@/lib/vault/digest";
 import { assertKeysFitLock, wipe, type Seeds } from "@/lib/vault/keys";
 import { buildProof } from "@/lib/vault/proof";
 import { readLock, type LockInfo } from "@/lib/vault/read";
 import { explorerUrl, shortAddress, txUrl } from "../../components/address";
-import { fmtAmount, fmtDate, fmtLeft } from "../../components/format";
+import { ConnectButton } from "../../components/connect";
+import { copyText, CopyButton } from "../../components/copy";
+import { Countdown, useNow } from "../../components/countdown";
+import { fmtAmount, fmtDate } from "../../components/format";
+import { KeyChip } from "../../components/key-chip";
+import { isoOf } from "../../components/proof";
+import { postUrl, telegramUrl } from "../../components/share";
+import { LockedToken, PairIcon } from "../../components/token-icon";
+import { useWallet } from "../../components/wallet-store";
 import { KeyOpener, type Opened } from "../key-opener";
-import { inputClass, panelClass } from "../ui";
-import { connectWallet, plainError, publicClient, send, type Wallet } from "../wallet";
+import { readV3Pair, type Side } from "../holdings";
+import { Err, Label, VAULT_SOON } from "../ui";
+import { noAnswer, plainError, publicClient, send } from "../wallet";
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 type Meta = { symbol: string; decimals: number };
 
-const badge = (l: LockInfo, now: number) =>
-  l.released ? { text: "Released", tone: "border-line-strong text-ink-2" } : l.permanent ? { text: "Locked for good", tone: "border-locked/40 text-locked" } : Number(l.unlockTime) <= now ? { text: "Ready to open", tone: "border-partly/40 text-partly" } : { text: "Locked", tone: "border-locked/40 text-locked" };
-
 export function ReleasePanel({ id }: { id: string }) {
   const [lock, setLock] = useState<LockInfo | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
+  const [pair, setPair] = useState<[Side, Side] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [now, setNow] = useState(0);
-  const [wallet, setWallet] = useState<Wallet | null>(null);
-  const [walletError, setWalletError] = useState<string | null>(null);
+  // the same clock as the countdown, so the form appears the second it reaches zero
+  const now = useNow();
+  const wallet = useWallet();
   const seedsRef = useRef<Seeds | null>(null);
   const [opened, setOpened] = useState<{ dual: boolean } | null>(null);
   const [toText, setTo] = useState<string | null>(null);
@@ -43,6 +51,8 @@ export function ReleasePanel({ id }: { id: string }) {
       const l = await readLock(publicClient, BigInt(id));
       if (!live) return;
       setLock(l);
+      // the pair is only a nicer name, so the page works without it
+      if (l.isNFT && l.token === NFT_MANAGERS.uniswapV3) void readV3Pair(l.tokenId).then((p) => live && setPair(p), () => {});
       if (!l.isNFT) {
         const [symbol, decimals] = await Promise.all([
           publicClient.readContract({ address: l.token, abi: erc20Abi, functionName: "symbol" }),
@@ -51,30 +61,16 @@ export function ReleasePanel({ id }: { id: string }) {
         if (live) setMeta({ symbol, decimals });
       }
     } catch (e) {
-      if (live) setLoadError(e instanceof VaultConfigError ? e.message : "This lock could not be read. It may not exist.");
+      if (live) setLoadError(e instanceof VaultConfigError ? VAULT_SOON : noAnswer(e) ? "X Layer did not answer. Reload in a few seconds." : "This lock could not be read. Check the number in the address, then reload.");
     }
     })();
-    const tick = () => setNow(nowSec());
-    const t0 = setTimeout(tick, 0);
-    const t = setInterval(tick, 30_000);
     return () => {
       live = false;
-      clearTimeout(t0);
-      clearInterval(t);
       if (seedsRef.current) wipe(seedsRef.current);
     };
   }, [id]);
 
   const to = toText ?? wallet?.account ?? "";
-
-  async function connect() {
-    setWalletError(null);
-    try {
-      setWallet(await connectWallet());
-    } catch (e) {
-      setWalletError(plainError(e));
-    }
-  }
 
   const decimals = meta?.decimals ?? 0;
   const left = lock ? (lock.isNFT ? lock.tokenId : lock.amount) : 0n;
@@ -122,7 +118,7 @@ export function ReleasePanel({ id }: { id: string }) {
       setStatus("Signing with your key file...");
       const proof = await buildProof(seedsRef.current, digest, { slh: fresh.dual });
       setStatus("Confirm the release in your wallet...");
-      const receipt = await send(wallet, unlockCall({ id: fresh.id, to: recipient, amount, proof, vault }));
+      const receipt = await send(wallet, unlockCall({ id: fresh.id, to: recipient, amount, proof, vault }), "Release");
       const after = await readLock(publicClient, fresh.id, vault);
       const reduced = after.released || (!after.isNFT && !fresh.isNFT && after.amount === fresh.amount - amount);
       if (!reduced) throw new Error("The vault record did not change as expected. Check the transaction.");
@@ -132,7 +128,7 @@ export function ReleasePanel({ id }: { id: string }) {
       setLock(after);
       setResult({ tx: receipt.transactionHash, lock: after });
     } catch (e) {
-      setError(e instanceof VaultConfigError ? e.message : plainError(e));
+      setError(e instanceof VaultConfigError ? VAULT_SOON : plainError(e));
     } finally {
       setStatus(null);
     }
@@ -140,137 +136,164 @@ export function ReleasePanel({ id }: { id: string }) {
 
   if (loadError)
     return (
-      <p role="alert" className="rounded-panel border border-unlocked/40 bg-unlocked/10 p-4 text-base leading-6">
-        {loadError}
+      <p role="alert" className="panel flex items-start gap-3 p-4 leading-6">
+        <WarningCircle size={24} className="shrink-0 text-warn" aria-hidden="true" /> {loadError}
       </p>
     );
-  if (!lock) return <div className={panelClass} aria-busy="true"><p className="text-base text-ink-2">Reading the lock...</p></div>;
+  if (!lock || !now) return <div className="skeleton h-80 rounded-panel" role="status" aria-label="Reading the lock" />;
 
-  const b = badge(lock, now);
-  const what = lock.isNFT ? `Uniswap position ${lock.tokenId}` : `${fmtAmount(lock.amount, decimals)} ${meta?.symbol ?? ""}`;
+  const what = lock.isNFT ? (pair ? `${pair[0].symbol} / ${pair[1].symbol} liquidity` : `${positionKind(lock.token) ? `${positionKind(lock.token)} position` : "NFT"} ${lock.tokenId}`) : `${fmtAmount(lock.amount, decimals)} ${meta?.symbol ?? ""}`;
+  const head = lock.released ? "Released" : lock.permanent ? "Locked for good" : early ? "Locked" : "Ready to open";
+  const note = lock.released
+    ? "Nothing is left in this lock."
+    : lock.permanent
+      ? "Nobody can ever take this out, its creator included."
+      : early
+        ? `Opens on ${fmtDate(isoOf(lock.unlockTime))}, and only with its key file.`
+        : "The date has passed. The key file can open it now.";
+  const url = `${window.location.origin}${lock.isNFT ? `/lock/${lock.id}` : `/t/${lock.token}`}`;
+  const text = `${what} locked in Q-Lock ${lock.permanent ? "for good" : `until ${fmtDate(isoOf(lock.unlockTime))}`}. Opens only with a post-quantum key. A stolen wallet key can't.`;
 
   return (
-    <div className="space-y-4">
-      <section className={panelClass} aria-label="Lock summary">
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="label">Lock {lock.id.toString()}</p>
-          <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${b.tone}`}>{b.text}</span>
+    <div className="grid gap-4">
+      <section className="panel p-4 md:p-8" aria-labelledby="lock-title">
+        <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-8">
+          <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released ? "not_locked" : canOpen ? "partly_locked" : "locked"} size={112} />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-3">
+              {pair && <PairIcon a={pair[0]} b={pair[1]} />}
+              {!lock.released && <KeyChip quantum />}
+            </div>
+            <h1 id="lock-title" className="mt-2 text-[32px] leading-9 font-extrabold tracking-[-0.03em] break-words md:text-[44px] md:leading-12">
+              {lock.released ? head : what}
+            </h1>
+            <p className="mt-2 text-ink-2">{note}</p>
+          </div>
         </div>
-        <p className="num mt-3 text-[40px] leading-none uppercase">{what}</p>
-        <dl className="mt-5 grid gap-4 text-base sm:grid-cols-2">
+        {early && (
+          <div className="mt-6">
+            <Countdown until={Number(lock.unlockTime)} />
+          </div>
+        )}
+        <dl className="mt-6 grid gap-x-6 gap-y-3 border-t border-line pt-4 text-sm sm:grid-cols-3">
           <div>
-            <dt className="label">Opens</dt>
-            <dd className="mt-1">{lock.permanent ? "Never" : `${fmtDate(new Date(Number(lock.unlockTime) * 1000).toISOString())} (UTC)${early ? `, in ${fmtLeft(Number(lock.unlockTime) - now)}` : ""}`}</dd>
+            <dt className="text-ink-2">{lock.isNFT ? `Position ${lock.tokenId}` : "Token"}</dt>
+            <dd className="flex items-center">
+              <a className="link font-mono text-[13px]" href={explorerUrl(lock.token)} target="_blank" rel="noopener noreferrer">
+                {shortAddress(lock.token)}
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+              <CopyButton text={lock.token} what="Address" />
+            </dd>
           </div>
           <div>
-            <dt className="label">Token</dt>
-            <dd className="mt-1">
-              <a className="font-mono text-[15px] underline decoration-line-strong underline-offset-4 hover:decoration-ink" href={explorerUrl(lock.token)} target="_blank" rel="noopener noreferrer">
-                {shortAddress(lock.token)}
+            <dt className="text-ink-2">Locked by</dt>
+            <dd className="flex min-h-8 items-center">
+              <a className="link font-mono text-[13px]" href={explorerUrl(lock.creator)} target="_blank" rel="noopener noreferrer">
+                {shortAddress(lock.creator)}
                 <span className="sr-only"> (opens in a new tab)</span>
               </a>
             </dd>
           </div>
           <div>
-            <dt className="label">Created by</dt>
-            <dd className="mt-1 font-mono text-[15px]">{shortAddress(lock.creator)}</dd>
-          </div>
-          <div>
-            <dt className="label">Keys needed</dt>
-            <dd className="mt-1">{lock.dual ? "Both post-quantum keys" : "One post-quantum key"}</dd>
+            <dt className="text-ink-2">Signatures needed</dt>
+            <dd className="flex min-h-8 items-center font-semibold">{lock.dual ? "ML-DSA-65 and SLH-DSA" : "ML-DSA-65"}</dd>
           </div>
         </dl>
-        <p className="mt-5">
-          <Link className="btn btn-ghost" href={`/t/${lock.token}`}>
-            See the public proof
-          </Link>
-        </p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {!lock.isNFT && (
+            <Link className="btn btn-secondary btn-sm" href={`/t/${lock.token}`}>
+              Public proof
+            </Link>
+          )}
+          {!lock.released && (
+            <>
+              <a className="btn btn-secondary btn-sm" href={postUrl(text, url)} target="_blank" rel="noopener noreferrer">
+                <XLogo size={18} weight="bold" aria-hidden="true" /> Post on X
+              </a>
+              <a className="btn btn-secondary btn-sm" href={telegramUrl(text, url)} target="_blank" rel="noopener noreferrer">
+                <TelegramLogo size={18} weight="fill" aria-hidden="true" /> Telegram
+              </a>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => copyText(url, "Link")}>
+                <LinkSimple size={18} aria-hidden="true" /> Copy link
+              </button>
+            </>
+          )}
+        </div>
       </section>
 
       {result ? (
-        <section className="rise rounded-panel border border-locked/40 bg-locked/10 p-4 md:p-6" role="status">
-          <p className="label">Released</p>
-          <p className="mt-2 text-base leading-6">{lock.released || lock.isNFT ? "The lock is now empty." : `${fmtAmount(lock.amount, decimals)} ${meta?.symbol ?? ""} is still locked. Open this page again to release the rest.`}</p>
-          <a className="btn btn-secondary mt-4" href={txUrl(result.tx)} target="_blank" rel="noopener noreferrer">
-            Transaction<span className="sr-only"> (opens in a new tab)</span>
+        <section className="panel p-4 md:p-6" role="status">
+          <h2 className="flex items-center gap-2 text-xl font-bold">
+            <CheckCircle size={24} weight="fill" className="text-up" aria-hidden="true" /> Released
+          </h2>
+          <p className="mt-2 text-ink-2">{lock.released || lock.isNFT ? "Everything in this lock went out." : `${fmtAmount(lock.amount, decimals)} ${meta?.symbol ?? ""} is still locked. Reload this page to release the rest.`}</p>
+          <a className="btn btn-secondary btn-sm mt-4" href={txUrl(result.tx)} target="_blank" rel="noopener noreferrer">
+            Transaction <ArrowSquareOut size={16} aria-hidden="true" />
           </a>
         </section>
-      ) : lock.released ? (
-        <p className={`${panelClass} text-base leading-6 text-ink-2`}>This lock was released. Nothing is left in it.</p>
-      ) : lock.permanent ? (
-        <p className={`${panelClass} text-base leading-6 text-ink-2`}>This lock is permanent. It was made so that nobody, including its creator, can ever take the tokens out.</p>
-      ) : early ? (
-        <p className={`${panelClass} text-base leading-6 text-ink-2`}>This lock opens in {fmtLeft(Number(lock.unlockTime) - now)}. Come back with the key file then.</p>
-      ) : (
-        <>
-          <section className={panelClass} aria-labelledby="r1">
-            <h2 id="r1" className="text-xl font-semibold">1. Open your key file</h2>
-            <div className="mt-4">
-              {opened ? <p className="text-base text-ink-2">Key file accepted. It matches this lock.</p> : <KeyOpener onOpen={onOpen} />}
-              {error && !opened && <p className="mt-3 text-sm leading-5 text-unlocked">{error}</p>}
-            </div>
-          </section>
-          <section className={panelClass} aria-labelledby="r2">
-            <h2 id="r2" className="text-xl font-semibold">2. Choose where it goes</h2>
-            <div className="mt-4 space-y-4">
-              <div>
-                <label htmlFor="to" className="label">
-                  Send to
-                </label>
-                <input id="to" className={`mt-2 ${inputClass} font-mono`} value={to} onChange={(e) => setTo(e.target.value)} autoComplete="off" spellCheck={false} placeholder="0x..." aria-invalid={!!to && !recipientOk} />
-                {to && !recipientOk && <p className="mt-2 text-sm text-unlocked">That is not an address.</p>}
-              </div>
-              {lock.isNFT ? (
-                <p className="text-sm text-ink-2">The whole position goes out. It cannot be split.</p>
-              ) : (
-                <div>
-                  <label htmlFor="amt" className="label">
-                    Amount
-                  </label>
-                  <div className="relative mt-2">
-                    <input id="amt" className={`${inputClass} pr-20 font-mono`} inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} placeholder="0.0" autoComplete="off" aria-invalid={!!amountError} />
-                    <button type="button" onClick={() => setAmountText(formatUnits(left, decimals))} className="absolute top-1/2 right-2 h-9 -translate-y-1/2 rounded-control bg-raised px-3 text-sm font-semibold hover:bg-line">
-                      Max
-                    </button>
-                  </div>
-                  {amountError && <p className="mt-2 text-sm text-unlocked">{amountError}</p>}
-                  <p className="mt-2 text-sm text-ink-2">You can release part now and the rest later.</p>
-                </div>
-              )}
-            </div>
-          </section>
-          <section className={panelClass} aria-labelledby="r3">
-            <h2 id="r3" className="text-xl font-semibold">3. Sign and release</h2>
-            <div className="mt-4 space-y-4">
-              {!wallet ? (
-                <>
-                  <p className="text-base leading-6 text-ink-2">Connect any wallet. It only pays the network fee. The key file decides who can open the lock.</p>
-                  <button type="button" onClick={connect} className="btn btn-secondary w-full sm:w-auto">
-                    Connect wallet
+      ) : canOpen ? (
+        <section className="panel divide-y divide-line">
+          <div className="p-4 md:p-6">
+            <h2 className="mb-4 text-xl font-bold">Open your key file</h2>
+            {opened ? (
+              <p className="flex items-center gap-2">
+                <CheckCircle size={20} weight="fill" className="text-up" aria-hidden="true" /> This key file fits the lock.
+              </p>
+            ) : (
+              <KeyOpener onOpen={onOpen} />
+            )}
+            {!opened && <Err>{error}</Err>}
+          </div>
+          <div className="p-4 md:p-6">
+            <h2 className="mb-4 text-xl font-bold">Choose where it goes</h2>
+            <Label htmlFor="to">Send to</Label>
+            <input id="to" className="field font-mono text-base" value={to} onChange={(e) => setTo(e.target.value)} autoComplete="off" spellCheck={false} placeholder="0x..." aria-invalid={!!to && !recipientOk} />
+            <Err>{to && !recipientOk ? "An address starts with 0x and is 42 characters long." : null}</Err>
+            {lock.isNFT ? (
+              <p className="mt-4 text-sm text-ink-2">The whole position goes out at once.</p>
+            ) : (
+              <div className="mt-4">
+                <Label htmlFor="amt">Amount</Label>
+                <div className="relative">
+                  <input id="amt" className="field pr-20" inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} placeholder="0" autoComplete="off" aria-invalid={!!amountError} />
+                  <button type="button" onClick={() => setAmountText(formatUnits(left, decimals))} className="btn btn-secondary absolute top-1/2 right-1.5 !min-h-10 -translate-y-1/2 !px-3 text-sm">
+                    All
                   </button>
-                  {walletError && <p className="text-sm text-unlocked">{walletError}</p>}
+                </div>
+                <Err>{amountError}</Err>
+                <p className="mt-2 text-sm text-ink-2">You can release part now and the rest later.</p>
+              </div>
+            )}
+          </div>
+          <div className="p-4 md:p-6">
+            <h2 className="mb-2 text-xl font-bold">Sign and release</h2>
+            <p className="mb-4 text-sm leading-5 text-ink-2">
+              {wallet ? (
+                <>
+                  <span className="font-mono text-[13px] text-ink">{shortAddress(wallet.account)}</span> pays the network fee.
                 </>
               ) : (
-                <p className="text-sm text-ink-2">
-                  Fee payer <span className="font-mono">{shortAddress(wallet.account)}</span>
-                </p>
+                "Any wallet can send this. It only pays the network fee, the key file is what opens the lock."
               )}
-              {ready && amount !== null && (
-                <p className="text-base leading-6">
-                  You are sending <strong className="font-semibold">{lock.isNFT ? what : `${fmtAmount(amount, decimals)} ${meta?.symbol ?? ""}`}</strong> to <span className="font-mono text-[15px]">{shortAddress(to.trim())}</span>. This cannot be undone.
-                </p>
-              )}
-              <div aria-live="polite">
-                {status && <p className="text-sm">{status}</p>}
-                {error && opened && <p className="text-sm leading-5 text-unlocked">{error}</p>}
-              </div>
-              <button type="button" onClick={release} disabled={!ready || !!status} className="btn btn-primary w-full sm:w-auto">
-                {status ? "Working..." : "Sign and release"}
+            </p>
+            {ready && amount !== null && (
+              <p className="mb-4">
+                Sending <strong>{lock.isNFT ? what : `${fmtAmount(amount, decimals)} ${meta?.symbol ?? ""}`}</strong> to <span className="font-mono text-base">{shortAddress(to.trim())}</span>. This cannot be undone.
+              </p>
+            )}
+            <div aria-live="polite">{status && <p className="mb-4 text-sm">{status}</p>}</div>
+            {opened && <Err>{error}</Err>}
+            {wallet ? (
+              <button type="button" onClick={release} disabled={!ready || !!status} data-busy={!!status} className="btn btn-primary w-full">
+                {status ? "Releasing" : !opened ? "Open your key file first" : !recipientOk ? "Enter a recipient" : amount === null ? "Enter an amount" : "Sign and release"}
               </button>
-            </div>
-          </section>
-        </>
-      )}
+            ) : (
+              <ConnectButton className="btn btn-primary w-full" label="Connect wallet" />
+            )}
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

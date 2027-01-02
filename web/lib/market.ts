@@ -1,0 +1,223 @@
+import { getAddress, isAddress, type Address } from "viem";
+
+/** Market numbers and logos for X Layer tokens. OKX first, then GeckoTerminal. Nothing here is estimated: a number neither source gives stays null. */
+export type Market = {
+  source: "OKX" | "GeckoTerminal";
+  priceUsd: number | null;
+  /** percent over 24 hours */
+  change24h: number | null;
+  marketCapUsd: number | null;
+  /** price times total supply: a different number from market cap, so it is never shown as one */
+  fdvUsd: number | null;
+  liquidityUsd: number | null;
+  volume24hUsd: number | null;
+  holders: number | null;
+  /** share of supply held by the ten largest wallets, in percent */
+  top10Percent: number | null;
+};
+
+const GECKO = "https://api.geckoterminal.com/api/v2";
+const NETWORK = "x-layer";
+
+const num = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+/** OKX and GeckoTerminal both write 0 for a token nobody has traded. */
+const positive = (v: unknown) => {
+  const n = num(v);
+  return n !== null && n > 0 ? n : null;
+};
+
+async function getJson(url: string, revalidate: number): Promise<Record<string, unknown> | null> {
+  try {
+    const r = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(6000), next: { revalidate } });
+    return r.ok ? ((await r.json()) as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The token record inside OKX's public token page, or null when the page has none for this address. */
+export function parseOkxPage(html: string, address: string): Record<string, unknown> | null {
+  const m = html.match(/__INIT_STATE__\.appContext = parseData\(("(?:[^"\\]|\\.)*")/);
+  if (!m) return null;
+  try {
+    const info = JSON.parse(JSON.parse(m[1]))?.appContext?.initialProps?.latestInfo;
+    return info && String(info.tokenContractAddress).toLowerCase() === address.toLowerCase() ? info : null;
+  } catch {
+    return null;
+  }
+}
+
+async function okxInfo(address: Address) {
+  try {
+    const r = await fetch(`https://web3.okx.com/token/x-layer/${address.toLowerCase()}`, { headers: { accept: "text/html" }, signal: AbortSignal.timeout(6000), next: { revalidate: 180 } });
+    return r.ok ? parseOkxPage(await r.text(), address) : null;
+  } catch {
+    return null;
+  }
+}
+
+type GeckoItem = { id: string; type: string; attributes: Record<string, unknown>; relationships?: Record<string, { data?: { id: string } | { id: string }[] }> };
+const items = (v: unknown) => (Array.isArray(v) ? (v as GeckoItem[]) : []);
+const at = (o: unknown, k: string) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined);
+const idAddress = (id: string) => id.slice(id.indexOf("_") + 1);
+
+/** GeckoTerminal answers 30 tokens per call and limits bursts, so it only fills what OKX does not know. */
+async function geckoMarkets(addresses: Address[]): Promise<Map<Address, Market>> {
+  const out = new Map<Address, Market>();
+  const chunks = Array.from({ length: Math.ceil(addresses.length / 30) }, (_, i) => addresses.slice(i * 30, i * 30 + 30));
+  await Promise.all(
+    chunks.map(async (part) => {
+      const d = await getJson(`${GECKO}/networks/${NETWORK}/tokens/multi/${part.map((a) => a.toLowerCase()).join(",")}?include=top_pools`, 60);
+      const pools = new Map(items(d?.included).map((p) => [p.id, p]));
+      for (const t of items(d?.data)) {
+        const a = t.attributes;
+        const first = (t.relationships?.top_pools?.data as { id: string }[] | undefined)?.[0];
+        const pool = first && pools.get(first.id);
+        // a pool's change is its base token's change, so it only describes this token when this token is the base
+        const isBase = (pool?.relationships?.base_token?.data as { id: string } | undefined)?.id === t.id;
+        out.set(getAddress(String(a.address)), {
+          source: "GeckoTerminal",
+          priceUsd: positive(a.price_usd),
+          change24h: isBase ? num(at(pool?.attributes.price_change_percentage, "h24")) : null,
+          marketCapUsd: positive(a.market_cap_usd),
+          fdvUsd: positive(a.fdv_usd),
+          liquidityUsd: positive(a.total_reserve_in_usd),
+          volume24hUsd: num(at(a.volume_usd, "h24")),
+          holders: null,
+          top10Percent: null,
+        });
+      }
+    }),
+  );
+  return out;
+}
+
+function fromOkx(o: Record<string, unknown> | null): Market | null {
+  if (!o || positive(o.price) === null) return null;
+  return {
+    source: "OKX",
+    priceUsd: positive(o.price),
+    change24h: num(o.change),
+    marketCapUsd: positive(o.marketCap),
+    fdvUsd: null,
+    liquidityUsd: positive(o.liquidity),
+    volume24hUsd: num(o.volume),
+    holders: positive(o.holders),
+    top10Percent: positive(o.top10HoldAmountPercentage),
+  };
+}
+
+/** OKX pages are read one per token, this many at a time. */
+const OKX_AT_ONCE = 12;
+/** All of them together get this long. Whoever has no answer by then is asked at GeckoTerminal. */
+const OKX_MS = 6000;
+
+/** Same order of sources for one token or fifty, so a price never differs between two pages. */
+export async function readMarkets(addresses: Address[]): Promise<Map<Address, Market>> {
+  const out = new Map<Address, Market>();
+  let open = true;
+  const okx = async () => {
+    for (let i = 0; open && i < addresses.length; i += OKX_AT_ONCE)
+      await Promise.all(
+        addresses.slice(i, i + OKX_AT_ONCE).map(async (a) => {
+          const m = fromOkx(await okxInfo(a));
+          if (m && open) out.set(a, m);
+        }),
+      );
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([okx(), new Promise((done) => (timer = setTimeout(done, OKX_MS)))]);
+  clearTimeout(timer);
+  open = false;
+  const rest = addresses.filter((a) => !out.has(a));
+  if (rest.length) for (const [a, m] of await geckoMarkets(rest)) out.set(a, m);
+  return out;
+}
+
+export const readMarket = async (address: Address): Promise<Market | null> => (await readMarkets([address])).get(address) ?? null;
+
+/** Hosts a logo may come from. Anything else a listing points at is ignored. */
+const LOGO_HOSTS = new Set(["web3.okx.com", "static.okx.com", "static.oklink.com", "coin-images.coingecko.com", "assets.coingecko.com", "assets.geckoterminal.com"]);
+
+export function usableLogo(v: unknown): string | null {
+  if (typeof v !== "string" || v.includes("default-logo") || v.includes("196-null")) return null;
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" && LOGO_HOSTS.has(u.hostname) ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+const RASTER = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+const MAX_LOGO = 2_000_000;
+export type Logo = { bytes: ArrayBuffer; type: string };
+
+async function fetchLogo(url: string): Promise<Logo | null> {
+  try {
+    const r = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(6000), next: { revalidate: 86_400 } });
+    const type = (r.headers.get("content-type") ?? "").split(";")[0].trim();
+    if (!r.ok || !RASTER.has(type)) return null;
+    const bytes = await r.arrayBuffer();
+    return bytes.byteLength > 0 && bytes.byteLength <= MAX_LOGO ? { bytes, type } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The token's real logo: OKX, then GeckoTerminal (which carries CoinGecko's). Null means nobody lists one. DexScreener and Trust Wallet do not cover X Layer. */
+export async function readLogo(address: Address): Promise<Logo | null> {
+  const o = await okxInfo(address);
+  const okxLogo = usableLogo(o?.tokenLargeLogoUrl) ?? usableLogo(o?.tokenLogoUrl);
+  const logo = okxLogo && (await fetchLogo(okxLogo));
+  if (logo) return logo;
+  const d = await getJson(`${GECKO}/networks/${NETWORK}/tokens/${address.toLowerCase()}`, 3600);
+  const geckoLogo = usableLogo(at(at(d?.data, "attributes"), "image_url"));
+  return geckoLogo ? fetchLogo(geckoLogo) : null;
+}
+
+export type TokenHit = { address: Address; symbol: string; name: string; decimals: number | null; liquidityUsd: number };
+
+/** Unique tokens of a pool listing, the deepest pool of each giving its liquidity. */
+export function tokensOfPools(d: Record<string, unknown> | null): TokenHit[] {
+  const info = new Map(items(d?.included).map((t) => [t.id, t.attributes]));
+  const hits = new Map<Address, TokenHit>();
+  for (const p of items(d?.data)) {
+    for (const side of ["base_token", "quote_token"]) {
+      const id = (p.relationships?.[side]?.data as { id: string } | undefined)?.id;
+      const raw = id ? idAddress(id) : "";
+      const t = id ? info.get(id) : undefined;
+      if (!t || !isAddress(raw, { strict: false }) || /^0x0{40}$/.test(raw)) continue;
+      const address = getAddress(raw);
+      const liquidityUsd = num(p.attributes.reserve_in_usd) ?? 0;
+      const seen = hits.get(address);
+      if (!seen || seen.liquidityUsd < liquidityUsd) hits.set(address, { address, symbol: String(t.symbol ?? ""), name: String(t.name ?? ""), decimals: num(t.decimals), liquidityUsd });
+    }
+  }
+  return [...hits.values()];
+}
+
+/** Tokens on X Layer whose ticker or name matches, deepest liquidity first so copycats sink. */
+export async function searchTokens(q: string): Promise<TokenHit[]> {
+  const d = await getJson(`${GECKO}/search/pools?${new URLSearchParams({ query: q, network: NETWORK, include: "base_token,quote_token" })}`, 60);
+  const needle = q.toLowerCase();
+  return tokensOfPools(d)
+    .filter((t) => t.symbol.toLowerCase().includes(needle) || t.name.toLowerCase().includes(needle))
+    .sort((a, b) => b.liquidityUsd - a.liquidityUsd)
+    .slice(0, 8);
+}
+
+/** The most traded tokens on X Layer: what the wizard looks for in a connected wallet. */
+export async function activeTokens(): Promise<TokenHit[]> {
+  const pages = await Promise.all([
+    ...[1, 2].map((p) => getJson(`${GECKO}/networks/${NETWORK}/pools?sort=h24_volume_usd_desc&include=base_token,quote_token&page=${p}`, 300)),
+    getJson(`${GECKO}/networks/${NETWORK}/trending_pools?include=base_token,quote_token`, 300),
+  ]);
+  const hits = new Map<Address, TokenHit>();
+  for (const t of pages.flatMap(tokensOfPools)) if (!hits.has(t.address)) hits.set(t.address, t);
+  return [...hits.values()];
+}

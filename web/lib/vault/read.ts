@@ -1,4 +1,5 @@
 import { getAddress, type Address, type Hex, type PublicClient } from "viem";
+import { answered } from "../rpc.ts";
 import { erc721Abi, vaultAbi } from "./abi.ts";
 import { isAllowedNft, NftNotAllowedError, NO_SLH, PERMANENT, vaultAddress } from "./config.ts";
 
@@ -60,7 +61,7 @@ async function describe(client: PublicClient, vault: Address, ids: bigint[], raw
   const nfts = [...new Map(raws.filter((r) => r.isNFT).map((r) => [nftKey(r.token, r.amount), r])).values()];
   for (let i = 0; i < nfts.length; i += CHUNK) {
     const part = nfts.slice(i, i + CHUNK);
-    const owners = await client.multicall({ contracts: part.map((r) => ({ address: r.token, abi: erc721Abi, functionName: "ownerOf", args: [r.amount] }) as const), allowFailure: true, blockNumber: block });
+    const owners = answered(await client.multicall({ contracts: part.map((r) => ({ address: r.token, abi: erc721Abi, functionName: "ownerOf", args: [r.amount] }) as const), allowFailure: true, blockNumber: block }));
     part.forEach((r, j) => owned.set(nftKey(r.token, r.amount), owners[j].status === "success" && owners[j].result.toLowerCase() === vault.toLowerCase())); // a burned id reverts
   }
   return raws.map((r, i): LockInfo => {
@@ -166,7 +167,7 @@ export const findLockTx = async (client: PublicClient, lock: Pick<LockInfo, "id"
  */
 export async function checkLockTarget(client: PublicClient, token: Address): Promise<"erc20" | "nft"> {
   const ask = (id: Hex) => ({ address: token, abi: erc721Abi, functionName: "supportsInterface", args: [id] }) as const;
-  const [erc165, none, erc721] = await client.multicall({ contracts: [ask("0x01ffc9a7"), ask("0xffffffff"), ask("0x80ac58cd")], allowFailure: true });
+  const [erc165, none, erc721] = answered(await client.multicall({ contracts: [ask("0x01ffc9a7"), ask("0xffffffff"), ask("0x80ac58cd")], allowFailure: true }));
   const isNft = erc165.result === true && none.result === false && erc721.result === true;
   if (isNft && !isAllowedNft(token)) throw new NftNotAllowedError(`${token} is an NFT collection that is not supported: only Uniswap V3 and V4 positions can be locked`);
   return isNft ? "nft" : "erc20";

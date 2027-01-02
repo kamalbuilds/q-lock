@@ -19,6 +19,12 @@ export const NFT_MANAGERS = {
 
 export const isAllowedNft = (token: Address) => Object.values(NFT_MANAGERS).includes(getAddress(token));
 
+/** Which Uniswap a position manager belongs to, null for any other collection the vault was given. */
+export const positionKind = (manager: Address): "Uniswap V3" | "Uniswap V4" | null => {
+  const m = getAddress(manager);
+  return m === NFT_MANAGERS.uniswapV3 ? "Uniswap V3" : m === NFT_MANAGERS.uniswapV4 ? "Uniswap V4" : null;
+};
+
 export class VaultConfigError extends Error {}
 export class NftNotAllowedError extends Error {}
 
