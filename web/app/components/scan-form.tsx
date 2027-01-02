@@ -188,7 +188,7 @@ export function ScanForm({ big = false }: { big?: boolean }) {
                 className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-control px-2 ${i === active ? "bg-line ring-1 ring-ice ring-inset" : ""}`}
               >
                 <TokenIcon address={t.address} symbol={t.symbol} size={36} />
-                <span className="min-w-0 flex-1 leading-5">
+                <span className="min-w-24 flex-1 leading-5">
                   <span className="block truncate font-semibold">{t.symbol || t.name}</span>
                   <span className="block truncate font-mono text-xs text-ink-2">{shortAddress(t.address)}</span>
                 </span>

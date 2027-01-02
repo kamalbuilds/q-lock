@@ -194,7 +194,7 @@ export const LaunchLine = ({ dev, lockers }: { dev: Launch | null; lockers: stri
     {dev ? (
       <>
         Launch wallet <Address a={dev.wallet} /> holds <span className={`font-semibold ${isLoose(dev.percent) ? "text-down" : "text-ink"}`}>{dev.percent >= 0.01 ? fmtPercent(dev.percent) : "0%"}</span>.{" "}
-        {lockers.includes(dev.wallet) ? "It is a wallet behind these locks, so that share is counted above." : "It is not a wallet behind these locks."}
+        {lockers.includes(dev.wallet) ? "It also locked this coin, so that share is counted above." : "It did not lock this coin."}
       </>
     ) : (
       "The wallet that launched this coin could not be read."

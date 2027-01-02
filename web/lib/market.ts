@@ -188,20 +188,21 @@ export function tokensOfPools(d: Record<string, unknown> | null): TokenHit[] {
   return [...hits.values()];
 }
 
-/** Tokens on X Layer whose ticker or name matches, deepest liquidity first so copycats sink. Null when the source did not answer. */
-export async function searchTokens(q: string): Promise<TokenHit[] | null> {
+/** Every token on X Layer whose ticker or name matches, deepest liquidity first so copycats sink. Null when the source did not answer. */
+async function matching(q: string): Promise<TokenHit[] | null> {
   const d = await getJson(`${GECKO}/search/pools?${new URLSearchParams({ query: q, network: NETWORK, include: "base_token,quote_token" })}`, 60);
   if (!d) return null;
   const needle = q.toLowerCase();
   return tokensOfPools(d)
     .filter((t) => t.symbol.toLowerCase().includes(needle) || t.name.toLowerCase().includes(needle))
-    .sort((a, b) => b.liquidityUsd - a.liquidityUsd)
-    .slice(0, 8);
+    .sort((a, b) => b.liquidityUsd - a.liquidityUsd);
 }
+
+export const searchTokens = async (q: string) => (await matching(q))?.slice(0, 8) ?? null;
 
 /** The other coins trading on X Layer with exactly this ticker, the deepest pools first. Null when the source did not answer. */
 export async function sameTicker(symbol: string, address: Address): Promise<TokenHit[] | null> {
-  const hits = await searchTokens(symbol);
+  const hits = await matching(symbol);
   return hits && hits.filter((t) => t.address !== address && t.symbol.toLowerCase() === symbol.toLowerCase());
 }
 

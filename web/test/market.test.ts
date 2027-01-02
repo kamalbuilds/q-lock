@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getAddress, type Address } from "viem";
-import { busiestCoins, busiestOf, isMajor, parseListed, parseOkxPage, readListed, readMarket, tokensOfPools, usableLogo } from "../lib/market.ts";
+import { busiestCoins, busiestOf, isMajor, parseListed, parseOkxPage, readListed, readMarket, sameTicker, tokensOfPools, usableLogo } from "../lib/market.ts";
 
 const A = "0xaCfC9277254f63Ede9C6Bb0521B20121C8654665";
 const page = (o: unknown) => `<script>window.__INIT_STATE__.appContext = parseData(${JSON.stringify(JSON.stringify(o))}, 'appContext');</script>`;
@@ -30,6 +30,22 @@ test("pools collapse to unique tokens with the deepest liquidity", () => {
   const hits = tokensOfPools({ data: [pool(id, "5"), pool(id, "9"), pool("x-layer_bad", "1")], included: [{ id, type: "token", attributes: { symbol: "IMOK", name: "IM OK", decimals: 18 } }] });
   assert.deepEqual(hits, [{ address: A, symbol: "IMOK", name: "IM OK", decimals: 18, liquidityUsd: 9 }]);
   assert.deepEqual(tokensOfPools(null), []);
+});
+
+test("a copycat with the thinnest pool is still named, however many coins match", async () => {
+  const real = globalThis.fetch;
+  const at = (i: number) => getAddress(`0x${String(i + 1).padStart(40, "0")}`);
+  const coins = Array.from({ length: 12 }, (_, i) => ({ id: `x-layer_${at(i)}`, symbol: i === 0 || i === 11 ? "XENO" : `XENO${i}`, usd: String(1000 - i) }));
+  globalThis.fetch = (async () =>
+    Response.json({
+      data: coins.map((c) => ({ id: c.id, type: "pool", attributes: { reserve_in_usd: c.usd }, relationships: { base_token: { data: { id: c.id } } } })),
+      included: coins.map((c) => ({ id: c.id, type: "token", attributes: { symbol: c.symbol, name: c.symbol, decimals: 18 } })),
+    })) as unknown as typeof fetch;
+  try {
+    assert.deepEqual((await sameTicker("XENO", at(0)))?.map((t) => t.address), [at(11)]);
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 /** Both sources up: OKX quotes $1 for every token it knows, GeckoTerminal $2. */
