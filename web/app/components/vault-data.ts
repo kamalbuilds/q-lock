@@ -3,14 +3,15 @@ import { erc20Abi, formatUnits, parseAbi, type Address, type Hex } from "viem";
 import { findLaunch } from "@/lib/launch";
 import { client, type TokenScan } from "@/lib/scan";
 import { vaultAbi } from "@/lib/vault/abi";
-import { CHAIN_ID, NFT_MANAGERS, positionKind, VaultConfigError, vaultAddress } from "@/lib/vault/config";
+import { CHAIN_ID, positionKind, VaultConfigError, vaultAddress } from "@/lib/vault/config";
 import { signedLock, type SignedLock } from "@/lib/vault/onchain";
-import { findLockEvent, findLockTx, readAllLocks, readPayout, readTokenLocks, type AllLocks, type LockInfo } from "@/lib/vault/read";
+import { findLockEvent, findLockTx, readAllLocks, readBacking, readTokenLocks, stillThere, type AllLocks, type LockInfo } from "@/lib/vault/read";
 import { busiestCoins, readListed, type Market } from "@/lib/market";
 import { readPinkSnapshot, readPinkToken, RETRY_MS, schedule, type PinkSchedule } from "@/lib/pinklock";
+import { isLiquidity, readPositions } from "@/lib/vault/position";
 import { answered, askEach, unanswered } from "@/lib/rpc";
 import { shortAddress } from "./address";
-import { fmtAmount } from "./format";
+import { fmtAmount, fmtHolds } from "./format";
 import { inSteps, judge, MIN_PERCENT, percentOf, pinkLike, skipReason, tally, toStatus, walletsBehind, type Held, type Judgement, type LockLike, type LockStatus } from "./proof";
 
 export type Locker = "Q-Lock" | "PinkLock";
@@ -27,7 +28,7 @@ export type LockView = LockLike & {
   pink?: { id: bigint; owner: Address; schedule: PinkSchedule };
 };
 
-type Source = { ok: true; block: bigint; locks: LockView[] } | { ok: false; reason: string; quiet: boolean };
+type Source = { ok: true; block: bigint; locks: LockView[]; /** our vault only: what it has of the token against what it owes */ backing?: { owed: bigint; held: bigint } } | { ok: false; reason: string; quiet: boolean };
 
 /** locks listed per source: the totals always cover all of them */
 const SHOWN = 12;
@@ -82,8 +83,8 @@ async function qlockSource(token: Address, now: bigint): Promise<Source> {
       if (p.nextOffset === null) break;
       offset = p.nextOffset;
     }
-    const views: LockView[] = locks
-      .filter((l) => !l.isNFT)
+    const backing = await readBacking(client, [token], vault);
+    const views: LockView[] = stillThere(locks, backing)
       .map((l) => ({
         key: `q${l.id}`,
         locker: "Q-Lock" as const,
@@ -108,7 +109,7 @@ async function qlockSource(token: Address, now: bigint): Promise<Source> {
     });
     // the page draws one key, the one of the first lock listed
     if (shown[0]?.tx) shown[0].pq!.signed = await readSigned(shown[0].tx, { mlDsaPkHash: shown[0].pq!.hash, creator: shown[0].pq!.creator }, vault);
-    return { ok: true, block, locks: views };
+    return { ok: true, block, locks: views, backing: backing.get(token) };
   } catch (e) {
     return unreadable("The Q-Lock vault", e);
   }
@@ -158,16 +159,9 @@ export async function readProof(scan: TokenScan, now: bigint): Promise<Proof> {
   const t = tally(ok.map((s) => s.locks), supply, now, SHOWN);
   const notes = [q, p].flatMap((s) => (!s.ok && !s.quiet ? [s.reason] : []));
   const wallets = walletsBehind(ok.flatMap((s) => s.locks.map((l) => ({ ...l, by: l.pq?.creator ?? l.pink!.owner }))), now);
-  const vault = vaultOrNull();
-  const [held, backed] = await Promise.all([
-    heldBy(wallets.map((wallet) => ({ token: scan.address, wallet, supply }))),
-    vault && t.quantumPercent > 0
-      ? readPayout(client, scan.address, 0n, vault).then(
-          (v) => (v.held < v.owed ? percentOf(v.held, v.owed) : null),
-          (e) => (console.error("vault balance", e), null),
-        )
-      : null,
-  ]);
+  const held = await heldBy(wallets.map((wallet) => ({ token: scan.address, wallet, supply })));
+  const b = q.ok ? q.backing : undefined;
+  const backed = b && b.held < b.owed ? percentOf(b.held, b.owed) : null;
   return { ...t, backed, held: sumHeld(held), status: toStatus(t.judgement, notes.join(" ")), blocks: { qlock: q.ok ? q.block : undefined, pink: p.ok ? p.block : undefined }, notes };
 }
 
@@ -213,9 +207,6 @@ async function heldBy(asked: { token: Address; wallet: Address; supply: bigint }
 
 const pairAbi = parseAbi([
   "function token0() view returns (address)",
-  "function positions(uint256 tokenId) view returns (uint96 nonce, address operator, address token0, address token1, uint24 fee, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 feeGrowthInside0LastX128, uint256 feeGrowthInside1LastX128, uint128 tokensOwed0, uint128 tokensOwed1)",
-  "struct PoolKey { address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks; }",
-  "function getPoolAndPositionInfo(uint256 tokenId) view returns (PoolKey poolKey, uint256 info)",
 ]);
 
 export type BoardRow = {
@@ -245,7 +236,7 @@ export type BoardRow = {
 /** One of the busiest coins. dev is null when its launch could not be read. */
 export type Busy = { token: Address; symbol: string; locked: boolean; volumeUsd: number; dev: Dev | null };
 export type Side = { address: Address; symbol: string };
-export type PositionRow = { key: string; id: bigint; kind: string; tokenId: bigint; pair: [Side, Side] | null; unlockTime: bigint; permanent: boolean; tx: Hex | null };
+export type PositionRow = { key: string; id: bigint; kind: string; tokenId: bigint; pair: [Side, Side]; /** amounts inside it now, null when one could not be read */ holds: string | null; /** the pool runs somebody's code on every trade and withdrawal */ hook: boolean; unlockTime: bigint; permanent: boolean; tx: Hex | null };
 /** One lock in our own vault, released ones included. */
 export type VaultRow = { id: bigint; token: Address; symbol: string | null; what: string; unlockTime: bigint; permanent: boolean; released: boolean; ours: boolean; isNFT: boolean; tx: Hex };
 export type Board = {
@@ -313,30 +304,15 @@ async function positionRows(vault: Address, locks: LockInfo[], now: bigint, toke
   if (!nfts.length) return [];
   // every position is looked at before the limit when a token is given, so other tokens' newer ones cannot push it out
   const asked = token ? nfts : nfts.slice(0, 20);
-  const pools = await Promise.allSettled(
-    asked.map(async (l): Promise<[Address, Address]> => {
-      if (l.token === NFT_MANAGERS.uniswapV3) {
-        const p = await client.readContract({ address: l.token, abi: pairAbi, functionName: "positions", args: [l.tokenId] });
-        return [p[2], p[3]];
-      }
-      const [key] = await client.readContract({ address: l.token, abi: pairAbi, functionName: "getPoolAndPositionInfo", args: [l.tokenId] });
-      return [key.currency0, key.currency1];
-    }),
-  );
-  const held = asked
-    .map((lock, i) => ({ lock, pool: pools[i].status === "fulfilled" ? pools[i].value : null }))
-    .filter((r) => !token || r.pool?.includes(token))
-    .slice(0, 20);
+  const inside = await readPositions(client, asked.map((l) => ({ manager: l.token, tokenId: l.tokenId })));
+  const held = asked.flatMap((lock, i) => {
+    const p = inside[i];
+    return isLiquidity(p, token) ? [{ lock, p }] : [];
+  }).slice(0, 20);
   const txs = await Promise.allSettled(held.map((r) => findLockTx(client, r.lock, vault)));
-  const tokens = [...new Set(held.flatMap((r) => r.pool ?? []))];
-  const symbols = await askEach(client, { contracts: tokens.map((address) => ({ address, abi: erc20Abi, functionName: "symbol" }) as const) });
-  const side = (address: Address): Side => {
-    const s = symbols[tokens.indexOf(address)];
-    return { address, symbol: /^0x0{40}$/.test(address) ? "OKB" : s?.status === "success" ? s.result : shortAddress(address) };
-  };
-  return held.map(({ lock: l, pool }, i) => {
+  return held.map(({ lock: l, p }, i) => {
     const tx = txs[i];
-    return { key: `n${l.id}`, id: l.id, kind: positionKind(l.token)!, tokenId: l.tokenId, pair: pool && [side(pool[0]), side(pool[1])], unlockTime: l.unlockTime, permanent: l.permanent, tx: tx.status === "fulfilled" ? tx.value : null };
+    return { key: `n${l.id}`, id: l.id, kind: positionKind(l.token)!, tokenId: l.tokenId, pair: p.pair, holds: fmtHolds(p.pair), hook: p.hook !== null, unlockTime: l.unlockTime, permanent: l.permanent, tx: tx.status === "fulfilled" ? tx.value : null };
   });
 }
 
@@ -417,9 +393,17 @@ async function buildBoard(): Promise<Board> {
     complete = false;
   }
 
-  if (q.status === "fulfilled" && q.value) {
-    for (const l of q.value.locks) {
-      if (l.isNFT) continue;
+  // a token can take back what it was locked with, so only what the vault still has is counted
+  let backing = new Map<Address, { owed: bigint; held: bigint }>();
+  if (vault && q.status === "fulfilled" && q.value) {
+    const tokens = [...new Set(q.value.locks.flatMap((l) => (l.isNFT || l.released ? [] : [l.token])))];
+    try {
+      backing = await readBacking(client, tokens, vault);
+    } catch (e) {
+      console.error("vault balances", e);
+      complete = false;
+    }
+    for (const l of stillThere(q.value.locks, backing)) {
       const like = { amount: l.amount, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted };
       if (skipReason(like, now) === null) add(l.token, "Q-Lock", l.creator, like);
     }
@@ -491,7 +475,7 @@ async function buildBoard(): Promise<Board> {
   let own: Board["vault"] = null;
   let positions: PositionRow[] = [];
   if (vault && q.status === "fulfilled" && q.value) {
-    const [newest, held] = await Promise.all([vaultRows(vault, q.value.locks), positionRows(vault, q.value.locks, now)]);
+    const [newest, held] = await Promise.all([vaultRows(vault, q.value.locks.filter((l) => l.isNFT || l.released || (backing.get(l.token)?.held ?? 0n) >= (backing.get(l.token)?.owed ?? 1n))), positionRows(vault, q.value.locks, now)]);
     const lead = rows.filter((r) => r.quantum >= MIN_PERCENT).sort((a, b) => b.quantum - a.quantum)[0];
     const biggest = lead && q.value.locks.filter((l) => !l.isNFT && l.token === lead.token && skipReason({ ...l, amount: l.isNFT ? 0n : l.amount }, now) === null).sort((a, b) => (!a.isNFT && !b.isNFT && a.amount > b.amount ? -1 : 1))[0];
     const publicKey = biggest ? await readLockKey(biggest, vault) : null;

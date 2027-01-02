@@ -6,18 +6,19 @@ import { erc20Abi, formatUnits, getAddress, isAddress, type Address } from "viem
 import type { Market } from "@/lib/market";
 import { erc721Abi } from "@/lib/vault/abi";
 import { NFT_MANAGERS, NftNotAllowedError } from "@/lib/vault/config";
+import { readPositions } from "@/lib/vault/position";
 import { checkLockTarget } from "@/lib/vault/read";
 import { shortAddress } from "../components/address";
 import { grouped, plainAmount } from "../components/amount";
-import { fmtAmount, fmtPercent, fmtUsd } from "../components/format";
+import { fmtAmount, fmtHolds, fmtPercent, fmtUsd } from "../components/format";
 import { MIN_PERCENT, percentOf } from "../components/proof";
 import { ConnectButton } from "../components/connect";
 import { PairIcon, TokenIcon } from "../components/token-icon";
 import { readHoldings, readV3Positions, type Position, type Token } from "./holdings";
-import { Err, Label } from "./ui";
+import { Err, HOOK, Label } from "./ui";
 import { noAnswer, publicClient } from "./wallet";
 
-export type PickedPosition = { manager: Address; tokenId: bigint; pair: Position["pair"] | null };
+export type PickedPosition = { manager: Address; tokenId: bigint; pair: Position["pair"] | null; /** a V4 pool that runs somebody's code */ hook?: boolean };
 
 const ROW = "flex min-h-16 w-full cursor-pointer items-center gap-3 px-3 text-left transition-colors hover:bg-raised";
 const Loading = ({ label }: { label: string }) => (
@@ -200,7 +201,7 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
   const [found, setFound] = useState<{ account: Address; list: Position[]; failed?: boolean } | null>(null);
   const [manager, setManager] = useState<Address>(NFT_MANAGERS.uniswapV4);
   const [idText, setIdText] = useState("");
-  const [res, setRes] = useState<{ key: string; error?: string } | null>(null);
+  const [res, setRes] = useState<{ key: string; error?: string; found?: { pair: Position["pair"]; holds: string | null; hook: boolean } } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -220,7 +221,14 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
     let live = true;
     publicClient
       .readContract({ address: manager, abi: erc721Abi, functionName: "ownerOf", args: [tokenId] })
-      .then((owner) => live && setRes({ key, error: owner === account ? undefined : `This wallet does not own position ${tokenId}. ${shortAddress(owner)} does.` }))
+      .then(async (owner) => {
+        if (owner !== account) return live && setRes({ key, error: `This wallet does not own position ${tokenId}. ${shortAddress(owner)} does.` });
+        const [p] = await readPositions(publicClient, [{ manager, tokenId }]);
+        if (!live) return;
+        if (!p) setRes({ key, error: "What is in this position could not be read. Wait a few seconds and try again." });
+        else if (p.empty) setRes({ key, error: `Position ${tokenId} holds no liquidity, so there is nothing to lock.` });
+        else setRes({ key, found: { pair: p.pair, holds: fmtHolds(p.pair), hook: p.hook !== null } });
+      })
       .catch((e) => live && setRes({ key, error: noAnswer(e) ? "X Layer did not answer. Wait a few seconds and try again." : `There is no position ${tokenId} on this manager.` }));
     return () => {
       live = false;
@@ -274,8 +282,10 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
           <input id="posid" className="field min-w-0" inputMode="numeric" value={idText} onChange={(e) => setIdText(e.target.value)} placeholder="12345" autoComplete="off" aria-invalid={!!error} aria-describedby="posid-err" />
         </div>
         <Err id="posid-err">{error}</Err>
-        {hit && !error && tokenId !== null && (
-          <button type="button" className="btn btn-secondary mt-3" onClick={() => onPick({ manager, tokenId, pair: null })}>
+        {hit?.found && <p className="mt-2 text-sm leading-5 text-ink-2">{hit.found.holds ? `It holds ${hit.found.holds}.` : "Its amounts could not be read."}</p>}
+        {hit?.found?.hook && <p className="mt-1 text-sm leading-5 text-warn">{HOOK}</p>}
+        {hit?.found && !error && tokenId !== null && (
+          <button type="button" className="btn btn-secondary mt-3" onClick={() => onPick({ manager, tokenId, pair: hit.found!.pair, hook: hit.found!.hook })}>
             {picked?.manager === manager && picked.tokenId === tokenId ? `Position ${typed} picked` : `Use position ${typed}`}
           </button>
         )}

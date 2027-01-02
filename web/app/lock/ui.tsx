@@ -4,6 +4,9 @@ import type { InputHTMLAttributes, ReactNode } from "react";
 /** Shown wherever the vault is needed but has no address yet. The setup message in VaultConfigError is for whoever runs the site. */
 export const VAULT_SOON = "The Q-Lock vault is not open yet.";
 
+/** Said wherever a position in a V4 pool with a hook is shown to its owner. */
+export const HOOK = "This pool has a hook: code that runs on every trade and withdrawal, and can change what comes out.";
+
 export const Err = ({ id, children }: { id?: string; children: ReactNode }) => (
   <div aria-live="polite">
     {children ? (

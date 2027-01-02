@@ -1,12 +1,16 @@
-import { erc20Abi, type Address } from "viem";
+import { parseAbi, type Address } from "viem";
 import { erc721Abi, vaultAbi } from "./abi.ts";
 import { isAllowedNft, NftNotAllowedError, vaultAddress } from "./config.ts";
 import type { Proof } from "./proof.ts";
 
 // Parameters for viem's writeContract / simulateContract. Nothing here sends a transaction.
 
+// without the bool: some tokens return nothing, and the allowance is read back either way
+const approveAbi = parseAbi(["function approve(address spender, uint256 amount)"]);
+
+/** Exactly this amount, never more. */
 export const approveErc20Call = (p: { token: Address; amount: bigint; vault?: Address }) =>
-  ({ address: p.token, abi: erc20Abi, functionName: "approve", args: [p.vault ?? vaultAddress(), p.amount] }) as const;
+  ({ address: p.token, abi: approveAbi, functionName: "approve", args: [p.vault ?? vaultAddress(), p.amount] }) as const;
 
 /** Approves one position, not the whole collection. Only the Uniswap V3 and V4 position managers. */
 export function approveNftCall(p: { token: Address; tokenId: bigint; vault?: Address }) {

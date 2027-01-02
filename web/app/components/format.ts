@@ -50,6 +50,9 @@ export function fmtAge(sec: number): string {
 /** Token amount from raw units, compact above 10,000 (1.2M). */
 export const fmtAmount = (raw: bigint, decimals: number) => compactNumber(Number(formatUnits(raw, decimals)));
 
+/** What a position holds, as "12.3 USDC and 0.4 WOKB". Null when an amount is missing. */
+export const fmtHolds = (pair: readonly { symbol: string; amount: bigint | null; decimals: number }[]) => (pair.some((s) => s.amount === null) ? null : pair.map((s) => `${fmtAmount(s.amount!, s.decimals)} ${s.symbol}`).join(" and "));
+
 /** A count of tokens: three figures under one, grouped up to 10,000, compact above. */
 export function compactNumber(n: number): string {
   if (n > 0 && n < 1) return new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 }).format(n);

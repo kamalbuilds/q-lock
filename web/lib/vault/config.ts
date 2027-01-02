@@ -15,6 +15,10 @@ export const NFT_MANAGERS = {
   uniswapV4: getAddress("0xcf1eafc6928dc385a342e7c6491d371d2871458b"),
 } as const;
 
+/** Where the two keep their pools. V3 from factory() and V4 from poolManager() on the managers above. */
+export const V3_FACTORY = getAddress("0x4B2ab38DBF28D31D467aA8993f6c2585981D6804");
+export const V4_POOL_MANAGER = getAddress("0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32");
+
 export const isAllowedNft = (token: Address) => Object.values(NFT_MANAGERS).includes(getAddress(token));
 
 /** Which Uniswap a position manager belongs to, null for any other collection the vault was given. */

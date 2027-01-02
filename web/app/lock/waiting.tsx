@@ -1,0 +1,77 @@
+"use client";
+
+import { ArrowSquareOut, CircleNotch, WarningCircle } from "@phosphor-icons/react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import type { Hex } from "viem";
+import { vaultAddress } from "@/lib/vault/config";
+import { finishLock } from "@/lib/vault/finish";
+import { txUrl } from "../components/address";
+import { publicClient } from "./wallet";
+
+/** A lock the wallet sent and X Layer has not shown yet. */
+export type Sent = { tx: Hex; what: string };
+const KEY = "qlock:sent";
+
+/** Kept for the tab, so a reload does not offer the same lock again. */
+export function useSent(): [Sent | null, (s: Sent | null) => void] {
+  const [sent, setSent] = useState<Sent | null>(null);
+  useEffect(() => {
+    const was = sessionStorage.getItem(KEY);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- storage can only be read in the browser
+    if (was) setSent(JSON.parse(was) as Sent);
+  }, []);
+  const put = useCallback((s: Sent | null) => {
+    if (s) sessionStorage.setItem(KEY, JSON.stringify(s));
+    else sessionStorage.removeItem(KEY);
+    setSent(s);
+  }, []);
+  return [sent, put];
+}
+
+/** Stands in for the whole form, so there is no Lock button until the chain has answered. */
+export function Waiting({ sent, onFailed }: { sent: Sent; onFailed: () => void }) {
+  const router = useRouter();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    let t: ReturnType<typeof setTimeout>;
+    const look = async () => {
+      const end = await finishLock(publicClient, sent.tx, vaultAddress());
+      if (!live) return;
+      if (end.state === "unknown") t = setTimeout(look, 5000);
+      else if (end.state === "failed") setFailed(true);
+      else {
+        sessionStorage.removeItem(KEY);
+        router.replace(`/lock/${end.lock.id}`);
+      }
+    };
+    void look();
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [sent.tx, router]);
+  return (
+    <section className="mx-auto max-w-xl py-6 md:py-12" aria-live="polite">
+      {failed ? <WarningCircle size={32} className="text-warn" aria-hidden="true" /> : <CircleNotch size={32} weight="bold" className="text-ink-2 motion-safe:animate-spin" aria-hidden="true" />}
+      <h1 className="mt-4 text-[28px] leading-8 font-bold tracking-[-0.02em] md:text-[40px] md:leading-11">{failed ? "Nothing was locked" : "Your lock was sent"}</h1>
+      <p className="mt-2 text-base leading-6 text-ink-2">
+        {failed
+          ? `The transaction for ${sent.what} was mined but failed. What you wanted to lock is still in your wallet.`
+          : `X Layer has not answered this page yet about ${sent.what}. Do not lock it again. This page keeps asking and opens the lock as soon as it shows up.`}
+      </p>
+      {!failed && <p className="mt-3 text-base leading-6 font-semibold">Keep your key file and its passphrase. They belong to this lock.</p>}
+      <div className="mt-6 flex flex-wrap gap-2">
+        <a className="btn btn-secondary" href={txUrl(sent.tx)} target="_blank" rel="noopener noreferrer">
+          Transaction <ArrowSquareOut size={16} aria-hidden="true" />
+        </a>
+        {failed && (
+          <button type="button" className="btn btn-primary" onClick={onFailed}>
+            Back to the form
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { keccak256 } from "viem";
 import { fmtWhen, icsText, localWhen } from "../app/lock/[id]/when.ts";
+import { recipientOf } from "../app/lock/[id]/recipient.ts";
 import { keyEnding, matchLocks, readKeyText, readQuery } from "../app/locks/find.ts";
 import { sealKeyFile } from "../lib/vault/keyfile.ts";
 import { createSeeds, publicKeys } from "../lib/vault/keys.ts";
@@ -46,4 +47,14 @@ test("a lock is found by number, coin address and key file", async () => {
   assert.throws(() => readQuery("0x12"), /Too short/);
   assert.throws(() => readKeyText("hello"), /Not a Q-Lock key file/);
   assert.equal(keyEnding(hash), `${hash.slice(2, 10)}.json`);
+});
+
+test("a recipient whose capitals fail their check is refused, not quietly corrected", () => {
+  const good = "0xaCfC9277254f63Ede9C6Bb0521B20121C8654665";
+  assert.deepEqual(recipientOf(` ${good} `), { address: good });
+  assert.deepEqual(recipientOf(good.toLowerCase()), { address: good });
+  assert.deepEqual(recipientOf(`0x${good.slice(2).toUpperCase()}`), { address: good });
+  // one letter's case changed, and one digit changed
+  for (const bad of [good.replace("aCfC", "acfC"), good.replace("9277", "9278")]) assert.match((recipientOf(bad) as { error: string }).error, /capital letters/);
+  for (const bad of ["", "0x12", `${good}0`, good.slice(2)]) assert.match((recipientOf(bad) as { error: string }).error, /42 characters/);
 });

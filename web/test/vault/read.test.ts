@@ -5,7 +5,7 @@ import { xLayer } from "viem/chains";
 import { ALICE, BOB, NFT, TOKEN, VAULT, clientWith, erc20State, nftState, seedVault, type SeedLock } from "./harness.ts";
 import { vaultAbi } from "../../lib/vault/abi.ts";
 import { NFT_MANAGERS, NftNotAllowedError, PERMANENT } from "../../lib/vault/config.ts";
-import { checkLockTarget, findLockTx, readAllLocks, readLock, readLockFee, readPayout, readTokenLocks } from "../../lib/vault/read.ts";
+import { checkLockTarget, findLockTx, readAllLocks, readLock, readBacking, readLockFee, readPayout, readTokenLocks, stillThere } from "../../lib/vault/read.ts";
 
 // Reads run against the compiled vault from out/ on X Layer, with storage placed through eth_call state overrides.
 // The lock index is its id. Token ids are 7, 9, 11, 12, 13.
@@ -98,6 +98,22 @@ test("readPayout: all of it while the vault has what it owes, a share once the t
   assert.deepEqual(await at(150n), { owed: 150n, held: 150n, pays: 60n });
   assert.deepEqual(await at(900n), { owed: 150n, held: 900n, pays: 60n });
   assert.deepEqual(await at(75n), { owed: 150n, held: 75n, pays: 30n });
+});
+
+test("only what the vault still has of a token is counted", async () => {
+  const count = async (held: bigint) => {
+    const c = clientWith({ ...o, [TOKEN]: erc20State([[VAULT, held]]) });
+    const all = (await readAllLocks(c, { vault: VAULT })).locks;
+    return stillThere(all, await readBacking(c, [TOKEN], VAULT)).map((l) => l.amount);
+  };
+  assert.deepEqual(await count(150n), [100n, 0n, 50n]);
+  assert.deepEqual(await count(900n), [100n, 0n, 50n]);
+  assert.deepEqual(await count(75n), [50n, 0n, 25n]);
+  assert.deepEqual(await count(0n), [0n, 0n, 0n]);
+  // a token that burns every call about its balance has nothing anyone can count on
+  const mute = clientWith({ ...o, [TOKEN]: { code: "0x5b600056" } });
+  assert.equal((await readBacking(mute, [TOKEN], VAULT)).get(TOKEN)?.held, 0n);
+  assert.deepEqual(stillThere((await readAllLocks(client, { vault: VAULT })).locks, new Map()), [], "a token nobody could ask about is not counted");
 });
 
 test("findLockTx asks one block of logs for this lock's Locked event", async () => {

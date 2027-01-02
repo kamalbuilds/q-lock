@@ -3,9 +3,9 @@
 import { ArrowSquareOut, CalendarPlus, CheckCircle, LinkSimple, TelegramLogo, WarningCircle, XLogo } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { erc20Abi, formatUnits, getAddress, isAddress, parseUnits, type Hex } from "viem";
+import { erc20Abi, formatUnits, getAddress, parseUnits, type Hex } from "viem";
 import { unlockCall } from "@/lib/vault/calls";
-import { NFT_MANAGERS, positionKind, vaultAddress, VaultConfigError } from "@/lib/vault/config";
+import { positionKind, vaultAddress, VaultConfigError } from "@/lib/vault/config";
 import { unlockDigestForLock } from "@/lib/vault/digest";
 import { assertKeysFitLock, wipe, type Seeds } from "@/lib/vault/keys";
 import { readUntil } from "@/lib/rpc";
@@ -19,15 +19,16 @@ import { ConnectButton } from "../../components/connect";
 import { copyText, CopyButton } from "../../components/copy";
 import { Countdown, useNow, When } from "../../components/countdown";
 import { grouped } from "../../components/amount";
-import { fmtAmount, fmtDate } from "../../components/format";
+import { fmtAmount, fmtDate, fmtHolds } from "../../components/format";
 import { isoOf } from "../../components/proof";
 import { postUrl, telegramUrl } from "../../components/share";
 import { LockedToken } from "../../components/token-icon";
 import { useWallet } from "../../components/wallet-store";
 import { keyEnding } from "../../locks/find";
 import { useKeyFile } from "../key-opener";
-import { readV3Pair, type Side } from "../holdings";
-import { Err, Label, Missing, VAULT_SOON } from "../ui";
+import { readPositions, type Position } from "@/lib/vault/position";
+import { recipientOf } from "./recipient";
+import { Err, HOOK, Label, Missing, VAULT_SOON } from "../ui";
 import { noAnswer, plainError, publicClient, send } from "../wallet";
 import { checkFor, KeyCheck } from "./key-check";
 import { icsText } from "./when";
@@ -43,7 +44,10 @@ const QLock = () => <span className="whitespace-nowrap">Q-Lock</span>;
 export function ReleasePanel({ id }: { id: string }) {
   const [lock, setLock] = useState<LockInfo | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
-  const [pair, setPair] = useState<[Side, Side] | null>(null);
+  const [inside, setInside] = useState<Position | null>(null);
+  const pair = inside?.pair ?? null;
+  // what the vault still has for this lock, when that is less than the lock says
+  const [short, setShort] = useState<bigint | null>(null);
   // what the dev signed, from the lock's own transaction
   const [origin, setOrigin] = useState<{ tx: Hex; signed: SignedLock | null } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -67,7 +71,7 @@ export function ReleasePanel({ id }: { id: string }) {
       if (!live) return;
       setLock(l);
       // the pair is only a nicer name, so the page works without it
-      if (l.isNFT && l.token === NFT_MANAGERS.uniswapV3) void readV3Pair(l.tokenId).then((p) => live && setPair(p), () => {});
+      if (l.isNFT && positionKind(l.token)) void readPositions(publicClient, [{ manager: l.token, tokenId: l.tokenId }]).then(([p]) => live && setInside(p), () => {});
       const vault = vaultAddress();
       void findLockTx(publicClient, l, vault).then(async (tx) => {
         const t = await publicClient.getTransaction({ hash: tx });
@@ -79,6 +83,7 @@ export function ReleasePanel({ id }: { id: string }) {
           publicClient.readContract({ address: l.token, abi: erc20Abi, functionName: "decimals" }),
         ]);
         if (live) setMeta({ symbol, decimals });
+        void readPayout(publicClient, l.token, l.amount, vault).then(({ pays }) => live && pays < l.amount && setShort(pays), () => {}); // a release reads it again
       }
     } catch (e) {
       if (live) setLoadError(e instanceof VaultConfigError ? VAULT_SOON : noAnswer(e) ? "X Layer did not answer. Reload in a few seconds." : "This lock could not be read. Check the number in the address, then reload.");
@@ -95,7 +100,8 @@ export function ReleasePanel({ id }: { id: string }) {
   const key = useKeyFile(checkFor(lock));
   const left = lock ? (lock.isNFT ? lock.tokenId : lock.amount) : 0n;
   const amountText = typedAmount ?? (lock && meta && !lock.isNFT ? formatUnits(left, decimals) : "");
-  const recipientOk = isAddress(to.trim(), { strict: false });
+  const recipient = recipientOf(to);
+  const recipientOk = "address" in recipient;
   let amount: bigint | null = null;
   if (lock?.isNFT) amount = lock.tokenId;
   else if (lock && amountText.trim()) {
@@ -109,7 +115,7 @@ export function ReleasePanel({ id }: { id: string }) {
   const amountError = lock && !lock.isNFT && amountText.trim() && amount === null ? `Enter an amount above zero and at most ${fmtAmount(lock.amount, decimals)}.` : null;
   const early = !!lock && !lock.permanent && Number(lock.unlockTime) > now;
   const canOpen = !!lock && !lock.released && !lock.permanent && !early;
-  const measureKey = canOpen && !lock.isNFT && recipientOk && amount !== null ? `${to.trim()}:${amount}` : null;
+  const measureKey = canOpen && !lock.isNFT && recipientOk && amount !== null ? `${recipient.address}:${amount}` : null;
   const token = lock?.token;
   useEffect(() => {
     if (!measureKey || !token) return;
@@ -133,7 +139,7 @@ export function ReleasePanel({ id }: { id: string }) {
   const missing = key.missing ?? (!recipientOk ? "Enter where it goes" : amount === null ? "Enter an amount" : measureKey && !arrival ? "Checking how much arrives" : null);
 
   async function release() {
-    if (missing || !canOpen || !lock || !wallet || amount === null) return;
+    if (missing || !canOpen || !lock || !wallet || amount === null || !recipientOk) return;
     setError(null);
     let seeds: Seeds | null = null;
     try {
@@ -146,7 +152,6 @@ export function ReleasePanel({ id }: { id: string }) {
       const fresh = await readLock(publicClient, lock.id, vault);
       if (fresh.released) throw new Error("This lock was already released.");
       if (Number(fresh.unlockTime) > nowSec()) throw new Error("This lock has not reached its unlock date yet.");
-      const recipient = getAddress(to.trim());
       // a release is final, so it is only signed for the payout that is on the page
       const pays = fresh.isNFT ? amount : (await readPayout(publicClient, fresh.token, amount, vault)).pays;
       if (arrival && pays < arrival.pays) {
@@ -154,11 +159,11 @@ export function ReleasePanel({ id }: { id: string }) {
         throw new Error("What the vault can pay for this lock just went down. Read the new amount, then press the button again.");
       }
       const deadline = await signedUntil(publicClient);
-      const digest = unlockDigestForLock(fresh, recipient, amount, deadline, { vault });
+      const digest = unlockDigestForLock(fresh, recipient.address, amount, deadline, { vault });
       setStatus("Signing with your key file...");
       const proof = await buildProof(seeds, digest);
       setStatus("Confirm the release in your wallet. The signature works for 30 minutes.");
-      const receipt = await send(wallet, unlockCall({ id: fresh.id, to: recipient, amount, deadline, proof, vault }), "Release");
+      const receipt = await send(wallet, unlockCall({ id: fresh.id, to: recipient.address, amount, deadline, proof, vault }), "Release");
       const after = await readUntil(() => readLock(publicClient, fresh.id, vault), (l) => wasReleased(fresh, l, amount));
       if (!wasReleased(fresh, after, amount)) throw new Error("The vault record did not change as expected. Check the transaction.");
       const at = await publicClient.getBlock({ blockNumber: receipt.blockNumber }).then(
@@ -167,7 +172,7 @@ export function ReleasePanel({ id }: { id: string }) {
       );
       setLock(after);
       setTypedAmount(null);
-      setResult({ tx: receipt.transactionHash, amount, to: recipient, at, pays, arrives: arrival?.arrives ?? null, signed: { publicKey: proof.mlDsaPk, signature: proof.mlDsaSig, digest, slh: slhOf(proof) } });
+      setResult({ tx: receipt.transactionHash, amount, to: recipient.address, at, pays, arrives: arrival?.arrives ?? null, signed: { publicKey: proof.mlDsaPk, signature: proof.mlDsaSig, digest, slh: slhOf(proof) } });
     } catch (e) {
       setError(e instanceof VaultConfigError ? VAULT_SOON : plainError(e));
     } finally {
@@ -197,7 +202,7 @@ export function ReleasePanel({ id }: { id: string }) {
     );
 
   const say = (v: bigint) => `${fmtAmount(v, decimals)} ${meta?.symbol ?? ""}`;
-  const what = lock.isNFT ? (pair ? `${pair[0].symbol} / ${pair[1].symbol} liquidity` : `${positionKind(lock.token) ? `${positionKind(lock.token)} position` : "NFT"} ${lock.tokenId}`) : say(lock.amount);
+  const what = lock.isNFT ? (inside?.empty ? `Empty ${positionKind(lock.token)} position ${lock.tokenId}` : pair ? `${pair[0].symbol} / ${pair[1].symbol} liquidity` : `${positionKind(lock.token) ? `${positionKind(lock.token)} position` : "NFT"} ${lock.tokenId}`) : say(lock.amount);
   // the act the button and the title name
   const act = `Release ${lock.isNFT ? what : amount === null ? (meta?.symbol ?? "") : say(amount)}`;
   const title = lock.released ? "Released" : result ? `${what} still in the lock` : canOpen ? `Release ${what}` : what;
@@ -260,6 +265,11 @@ export function ReleasePanel({ id }: { id: string }) {
               {title}
             </h1>
             <p className="mt-2 text-base leading-6 text-ink-2">{note}</p>
+            {inside && !lock.released && (
+              <p className={`mt-1 text-base leading-6 ${inside.empty ? "font-semibold text-warn" : "text-ink-2"}`}>{inside.empty ? "There is no liquidity in this position, so this lock holds nothing of value." : fmtHolds(inside.pair) && `It holds ${fmtHolds(inside.pair)}.`}</p>
+            )}
+            {inside?.hook && !inside.empty && !lock.released && <p className="mt-1 text-sm leading-5 text-warn">{HOOK}</p>}
+            {short !== null && !lock.released && !result && <p className="mt-1 text-base leading-6 font-semibold text-warn">The vault has {say(short)} left for it. {meta?.symbol} took the rest out of the vault by itself.</p>}
           </div>
         </div>
         {early && (
@@ -330,7 +340,7 @@ export function ReleasePanel({ id }: { id: string }) {
             <Label htmlFor="to">Send to</Label>
             <textarea id="to" rows={2} className="field resize-none py-3 font-mono leading-6 break-all" value={to} onChange={(e) => setTo(e.target.value.replace(/\s/g, ""))} autoComplete="off" spellCheck={false} placeholder="0x..." aria-invalid={!!to && !recipientOk} />
             {wallet && to === wallet.account && <p className="mt-2 text-sm text-ink-2">Your connected wallet.</p>}
-            <Err>{to && !recipientOk ? "An address starts with 0x and is 42 characters long." : null}</Err>
+            <Err>{to && !recipientOk ? recipient.error : null}</Err>
             {lock.isNFT ? (
               <p className="mt-4 text-sm text-ink-2">The whole position goes out at once.</p>
             ) : (

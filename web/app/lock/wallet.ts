@@ -11,6 +11,9 @@ export const publicClient: PublicClient = createPublicClient({ chain: xLayer, tr
 
 export { noAnswer, plainError };
 
+/** The wallet sent it and X Layer has not shown it to this page. It may still go through. */
+class Unconfirmed extends Error {}
+
 type Call = { address: Address; abi: unknown; functionName: string; args: readonly unknown[]; value?: bigint };
 
 /**
@@ -33,13 +36,13 @@ export async function send(w: Wallet, call: Call, label: string, onHash?: (hash:
     toast({ kind: "pending", title: `${label}: waiting for X Layer`, href: txUrl(hash) }, id);
     const receipt = await publicClient.waitForTransactionReceipt({ hash }).catch(() => {
       // the wallet did send it, so "failed" would be a guess
-      throw new Error("The transaction was sent, but X Layer has not confirmed it to this page yet. Check it on the explorer before trying again.");
+      throw new Unconfirmed("The transaction was sent, but X Layer has not confirmed it to this page yet. Check it on the explorer before trying again.");
     });
     if (receipt.status !== "success") throw new Error("The transaction was mined but failed.");
     toast({ kind: "success", title: `${label}: confirmed`, href: txUrl(hash) }, id);
     return receipt;
   } catch (e) {
-    toast({ kind: "error", title: `${label}: not done`, text: plainError(e), href: sent && txUrl(sent) }, id);
+    toast({ kind: "error", title: `${label}: ${e instanceof Unconfirmed ? "sent, not confirmed yet" : "not done"}`, text: plainError(e), href: sent && txUrl(sent) }, id);
     throw e;
   }
 }

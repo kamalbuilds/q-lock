@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decodeFunctionData, encodeFunctionData, erc20Abi, getAddress, toFunctionSelector, type Abi, type AbiFunction, type AbiItem } from "viem";
-import { ALICE, BOB, NFT, TOKEN, VAULT, VAULT_ART } from "./harness.ts";
+import { decodeFunctionData, encodeFunctionData, getAddress, toFunctionSelector, type Abi, type AbiFunction, type AbiItem } from "viem";
+import { ALICE, BOB, clientWith, NFT, TOKEN, VAULT, VAULT_ART } from "./harness.ts";
 import { erc721Abi, vaultAbi } from "../../lib/vault/abi.ts";
 import { NFT_MANAGERS, NftNotAllowedError, VaultConfigError, vaultAddress } from "../../lib/vault/config.ts";
 import { approveErc20Call, approveNftCall, extendCall, lockCall, unlockCall } from "../../lib/vault/calls.ts";
@@ -42,7 +42,13 @@ test("call builders encode to what the contract decodes, with the fee as value",
   const unl = unlockCall({ vault: VAULT, id: 3n, to: BOB, amount: 2n, deadline: 9n, proof });
   assert.deepEqual(roundtrip(unl), [3n, BOB, 2n, 9n, proof]);
   assert.deepEqual(approveErc20Call({ vault: VAULT, token: TOKEN, amount: 9n }).args, [VAULT, 9n]);
-  assert.equal(approveErc20Call({ vault: VAULT, token: TOKEN, amount: 9n }).abi, erc20Abi);
+});
+
+test("a token whose approve returns nothing can be approved, and so can one that returns true", async () => {
+  const call = approveErc20Call({ vault: VAULT, token: TOKEN, amount: 9n });
+  // STOP: succeeds and returns no data, like USDT on Ethereum
+  for (const code of ["0x00", "0x600160005260206000f3"] as const) await assert.doesNotReject(clientWith({ [TOKEN]: { code } }).simulateContract({ account: ALICE, ...call }), code);
+  await assert.rejects(clientWith({ [TOKEN]: { code: "0x60006000fd" } }).simulateContract({ account: ALICE, ...call }));
 });
 
 test("NFT approvals are for one position, and only the Uniswap V3 and V4 managers", () => {

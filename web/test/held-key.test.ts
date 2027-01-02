@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Activity, type ActivityProps, act, createElement } from "react";
 // @ts-expect-error the package ships no types
 import { create } from "react-test-renderer";
-import { useHeldKey } from "../app/lock/held-key.ts";
+import { onlyPasted, useHeldKey } from "../app/lock/held-key.ts";
 import { createSeeds, publicKeys } from "../lib/vault/keys.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -43,4 +43,16 @@ test("leaving the wizard and coming back keeps Lock off until the key file is op
   await open();
   assert.equal(off(), false);
   assert.ok(key.seeds.current!.ml.some((b) => b !== 0));
+});
+
+test("text pasted back into the page that made the key does not prove it was saved", async () => {
+  let key!: ReturnType<typeof useHeldKey>;
+  const Wizard = () => ((key = useHeldKey()), null);
+  await act(async () => void create(createElement(Wizard)));
+  const [made, old] = [createSeeds(), createSeeds()].map((s) => ({ seeds: s, pk: publicKeys(s) }));
+  await act(async () => key.hold(made.seeds, made.pk, { name: "qlock.json", text: "{}" }, false));
+  assert.equal(onlyPasted(made.pk, null), true);
+  assert.equal(onlyPasted(made.pk, "qlock.json"), false, "a file is a copy");
+  await act(async () => key.hold(old.seeds, old.pk, { name: "qlock.json", text: "{}", pasted: true }, true));
+  assert.equal(onlyPasted(old.pk, null), false, "a key from an earlier visit had to come from somewhere");
 });

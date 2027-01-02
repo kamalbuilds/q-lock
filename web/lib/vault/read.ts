@@ -161,6 +161,21 @@ export async function readPayout(client: PublicClient, token: Address, amount: b
   return { owed, held, pays: held < owed ? (amount * held) / owed : amount };
 }
 
+/** What the vault has of each token against what it owes its lockers. A token that refuses to say counts as gone; silence from X Layer throws. */
+export async function readBacking(client: PublicClient, tokens: Address[], vault: Address = vaultAddress()): Promise<Map<Address, { owed: bigint; held: bigint }>> {
+  const res = answered(
+    await askEach(client, { per: 2, contracts: tokens.flatMap((t) => [{ address: vault, abi: vaultAbi, functionName: "owed", args: [t] } as const, { address: t, abi: erc20Abi, functionName: "balanceOf", args: [vault] } as const]) }),
+  );
+  return new Map(tokens.map((t, i) => [t, { owed: res[i * 2].status === "success" ? (res[i * 2].result as bigint) : 1n, held: res[i * 2].status === "success" && res[i * 2 + 1].status === "success" ? (res[i * 2 + 1].result as bigint) : 0n }]));
+}
+
+/** ERC-20 locks with only what the vault still has of them: a token can take back what was locked. Locks of a token nobody asked about are left out. */
+export const stillThere = (locks: LockInfo[], backing: Map<Address, { owed: bigint; held: bigint }>): Erc20Lock[] =>
+  locks.flatMap((l) => {
+    const b = backing.get(l.token);
+    return l.isNFT || !b ? [] : [b.held < b.owed ? { ...l, amount: (l.amount * b.held) / b.owed } : l];
+  });
+
 /** The vault's current fee for a new lock, in OKB wei. Read it right before building the lock call: lock() reverts unless msg.value equals it. */
 export const readLockFee = (client: PublicClient, vault: Address = vaultAddress()) =>
   client.readContract({ address: vault, abi: vaultAbi, functionName: "lockFee" });

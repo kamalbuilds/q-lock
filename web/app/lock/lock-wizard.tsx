@@ -3,19 +3,19 @@
 import { CheckCircle, Circle, CircleNotch, DownloadSimple, Plus } from "@phosphor-icons/react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
-import { erc20Abi, formatUnits, getAddress, keccak256, parseEventLogs, parseUnits, toHex, type Address } from "viem";
+import { erc20Abi, formatUnits, getAddress, keccak256, parseUnits, toHex, type Address, type Hex } from "viem";
 import type { Market } from "@/lib/market";
-import { erc721Abi, vaultAbi } from "@/lib/vault/abi";
+import { erc721Abi } from "@/lib/vault/abi";
 import { approveErc20Call, approveNftCall, lockCall } from "@/lib/vault/calls";
 import { NFT_MANAGERS, PERMANENT, VaultConfigError, vaultAddress } from "@/lib/vault/config";
 import { lockDigest } from "@/lib/vault/digest";
 import { sealKeyFile } from "@/lib/vault/keyfile";
-import { createSeeds, publicKeys, wipe, type PublicKeys } from "@/lib/vault/keys";
+import { createSeeds, publicKeys, wipe, type PublicKeys, type Seeds } from "@/lib/vault/keys";
 import { readTraits } from "@/lib/vault/traits";
 import { measureArrival } from "@/lib/vault/measure";
-import { readUntil } from "@/lib/rpc";
+import { finishLock } from "@/lib/vault/finish";
 import { buildProof } from "@/lib/vault/proof";
-import { readLock, readLockFee, signedUntil } from "@/lib/vault/read";
+import { readLockFee, signedUntil } from "@/lib/vault/read";
 import { percentOfSupply, plainAmount } from "../components/amount";
 import { explorerUrl, shortAddress, txUrl } from "../components/address";
 import { ConnectButton } from "../components/connect";
@@ -27,13 +27,16 @@ import { SupplyBar } from "../components/supply-bar";
 import { LockedToken } from "../components/token-icon";
 import { VaultNote, vaultOpen } from "../components/vault-note";
 import { useWallet, type Wallet } from "../components/wallet-store";
+import type { Side } from "./holdings";
 import { AmountField, PositionPicker, TokenPicker, type PickedPosition, type Unit } from "./asset-step";
 import type { Token } from "./holdings";
-import { useHeldKey } from "./held-key";
+import { onlyPasted, useHeldKey } from "./held-key";
 import { useOnLeave } from "./leave";
+import { PasteAgain, takeDraft } from "./paste-again";
 import { KeyOpener, type Opened } from "./key-opener";
-import { Err, Label, Missing, PassField, VAULT_SOON } from "./ui";
+import { Err, HOOK, Label, Missing, PassField, VAULT_SOON } from "./ui";
 import { downloadText, plainError, publicClient, send } from "./wallet";
+import { useSent, Waiting } from "./waiting";
 import { Locked, SaveAgain, type Done } from "./wizard-done";
 import { Intro } from "./wizard-intro";
 import { keyFileName, opensAt, traitText } from "./wizard-text";
@@ -122,12 +125,17 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   const [pass2, setPass2] = useState("");
   const [show, setShow] = useState(false);
   const [keyBusy, setKeyBusy] = useState(false);
+  // the key text was pasted back into the page that made it
+  const [pasted, setPasted] = useState(false);
+  const [resumed, setResumed] = useState(false);
   const [keyError, setKeyError] = useState<string | null>(null);
 
   const [fee, setFee] = useState<bigint | null>(null);
   const [phase, setPhase] = useState<number | null>(null);
   const [lockError, setLockError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
+  // a lock that left the wallet and has not shown up: the form stays away until it is known, a reload included
+  const [sent, setSent] = useSent();
 
   const vaultReady = vaultOpen();
 
@@ -198,6 +206,24 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
     };
   }, [address]);
   const quote = market && market.address === address ? market.market : null;
+
+  // back from the reload that a pasted key asks for: the same lock, and the key still to be shown
+  useEffect(() => {
+    const d = takeDraft();
+    if (!d) return;
+    /* eslint-disable react-hooks/set-state-in-effect -- storage can only be read in the browser, and once */
+    setKind(d.kind);
+    setWant(d.token ?? "");
+    setAmountText(d.amountText);
+    setUnit(d.unit);
+    setPreset(d.preset as Preset);
+    setCustomDate(d.customDate);
+    if (d.account && d.position) setPos({ account: d.account, position: { ...d.position, tokenId: BigInt(d.position.tokenId) } });
+    setMode("old");
+    setResumed(true);
+    setStep(1);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [setMode]);
 
   const [traits, setTraits] = useState<{ address: Address; notes: string[] } | null>(null);
   const symbol = token?.symbol;
@@ -284,9 +310,15 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   const nameFor = (mlDsa: PublicKeys["mlDsa"]) => keyFileName(kind === "token" ? face?.symbol : `${position?.pair?.map((s) => s.symbol).join("") ?? ""}LP`, unlockTimeAt(BigInt(nowSec()))!, mlDsa);
 
   const holdOld = ({ seeds, keys: pk, file: f }: Opened) => {
+    if (onlyPasted(pk, f.name)) return askAgain(seeds);
     hold(seeds, pk, { name: f.name ?? nameFor(pk.mlDsa), text: f.text, pasted: f.name === null }, true);
     setStep(1); // someone who left at step 3 stays here until the second copy is confirmed
   };
+
+  function askAgain(seeds: Seeds) {
+    wipe(seeds);
+    setPasted(true);
+  }
 
   async function createKey() {
     if (passMissing) return;
@@ -341,14 +373,19 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       setPhase(1);
       const proof = await proofP;
       setPhase(2);
-      const receipt = await send(wallet, lockCall({ token: lockToken, amount: lockAmount, unlockTime, deadline, proof, fee: feeNow, vault }), "Lock");
+      // from the moment the wallet has sent it, an error here no longer means there is no lock
+      let hash: Hex | undefined;
+      await send(wallet, lockCall({ token: lockToken, amount: lockAmount, unlockTime, deadline, proof, fee: feeNow, vault }), "Lock", (h) => (hash = h as Hex)).catch((e) => {
+        if (!hash) throw e;
+      });
+      const tx = hash!;
       setPhase(3);
-      const id = parseEventLogs({ abi: vaultAbi, eventName: "Locked", logs: receipt.logs })[0]?.args.id;
-      if (id === undefined) throw new Error("The lock went through but its number could not be read. Check the transaction.");
-      const stored = await readUntil(() => readLock(publicClient, id, vault));
-      if (stored.creator !== wallet.account || stored.unlockTime !== unlockTime || stored.released) throw new Error("The vault record does not match what you asked for. Check the transaction.");
+      const end = await finishLock(publicClient, tx, vault);
+      if (end.state === "failed") throw new Error("The transaction was mined but failed, so nothing was locked.");
       key.drop();
-      const tx = receipt.transactionHash;
+      if (end.state === "unknown") return setSent({ tx, what });
+      const stored = end.lock;
+      const id = stored.id;
       const permanent = unlockTime === PERMANENT;
       // what arrived, which is less than what was sent when the token takes a fee on transfers
       if (token && !stored.isNFT) {
@@ -376,6 +413,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   }
 
   if (done) return <Locked done={done} file={file} />;
+  if (sent) return <Waiting sent={sent} onFailed={() => setSent(null)} />;
 
   const opens = preset === "permanent" ? "Never" : dateOk ? fmtDate(isoOf(preview!)) : null;
   const when = preset !== "permanent" && dateOk ? opensAt(preview!) : null;
@@ -402,7 +440,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
         <Stepper step={at} reach={reach} onGo={setStep} />
         <section aria-labelledby="step" className="pt-6">
           <Title id="step" ref={heading} tabIndex={-1} className={`mb-4 font-bold focus:outline-none ${at === 0 ? "text-xl" : "text-[28px] leading-8 tracking-[-0.02em] md:text-[40px] md:leading-11"}`}>
-            {["What are you locking, and until when?", verified ? "Your key works" : mode === "old" ? "Open your key file" : keys ? "Now prove you saved it" : "Make the key that opens it", "Check it, then lock"][at]}
+            {["What are you locking, and until when?", pasted && !verified ? "Show it from where you saved it" : verified ? "Your key works" : mode === "old" ? "Open your key file" : keys ? "Now prove you saved it" : "Make the key that opens it", "Check it, then lock"][at]}
           </Title>
 
           {at === 0 && (
@@ -533,10 +571,12 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                   </div>
                   <Next ready={copied} missing="Tick the box when both are done." onClick={() => setStep(2)} />
                 </>
+              ) : pasted ? (
+                <PasteAgain onFile={() => setPasted(false)} draft={{ account, kind, token: token?.address ?? null, amountText, unit, preset, customDate, position: position && { ...position, tokenId: position.tokenId.toString(), pair: position.pair && (position.pair.map(({ address, symbol }) => ({ address, symbol })) as [Side, Side]) } }} />
               ) : mode === "old" ? (
                 <>
                   <p className="mb-4 max-w-xl text-base leading-6 text-ink-2">
-                    {key.left ? "This page let go of your key when you left it. Open the file you saved to go on." : "Pick a Q-Lock key file you made before and type its passphrase."} It stays in this browser. {BOTH_SIGN}
+                    {key.left ? "This page let go of your key when you left it. Open the file you saved to go on." : resumed ? "Now paste the text from where you saved it, or choose the file." : "Pick a Q-Lock key file you made before and type its passphrase."} It stays in this browser. {BOTH_SIGN}
                   </p>
                   <KeyOpener key="old" label="Open my key file" check={() => {}} onOpen={holdOld} />
                   <VaultNote className="mt-2 text-center" />
@@ -597,7 +637,8 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                       check={(k) => {
                         if (k.mlDsa !== keys.mlDsa || k.slhDsa !== keys.slhDsa) throw new Error("This is a different key file, not the one you just made.");
                       }}
-                      onOpen={({ seeds }) => {
+                      onOpen={({ seeds, keys: pk, file: f }) => {
+                        if (onlyPasted(pk, f.name)) return askAgain(seeds);
                         wipe(seeds);
                         key.mark({ opened: true });
                       }}
@@ -672,6 +713,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                   {t}
                 </p>
               ))}
+              {kind === "position" && position?.hook && <p className="mt-4 rounded-control border border-warn px-4 py-3 text-base leading-6 font-semibold text-warn">{HOOK}</p>}
               {taxNote && (
                 <p role="status" className="mt-4 rounded-control border border-warn px-4 py-3 text-base leading-6 font-semibold text-warn">
                   {taxNote}

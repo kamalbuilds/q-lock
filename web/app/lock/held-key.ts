@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import type { Hex } from "viem";
 import { wipe, type PublicKeys, type Seeds } from "../../lib/vault/keys.ts";
 import type { KeyCopy } from "./wizard-done";
+
+/** Keys made since this page was loaded. A reload empties it, and with it every copy that only this tab had. */
+const madeHere = new Set<Hex>();
+
+/** Text pasted back into the page that made it proves nothing: it may be in the clipboard and nowhere else. name is null for pasted text. */
+export const onlyPasted = (keys: PublicKeys, name: string | null) => name === null && madeHere.has(keys.mlDsa);
 
 /** opened: the saved file was opened with its passphrase. copied: the developer says a second copy exists. */
 type Held = { keys: PublicKeys; file: KeyCopy; opened: boolean; copied: boolean };
@@ -34,6 +41,7 @@ export function useHeldKey() {
   /** Takes over the keys in hand. A file opened a moment ago counts as opened; a new one has yet to be. */
   const hold = (s: Seeds, keys: PublicKeys, file: KeyCopy, opened: boolean) => {
     drop();
+    if (!opened) madeHere.add(keys.mlDsa);
     seeds.current = s;
     setHeld({ keys, file, opened, copied: false });
     setLeft(false);

@@ -89,16 +89,18 @@ const STRETCH = "after:absolute after:inset-0";
 export function PositionLine({ p }: { p: PositionRow }) {
   return (
     <li className={LINE}>
-      {p.pair && <PairIcon a={p.pair[0]} b={p.pair[1]} />}
+      <PairIcon a={p.pair[0]} b={p.pair[1]} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-base leading-5 font-semibold">
           <Link href={`/lock/${p.id}`} className={STRETCH}>
-            {p.pair ? `${p.pair[0].symbol} / ${p.pair[1].symbol}` : `Position #${p.tokenId}`}
+            {p.pair[0].symbol} / {p.pair[1].symbol}
           </Link>
         </p>
+        <p className="mt-1 text-sm leading-5 text-ink-2">{p.holds ?? "Its amounts could not be read"}</p>
         <p className="mt-1 text-xs leading-4 text-ink-3">
           {p.kind} liquidity · <Opens permanent={p.permanent} unlockTime={p.unlockTime} />
         </p>
+        {p.hook && <p className="mt-1 text-xs leading-4 text-warn">This pool has a hook: code that runs on every trade and withdrawal.</p>}
       </div>
       <span className="hidden sm:block">
         <KeyChip quantum />

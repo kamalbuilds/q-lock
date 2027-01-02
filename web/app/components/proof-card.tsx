@@ -369,7 +369,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
         {proof.backed !== null && (
           <p role="status" className="mt-4 flex items-start gap-2 rounded-control bg-panel px-4 py-3 text-warn">
             <WarningCircle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-            The Q-Lock vault has only {fmtPercent(proof.backed)} of the {name} its locks add up to. The token shrank the balance by itself, and each release pays its share of what is left.
+            The Q-Lock vault has {proof.backed < 0.01 ? "none" : `only ${fmtPercent(proof.backed)}`} of the {name} that was locked in it. The token took the rest out of the vault by itself. Only what is still there is counted on this page.
           </p>
         )}
 
