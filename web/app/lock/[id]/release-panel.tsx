@@ -1,34 +1,43 @@
 "use client";
 
-import { ArrowSquareOut, CheckCircle, LinkSimple, TelegramLogo, WarningCircle, XLogo } from "@phosphor-icons/react";
+import { ArrowSquareOut, CalendarPlus, CheckCircle, LinkSimple, TelegramLogo, WarningCircle, XLogo } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { erc20Abi, formatUnits, getAddress, isAddress, keccak256, parseUnits, type Hex } from "viem";
+import { erc20Abi, formatUnits, getAddress, isAddress, parseUnits, type Hex } from "viem";
 import { unlockCall } from "@/lib/vault/calls";
 import { NFT_MANAGERS, positionKind, vaultAddress, VaultConfigError } from "@/lib/vault/config";
 import { unlockDigestForLock } from "@/lib/vault/digest";
 import { assertKeysFitLock, wipe, type Seeds } from "@/lib/vault/keys";
 import { buildProof } from "@/lib/vault/proof";
-import { signedLock, type SignedLock } from "@/lib/vault/onchain";
+import { signedLock, slhOf, type SignedLock } from "@/lib/vault/onchain";
+import { measureArrival } from "@/lib/vault/measure";
 import { findLockTx, readLock, type LockInfo } from "@/lib/vault/read";
 import { AskChain } from "../../components/ask-chain";
 import { explorerUrl, shortAddress, txUrl } from "../../components/address";
 import { ConnectButton } from "../../components/connect";
 import { copyText, CopyButton } from "../../components/copy";
-import { Countdown, useNow } from "../../components/countdown";
+import { Countdown, useNow, When } from "../../components/countdown";
 import { grouped } from "../../components/amount";
 import { fmtAmount, fmtDate } from "../../components/format";
 import { isoOf } from "../../components/proof";
 import { postUrl, telegramUrl } from "../../components/share";
 import { LockedToken } from "../../components/token-icon";
 import { useWallet } from "../../components/wallet-store";
+import { keyEnding } from "../../locks/find";
 import { useKeyFile } from "../key-opener";
 import { readV3Pair, type Side } from "../holdings";
-import { Err, Label, VAULT_SOON } from "../ui";
+import { Err, Label, Missing, VAULT_SOON } from "../ui";
 import { noAnswer, plainError, publicClient, send } from "../wallet";
+import { checkFor, KeyCheck } from "./key-check";
+import { icsText } from "./when";
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 type Meta = { symbol: string; decimals: number };
+/** What a release did, and what opened the lock for it. at is the block's time, null when it could not be read. */
+type Result = { tx: string; amount: bigint; to: string; at: number | null; arrives: bigint | null; signed: SignedLock };
+
+const REPO = "https://github.com/kamalbuilds/q-lock";
+const QLock = () => <span className="whitespace-nowrap">Q-Lock</span>;
 
 export function ReleasePanel({ id }: { id: string }) {
   const [lock, setLock] = useState<LockInfo | null>(null);
@@ -45,7 +54,9 @@ export function ReleasePanel({ id }: { id: string }) {
   const [typedAmount, setTypedAmount] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ tx: string; lock: LockInfo } | null>(null);
+  const [result, setResult] = useState<Result | null>(null);
+  // what would reach the recipient, for the recipient and amount named in key
+  const [measured, setMeasured] = useState<{ key: string; arrives: bigint | null } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -80,9 +91,7 @@ export function ReleasePanel({ id }: { id: string }) {
   const to = toText ?? wallet?.account ?? "";
 
   const decimals = meta?.decimals ?? 0;
-  const key = useKeyFile((k) => {
-    if (lock && keccak256(k.mlDsa) !== lock.mlDsaPkHash) throw new Error(`This key file belongs to another lock. This one needs the file whose name contains ${lock.mlDsaPkHash.slice(2, 10)}.`);
-  });
+  const key = useKeyFile(checkFor(lock));
   const left = lock ? (lock.isNFT ? lock.tokenId : lock.amount) : 0n;
   const amountText = typedAmount ?? (lock && meta && !lock.isNFT ? formatUnits(left, decimals) : "");
   const recipientOk = isAddress(to.trim(), { strict: false });
@@ -99,7 +108,28 @@ export function ReleasePanel({ id }: { id: string }) {
   const amountError = lock && !lock.isNFT && amountText.trim() && amount === null ? `Enter an amount above zero and at most ${fmtAmount(lock.amount, decimals)}.` : null;
   const early = !!lock && !lock.permanent && Number(lock.unlockTime) > now;
   const canOpen = !!lock && !lock.released && !lock.permanent && !early;
-  const missing = key.missing ?? (!recipientOk ? "Enter where it goes" : amount === null ? "Enter an amount" : null);
+  const measureKey = canOpen && !lock.isNFT && recipientOk && amount !== null ? `${to.trim()}:${amount}` : null;
+  const token = lock?.token;
+  useEffect(() => {
+    if (!measureKey || !token) return;
+    let live = true;
+    const [recipient, raw] = measureKey.split(":");
+    // a short wait, so typing an amount does not ask the chain once per digit
+    const t = setTimeout(() => {
+      void Promise.resolve()
+        .then(() => measureArrival(publicClient, { token, from: vaultAddress(), to: getAddress(recipient), amount: BigInt(raw) }))
+        .then(
+          (arrives) => live && setMeasured({ key: measureKey, arrives }),
+          () => live && setMeasured({ key: measureKey, arrives: null }),
+        );
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [measureKey, token]);
+  const arrival = measured && measured.key === measureKey ? measured : null;
+  const missing = key.missing ?? (!recipientOk ? "Enter where it goes" : amount === null ? "Enter an amount" : measureKey && !arrival ? "Checking how much arrives" : null);
 
   async function release() {
     if (missing || !canOpen || !lock || !wallet || amount === null) return;
@@ -124,8 +154,13 @@ export function ReleasePanel({ id }: { id: string }) {
       const after = await readLock(publicClient, fresh.id, vault);
       const reduced = after.released || (!after.isNFT && !fresh.isNFT && after.amount === fresh.amount - amount);
       if (!reduced) throw new Error("The vault record did not change as expected. Check the transaction.");
+      const at = await publicClient.getBlock({ blockNumber: receipt.blockNumber }).then(
+        (b) => Number(b.timestamp),
+        () => null,
+      );
       setLock(after);
-      setResult({ tx: receipt.transactionHash, lock: after });
+      setTypedAmount(null);
+      setResult({ tx: receipt.transactionHash, amount, to: recipient, at, arrives: arrival?.arrives ?? null, signed: { publicKey: proof.mlDsaPk, signature: proof.mlDsaSig, digest, slh: slhOf(proof) } });
     } catch (e) {
       setError(e instanceof VaultConfigError ? VAULT_SOON : plainError(e));
     } finally {
@@ -145,19 +180,40 @@ export function ReleasePanel({ id }: { id: string }) {
         </Link>
       </div>
     );
-  if (!lock || !now) return <div className="skeleton h-96 !rounded-panel" role="status" aria-label="Reading the lock" />;
+  // without the coin's decimals every amount on this page would be wrong, so wait for them
+  if (!lock || !now || (!lock.isNFT && !meta))
+    return (
+      <>
+        <h1 className="sr-only">Reading lock {id.slice(0, 20)}</h1>
+        <div className="skeleton h-96 !rounded-panel" role="status" aria-label="Reading the lock" />
+      </>
+    );
 
-  const what = lock.isNFT ? (pair ? `${pair[0].symbol} / ${pair[1].symbol} liquidity` : `${positionKind(lock.token) ? `${positionKind(lock.token)} position` : "NFT"} ${lock.tokenId}`) : `${fmtAmount(lock.amount, decimals)} ${meta?.symbol ?? ""}`;
+  const say = (v: bigint) => `${fmtAmount(v, decimals)} ${meta?.symbol ?? ""}`;
+  const what = lock.isNFT ? (pair ? `${pair[0].symbol} / ${pair[1].symbol} liquidity` : `${positionKind(lock.token) ? `${positionKind(lock.token)} position` : "NFT"} ${lock.tokenId}`) : say(lock.amount);
+  // the act the button and the title name
+  const act = `Release ${lock.isNFT ? what : amount === null ? (meta?.symbol ?? "") : say(amount)}`;
+  const title = lock.released ? "Released" : result ? `${what} still in the lock` : canOpen ? `Release ${what}` : what;
   const head = lock.released ? "Released" : lock.permanent ? "Locked for good" : early ? "Locked" : "Ready to open";
-  const note = lock.released
-    ? "Nothing is left in this lock."
-    : lock.permanent
-      ? "Nobody can ever take this out, its creator included."
-      : early
-        ? `Opens on ${fmtDate(isoOf(lock.unlockTime))}, and only with its key file.`
-        : "The date has passed. The key file can open it now.";
+  const note = lock.released ? (
+    "Nothing is left in this lock."
+  ) : lock.permanent ? (
+    "Nobody can ever take this out, its creator included."
+  ) : early ? (
+    <>
+      Opens <When at={Number(lock.unlockTime)} />, and only with its key file.
+    </>
+  ) : (
+    <>
+      Open since <When at={Number(lock.unlockTime)} />. The key file can release it.
+    </>
+  );
   const url = `${window.location.origin}/lock/${lock.id}`;
   const text = `${what} locked in Q-Lock ${lock.permanent ? "for good" : `until ${fmtDate(isoOf(lock.unlockTime))}`}. Opens only with a post-quantum key. A stolen wallet key can't.`;
+
+  const calendar = early
+    ? `data:text/calendar;charset=utf-8,${encodeURIComponent(icsText({ uid: `lock-${lock.id}-${lock.token}@q-lock`, at: Number(lock.unlockTime), made: now, title: `Lock ${lock.id} opens: ${what}`, url, note: `To release it you need the key file ending in ${keyEnding(lock.mlDsaPkHash)} and its passphrase.` }))}`
+    : null;
 
   const actions = (
         <div className="mt-4 flex flex-wrap gap-2">
@@ -186,15 +242,15 @@ export function ReleasePanel({ id }: { id: string }) {
       <section aria-labelledby="lock-title" className="min-w-0 lg:col-start-1">
         <div className="flex items-center gap-5 md:gap-8">
           <span className="md:hidden">
-            <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released || canOpen ? "not_locked" : "locked"} size={84} />
+            <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released || result ? "not_locked" : "locked"} size={84} />
           </span>
           <span className="max-md:hidden">
-            <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released || canOpen ? "not_locked" : "locked"} size={128} />
+            <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released || result ? "not_locked" : "locked"} size={128} />
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-ink-2">Lock {lock.id.toString()}</p>
             <h1 id="lock-title" className="mt-1 text-[28px] leading-8 font-bold tracking-[-0.02em] break-words text-ice md:text-[40px] md:leading-11">
-              {lock.released ? head : what}
+              {title}
             </h1>
             <p className="mt-2 text-base leading-6 text-ink-2">{note}</p>
           </div>
@@ -203,25 +259,63 @@ export function ReleasePanel({ id }: { id: string }) {
           <div className="mt-8">
             <h2 className="mb-3 font-semibold">Unlocks in</h2>
             <Countdown until={Number(lock.unlockTime)} />
+            {calendar && (
+              <a className="btn btn-secondary mt-4" href={calendar} download={`qlock-lock-${lock.id}.ics`}>
+                <CalendarPlus size={16} aria-hidden="true" /> Add to calendar
+              </a>
+            )}
+          </div>
+        )}
+        {!lock.released && !lock.permanent && !result && (
+          <div>
+            <KeyCheck lock={lock} />
           </div>
         )}
       </section>
 
       <aside aria-label="Release" className="min-w-0 rounded-panel bg-panel lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
       {result ? (
-        <section className="p-4 md:p-6" role="status">
-          <h2 className="flex items-center gap-2 text-base font-semibold">
-            <CheckCircle size={20} weight="fill" className="text-up" aria-hidden="true" /> Released
-          </h2>
-          <p className="mt-2 text-ink-2">{lock.released || lock.isNFT ? "Everything in this lock went out." : `${fmtAmount(lock.amount, decimals)} ${meta?.symbol ?? ""} is still locked. Reload this page to release the rest.`}</p>
+        <section className="p-4 md:p-6">
+          <div role="status">
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <CheckCircle size={20} weight="fill" className="text-up" aria-hidden="true" /> Released
+            </h2>
+            <p className="mt-2">
+              <strong>{lock.isNFT ? what : say(result.amount)}</strong> sent to <span className="font-mono text-xs whitespace-nowrap">{shortAddress(result.to)}</span>
+              {result.at !== null && (
+                <>
+                  {" "}
+                  on <When at={result.at} />
+                </>
+              )}
+              .
+            </p>
+            {result.arrives !== null && result.arrives < result.amount && <p className="mt-2 text-warn">{meta?.symbol} keeps a fee, so about {fmtAmount(result.arrives, decimals)} arrived.</p>}
+          </div>
           <a className="btn btn-secondary mt-4" href={txUrl(result.tx)} target="_blank" rel="noopener noreferrer">
             Transaction <ArrowSquareOut size={16} aria-hidden="true" />
           </a>
+          {!lock.released && !lock.isNFT && (
+            <div className="mt-4 border-t border-line pt-4">
+              <p className="mb-3">
+                <strong>{say(lock.amount)}</strong> is still in lock {lock.id.toString()}.
+              </p>
+              <button type="button" className="btn btn-primary" onClick={() => setResult(null)}>
+                Release more
+              </button>
+            </div>
+          )}
+          <div className="mt-4">
+            <AskChain what="release" signed={result.signed} />
+          </div>
         </section>
       ) : canOpen ? (
         <section className="divide-y divide-line">
           <div className="p-4 md:p-6">
-            <h2 className="mb-4 text-base font-semibold">Your key file</h2>
+            <h2 className="text-base font-semibold">Your key file</h2>
+            <p className="mt-1 mb-4 text-ink-2">
+              Look for the file ending in <span className="font-mono text-xs whitespace-nowrap">{keyEnding(lock.mlDsaPkHash)}</span>.
+            </p>
             {key.fields}
           </div>
           <div className="p-4 md:p-6">
@@ -248,25 +342,60 @@ export function ReleasePanel({ id }: { id: string }) {
           <div className="p-4 md:p-6">
             {recipientOk && amount !== null && (
               <p className="mb-4">
-                <strong>{lock.isNFT ? what : `${fmtAmount(amount, decimals)} ${meta?.symbol ?? ""}`}</strong> goes to <span className="font-mono text-xs break-all">{to.trim()}</span>. This cannot be undone.
+                <strong>{lock.isNFT ? what : say(amount)}</strong> goes to <span className="font-mono text-xs break-all">{to.trim()}</span>. This cannot be undone.
               </p>
             )}
-            <div aria-live="polite">{status && <p className="mb-4 text-sm">{status}</p>}</div>
+            <div aria-live="polite">
+              {arrival && amount !== null && arrival.arrives !== null && arrival.arrives < amount && (
+                <p className="mb-4 flex items-start gap-2 text-warn">
+                  <WarningCircle size={20} weight="fill" className="shrink-0" aria-hidden="true" />
+                  <span>
+                    About {fmtAmount(arrival.arrives, decimals)} of the {say(amount)} arrives. {meta?.symbol} keeps a fee on every transfer.
+                  </span>
+                </p>
+              )}
+              {arrival && amount !== null && arrival.arrives === null && (
+                <p className="mb-4 flex items-start gap-2 text-warn">
+                  <WarningCircle size={20} weight="fill" className="shrink-0" aria-hidden="true" />
+                  <span>
+                    How much of the {say(amount)} arrives could not be measured. If {meta?.symbol} keeps a transfer fee, less lands. You can still release.
+                  </span>
+                </p>
+              )}
+              {status && <p className="mb-4 text-sm">{status}</p>}
+            </div>
             <Err>{error}</Err>
             {wallet ? (
-              <button type="button" onClick={release} disabled={!!missing || !!status} data-busy={!!status} className="btn btn-primary btn-lg mt-2 w-full">
-                {status ? "Releasing" : (missing ?? "Sign and release")}
+              <button type="button" onClick={release} disabled={!!missing || !!status} data-busy={!!status} aria-describedby={missing ? "missing" : undefined} className="btn btn-primary btn-lg mt-2 w-full !whitespace-normal py-3 text-center">
+                {status ? "Releasing" : act}
               </button>
             ) : (
-              <ConnectButton className="btn btn-primary btn-lg w-full" label="Connect wallet" />
+              <ConnectButton className="btn btn-primary btn-lg w-full !whitespace-normal py-3 text-center" label={`Connect wallet to ${act.replace("Release", "release")}`} />
             )}
-            <p className="mt-3 text-sm leading-5 text-ink-2">{wallet ? `${shortAddress(wallet.account)} pays the network fee. Q-Lock takes nothing.` : "Any wallet can send this and pay the network fee. The key file is what opens the lock."}</p>
+            {wallet && !status && <Missing id="missing">{missing && `${missing}.`}</Missing>}
+            <p className="mt-3 text-sm leading-5 text-ink-2">
+              {wallet ? (
+                <>
+                  {shortAddress(wallet.account)} pays the network fee. <QLock /> takes nothing.
+                </>
+              ) : (
+                "Any wallet can send this and pay the network fee. The key file is what opens the lock."
+              )}
+            </p>
           </div>
         </section>
       ) : (
         <div className="p-4 md:p-6">
           <h2 className="text-base font-semibold">{head}</h2>
-          <p className="mt-1 text-ink-2">{early ? `The release form opens here on ${fmtDate(isoOf(lock.unlockTime))}. It asks for the key file made with this lock.` : note}</p>
+          <p className="mt-1 text-ink-2">
+            {early ? (
+              <>
+                The release form opens here on that date. It asks for the key file ending in <span className="font-mono text-xs whitespace-nowrap">{keyEnding(lock.mlDsaPkHash)}</span>.
+              </>
+            ) : (
+              note
+            )}
+          </p>
           {/* eslint-disable-next-line @next/next/no-img-element -- the real share image, drawn by our own route */}
           <img src={`/lock/${lock.id}/opengraph-image`} alt="The card that shows up when this lock is shared" width={1200} height={630} className="mt-4 aspect-[1200/630] h-auto w-full rounded-control bg-ground" />
           {actions}
@@ -280,7 +409,7 @@ export function ReleasePanel({ id }: { id: string }) {
             {lock.released ? "Opened with its post-quantum key" : lock.permanent ? "Nobody can open this lock" : "A stolen wallet cannot open this lock"}
           </h2>
           {!lock.released && <p className="mt-1 max-w-xl text-ink-2">{lock.permanent ? "The vault refuses every release of it, whatever key signs." : "It opens only with the dev's key file, and that kind of key is made to withstand quantum computers."}</p>}
-          {origin?.signed && (
+          {origin?.signed && !result && (
             <div className="mt-4">
               <AskChain signed={origin.signed} />
             </div>
@@ -294,7 +423,14 @@ export function ReleasePanel({ id }: { id: string }) {
             [
               [lock.isNFT ? `Position ${lock.tokenId}` : "Token", <AddressOut key="t" a={lock.token} />],
               ["Locked by", <AddressOut key="c" a={lock.creator} />],
-              ["Signatures needed", lock.dual ? "ML-DSA-65 and SLH-DSA" : "ML-DSA-65"],
+              ["Vault", <AddressOut key="v" a={vaultAddress()} />],
+              [
+                "Signatures needed",
+                <span key="s" className="block py-2 text-right">
+                  {lock.dual ? "ML-DSA-65 and SLH-DSA" : "ML-DSA-65"}
+                  <span className="block text-xs text-ink-3">checked by X Layer</span>
+                </span>,
+              ],
               ...(origin
                 ? [
                     [
@@ -314,6 +450,23 @@ export function ReleasePanel({ id }: { id: string }) {
             </div>
           ))}
         </dl>
+        {!lock.released && !lock.permanent && (
+          <section aria-labelledby="gone" className="mt-6">
+            <h2 id="gone" className="font-semibold">
+              What if this site is gone?
+            </h2>
+            <p className="mt-2 max-w-xl text-ink-2">
+              The contract needs no site. The{" "}
+              <a className="link" href={REPO} target="_blank" rel="noopener noreferrer">
+                open repository<span className="sr-only"> (opens in a new tab)</span>
+              </a>{" "}
+              holds this app, and anyone can run it. Clone it with its submodules, set <code className="font-mono text-xs break-all">NEXT_PUBLIC_VAULT_ADDRESS</code> to the vault address above, then run:
+            </p>
+            <pre className="mt-2 max-w-xl rounded-control bg-panel p-3 font-mono text-xs leading-5 break-all whitespace-pre-wrap">
+              {`git clone --recurse-submodules ${REPO}\ncd q-lock/web && npm ci && npm run dev`}
+            </pre>
+          </section>
+        )}
         {(canOpen || result) && actions}
       </div>
     </div>

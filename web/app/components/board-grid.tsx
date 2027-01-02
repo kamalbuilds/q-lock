@@ -1,16 +1,17 @@
 "use client";
 
-import { CaretRight, Key, LockKey, MagnifyingGlass, ShieldCheck, WarningCircle } from "@phosphor-icons/react";
+import { Key, Plus, ShieldCheck, Warning, WarningCircle } from "@phosphor-icons/react";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { shortAddress } from "./address";
 import { groups, REAL_POOL, type Order } from "./arrange";
 import { TimeLeft } from "./countdown";
-import { fmtDate, fmtPercent, fmtUsd } from "./format";
-import { isoOf, MIN_DAYS, MIN_PERCENT, type Held } from "./proof";
+import { fmtDate, fmtPercent, fmtUsd, NONE } from "./format";
+import { isoOf, MIN_DAYS, MIN_PERCENT } from "./proof";
 import { SupplyBar } from "./supply-bar";
 import { LockedToken } from "./token-icon";
-import type { BoardRow } from "./vault-data";
+import type { BoardRow, Busy } from "./vault-data";
+import { VaultNote, vaultOpen } from "./vault-note";
 
 const ORDERS: { id: Order; label: string }[] = [
   { id: "share", label: "Most locked" },
@@ -18,222 +19,231 @@ const ORDERS: { id: Order; label: string }[] = [
   { id: "soonest", label: "Opens soonest" },
 ];
 
-/** Dollars under which a lock's value says nothing worth printing. */
-const WORTH_SAYING = 100;
+/** One line of the list, whatever group it is in: the same facts for every coin. */
+type Line = {
+  token: string;
+  name: string;
+  kind: "quantum" | "wallet" | "none";
+  /** percent of supply locked */
+  locked: number;
+  /** percent of supply the dev's wallet can sell now, null when it was not read */
+  free: number | null;
+  /** when the locked part first opens, null when never, undefined when nothing is locked */
+  opens: bigint | null | undefined;
+  /** dollars locked, null when nobody quotes a price, undefined when nothing is locked */
+  value: number | null | undefined;
+  volume: number | null;
+  /** the rest of what is locked, behind another kind of key */
+  also: string | null;
+};
 
-/** What one tile speaks for: the part in Q-Lock in that list, everything locked in the others. */
-type Part = { share: number; opens: bigint | null; quantum: boolean };
-const partOf = (r: BoardRow, quantum: boolean): Part => (quantum ? { share: r.quantum, opens: r.quantumNearest, quantum } : { share: r.percent, opens: r.nearest, quantum });
+const ofRow = (r: BoardRow, quantum: boolean): Line => ({
+  token: r.token,
+  name: r.symbol ?? r.name ?? shortAddress(r.token),
+  kind: quantum ? "quantum" : "wallet",
+  locked: quantum ? r.quantum : r.percent,
+  free: r.held?.percent ?? null,
+  opens: quantum ? r.quantumNearest : r.nearest,
+  value: r.value === null ? null : quantum ? (r.value * r.quantum) / r.percent : r.value,
+  volume: r.market?.volumeUsd ?? null,
+  also: quantum && r.percent > r.quantum ? `${fmtPercent(r.percent - r.quantum)} more on PinkLock` : null,
+});
+const ofBusy = (c: Busy): Line => ({ token: c.token, name: c.symbol, kind: "none", locked: 0, free: c.dev?.percent ?? null, opens: undefined, value: undefined, volume: c.volumeUsd, also: null });
 
-const KeyMark = ({ quantum }: { quantum: boolean }) => (quantum ? <ShieldCheck size={16} weight="fill" className="shrink-0" aria-hidden="true" /> : <Key size={16} weight="fill" className="shrink-0" aria-hidden="true" />);
+const COLS = "md:grid md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_96px_104px_96px_96px] md:items-center md:gap-x-5";
 
-/** The rest of the answer to "can the dev dump": what the locking wallet has outside the lock. */
-const Loose = ({ held }: { held: Held | null }) =>
-  held === null ? null : held.percent < 0.01 ? (
-    <span className="text-ink-2">Nothing else in {held.wallets > 1 ? `the ${held.wallets} locking wallets` : "the same wallet"}</span>
+const Free = ({ n }: { n: number | null }) => (n === null ? <span className="text-ink-3">Not read</span> : <span className={n >= 0.01 ? "font-semibold text-down" : "text-ink-2"}>{n >= 0.01 ? fmtPercent(n) : "0%"}</span>);
+const Opens = ({ at }: { at: Line["opens"] }) =>
+  at === undefined ? (
+    <span className="text-ink-3">{NONE}</span>
+  ) : at === null ? (
+    <>Never</>
   ) : (
     <>
-      <span className="font-semibold text-down">{fmtPercent(held.percent)}</span> more in {held.wallets > 1 ? `the ${held.wallets} locking wallets` : "the same wallet"}, not locked
+      <span className="whitespace-nowrap">{fmtDate(isoOf(at))}</span>
+      <span className="block text-xs leading-4 whitespace-nowrap text-ink-3">
+        <TimeLeft until={Number(at)} />
+      </span>
     </>
   );
+const Dollars = ({ n, none = NONE }: { n: number | null | undefined; none?: string }) => (n === undefined ? <span className="text-ink-3">{NONE}</span> : n === null ? <span className="text-ink-3">{none}</span> : n === 0 ? <span className="text-ink-3">$0</span> : <>{fmtUsd(n)}</>);
 
-type TileProps = { r: BoardRow; part: Part; rank?: number; /** another coin here has the same ticker */ twin: boolean };
+/** A label over a fact, on phones only: on a desktop the column has a head. */
+const Cell = ({ label, right = false, children }: { label: string; right?: boolean; children: ReactNode }) => (
+  <div role="cell" className={`min-w-0 text-sm leading-5 ${right ? "md:text-right" : ""}`}>
+    <p className="text-xs leading-4 text-ink-3 md:hidden" aria-hidden="true">
+      {label}
+    </p>
+    {children}
+  </div>
+);
 
-/** A coin as its own padlock: a tile on a desktop, a row on a phone. */
-function Tile({ r, part, rank, twin }: TileProps) {
-  const name = r.symbol ?? r.name ?? shortAddress(r.token);
-  const { quantum } = part;
-  const locker = quantum ? "Q-Lock" : r.lockers.join(" and ");
-  const lock = (size: number) => <LockedToken address={r.token} symbol={r.symbol} kind={quantum ? "quantum" : "wallet"} state="locked" size={size} />;
-  const tone = quantum ? "text-ice" : "";
-  const link = (
-    <Link href={`/t/${r.token}`} prefetch={false} className="after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ice">
-      {name}
-    </Link>
-  );
-  const chip = (
-    <span className={`chip ${quantum ? "chip-quantum" : "chip-wallet"}`}>
-      <KeyMark quantum={quantum} /> {locker}
-    </span>
-  );
-  const warn = twin && <p className="mt-1 text-xs leading-4 text-warn">Another coin uses this ticker</p>;
-  const more = quantum && r.percent > r.quantum && `${fmtPercent(r.percent - r.quantum)} more on PinkLock, behind a wallet key`;
+function Row({ l, twin }: { l: Line; /** another coin here has the same ticker */ twin: boolean }) {
+  const tone = l.kind === "quantum" ? "text-ice" : l.kind === "none" ? "text-down" : "";
   return (
-    <li className={`relative min-w-0 rounded-panel transition-colors ${quantum ? "bg-ice-panel hover:bg-ice-panel-hover" : "bg-panel hover:bg-raised"}`}>
-      <div className="p-4 md:hidden">
-        <div className="flex items-center gap-3">
-          {lock(44)}
-          <div className="min-w-0 flex-1">
-            <h3 className="truncate text-base leading-5 font-semibold">{link}</h3>
-            <p className="mt-1">{chip}</p>
-          </div>
-          <div className="shrink-0 text-right">
-            <p className={`text-2xl leading-7 font-bold tracking-[-0.02em] ${tone}`}>{fmtPercent(part.share)}</p>
-            <p className="text-sm leading-5 text-ink-2">{part.opens === null ? "for good" : <TimeLeft until={Number(part.opens)} />}</p>
-          </div>
-        </div>
-        <p className={`mt-2 text-sm leading-5 ${quantum ? "text-ice" : ""}`}>{quantum ? "A stolen wallet can't open it" : "A stolen wallet opens it"}</p>
-        <p className="text-sm leading-5">
-          <Loose held={r.held} />
-        </p>
-        {more && <p className="text-sm leading-5 text-ink-2">{more}</p>}
-        {warn}
-      </div>
-
-      <div className="flex h-full flex-col p-5 max-md:hidden">
-        <div className="flex gap-4">
-          {lock(56)}
-          <div className="min-w-0 flex-1">
-            <div className="flex items-baseline justify-between gap-2">
-              <h3 className="truncate text-base leading-5 font-semibold">{link}</h3>
-              {rank !== undefined && (
-                <span className="text-sm font-medium text-ink-3">
-                  <span className="sr-only">Rank </span>
-                  {rank}
-                </span>
-              )}
-            </div>
-            <p className={`mt-1 text-[32px] leading-9 font-bold tracking-[-0.02em] ${tone}`}>{fmtPercent(part.share)}</p>
-            <p className="mt-1 flex flex-wrap items-center gap-2">
-              {chip}
-              {r.value !== null && !quantum && r.value >= WORTH_SAYING && <span className="text-xs text-ink-2">{fmtUsd(r.value)} locked</span>}
-            </p>
-            {warn}
-          </div>
-        </div>
-        <div className="mt-auto pt-4">
-          <SupplyBar quantum={r.quantum} wallet={r.percent - r.quantum} held={r.held?.percent ?? 0} />
-          <p className="mt-3 flex flex-wrap justify-between gap-x-3 text-sm leading-5">
-            <span>{part.opens === null ? "Shut for good" : `Shut until ${fmtDate(isoOf(part.opens))}`}</span>
-            {part.opens !== null && (
-              <span className="text-ink-3">
-                <TimeLeft until={Number(part.opens)} />
+    <div role="row" className={`relative border-b border-line px-4 py-3 transition-colors hover:bg-raised md:min-h-15 md:py-1.5 ${l.kind === "quantum" ? "bg-ice-panel" : "bg-panel"} ${COLS}`}>
+      <div role="cell" className="flex min-w-0 items-center gap-3">
+        <LockedToken address={l.token} symbol={l.name} kind={l.kind} state={l.kind === "none" ? "not_locked" : "locked"} size={28} />
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-base leading-5 font-semibold">
+            <Link href={`/t/${l.token}`} prefetch={false} className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ice">
+              {l.name}
+            </Link>
+          </h3>
+          <p className="flex items-center gap-1.5 text-xs leading-4 text-ink-3">
+            {l.kind !== "none" && (
+              <span className={`inline-flex items-center gap-1 whitespace-nowrap ${l.kind === "quantum" ? "text-ice" : "text-steel"}`}>
+                {l.kind === "quantum" ? <ShieldCheck size={12} weight="fill" aria-hidden="true" /> : <Key size={12} weight="fill" aria-hidden="true" />}
+                {l.kind === "quantum" ? "Q-Lock" : "PinkLock"}
+              </span>
+            )}
+            <span className="truncate font-mono">{shortAddress(l.token)}</span>
+            {twin && (
+              <span className="inline-flex shrink-0 items-center gap-1 text-warn" title="Another coin in this list uses the same ticker">
+                <Warning size={12} weight="fill" aria-hidden="true" /> <span className="max-lg:sr-only">Shared ticker</span>
               </span>
             )}
           </p>
-          <p className="mt-1 text-sm leading-5">
-            <Loose held={r.held} />
-          </p>
-          {more && <p className="mt-1 text-sm leading-5 text-ink-2">{more}</p>}
         </div>
+        <p className={`shrink-0 text-right text-xl leading-6 font-bold md:hidden ${tone}`}>{l.kind === "none" ? "No lock" : fmtPercent(l.locked)}</p>
       </div>
-    </li>
+      <div role="cell" className="max-md:hidden">
+        <p className={`text-base leading-5 font-semibold ${tone}`}>{l.kind === "none" ? "No lock found" : fmtPercent(l.locked)}</p>
+        <span className="mt-1 block max-w-56">
+          <SupplyBar quantum={l.kind === "quantum" ? l.locked : 0} wallet={l.kind === "wallet" ? l.locked : 0} held={l.free ?? 0} />
+        </span>
+        {l.also && <p className="mt-1 text-xs leading-4 text-ink-2">{l.also}</p>}
+      </div>
+      <div className="mt-2 grid grid-cols-[1fr_1.25fr_1.1fr_1fr] gap-x-2 md:contents">
+        <Cell label="Dev can sell" right>
+          <Free n={l.free} />
+        </Cell>
+        <Cell label="Opens" right>
+          <Opens at={l.opens} />
+        </Cell>
+        <Cell label="Locked value" right>
+          <Dollars n={l.value} none="No price" />
+        </Cell>
+        <Cell label="24h volume" right>
+          <Dollars n={l.volume} />
+        </Cell>
+      </div>
+      {l.also && <p className="mt-1 text-xs leading-4 text-ink-2 md:hidden">{l.also}</p>}
+    </div>
   );
 }
 
-const GRID = "grid gap-2 md:grid-cols-2 md:gap-3 lg:grid-cols-4";
-
-const rest = (taken: number) => ["lg:col-span-4", "lg:col-span-3", "lg:col-span-2", "lg:col-span-1"][taken % 4];
-
-/** The open place after the last Q-Lock. */
-const YoursNext = ({ taken }: { taken: number }) => (
-  <li className={`flex flex-col justify-center rounded-panel border border-dashed border-ice/50 p-4 md:p-5 ${rest(taken)}`}>
-    <p className="text-base leading-6 font-semibold text-ice">Your coin next</p>
-    <p className="mt-1 mb-4 max-w-md text-ink-2">
-      {MIN_PERCENT}% of supply or more, for {MIN_DAYS} days or longer, and it ranks here.
-    </p>
-    <div>
-      <Link href="/lock" className="btn btn-primary">
-        <ShieldCheck size={16} weight="fill" aria-hidden="true" /> Lock my supply
-      </Link>
+/** A group's own heading inside the list. */
+const Group = ({ id, title, text, side }: { id: string; title: ReactNode; text?: ReactNode; side?: ReactNode }) => (
+  <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b border-line bg-ground px-4 pt-5 pb-3 md:px-4">
+    <div className="min-w-0">
+      <h2 id={id} className="text-lg leading-6 font-bold">
+        {title}
+      </h2>
+      {text && <p className="mt-0.5 max-w-2xl text-sm leading-5 text-ink-2">{text}</p>}
     </div>
-  </li>
+    {side}
+  </div>
 );
 
-/** What it means when a coin is missing from the list. It takes what is left of the last row. */
-function NotHere({ taken }: { taken: number }) {
-  return (
-    <li className={`flex flex-col justify-center rounded-panel border border-line p-4 md:p-5 ${rest(taken)}`}>
-      <p className="text-base leading-6 font-semibold">Your coin is not here?</p>
-      <p className="mt-1 mb-4 max-w-md text-ink-2">
-        Then we found no lock on {MIN_PERCENT}% or more of it. Nothing in Q-Lock or PinkLock stops its dev from selling.
-      </p>
-      <div>
-        <button type="button" className="btn btn-secondary" onClick={() => document.querySelector<HTMLInputElement>("input[role=combobox]")?.focus()}>
-          <MagnifyingGlass size={16} aria-hidden="true" /> Check a coin
-        </button>
-      </div>
-    </li>
-  );
-}
+/** The top of the list while no coin has a Q-Lock: the place is real, and it is empty. */
+const FirstSlot = ({ sure }: { /** everything was read, so nobody can have been first */ sure: boolean }) => (
+  <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-t-panel border-b border-line bg-ice-panel px-4 py-3">
+    <LockedToken address={null} kind="quantum" state="not_locked" size={32} empty={<Plus size={16} weight="bold" className="text-ice" />} />
+    <div className="min-w-0 flex-1 basis-52">
+      <h2 className="text-lg leading-6 font-bold text-ice">{sure ? "First Q-Lock goes here" : "Your Q-Lock goes here"}</h2>
+      <p className="text-sm leading-5 text-ink-2">A lock that no wallet opens, stolen or not. Only the dev&apos;s key file does.</p>
+      <VaultNote className="mt-0.5" />
+    </div>
+    <Link href="/lock" className="btn btn-primary max-sm:w-full">
+      {vaultOpen() ? "Lock my supply" : "Prepare a lock"}
+    </Link>
+  </div>
+);
 
-export function BoardGrid({ rows, failed }: { rows: BoardRow[]; /** a lock source did not answer */ failed: boolean }) {
+export function BoardGrid({ rows, busiest, failed }: { rows: BoardRow[]; busiest: Busy[]; /** a lock source did not answer */ failed: boolean }) {
   const [order, setOrder] = useState<Order>("share");
   const { quantum, wallet, thin } = groups(rows, order);
-  const count = new Map<string, number>();
-  for (const r of rows) if (r.symbol) count.set(r.symbol.toLowerCase(), (count.get(r.symbol.toLowerCase()) ?? 0) + 1);
-  const twin = (r: BoardRow) => (count.get(r.symbol?.toLowerCase() ?? "") ?? 0) > 1;
+  const names = [...rows.map((r) => r.symbol ?? ""), ...busiest.filter((c) => !rows.some((r) => r.token === c.token)).map((c) => c.symbol)].map((s) => s.toLowerCase());
+  const twin = (name: string) => names.filter((n) => n === name.toLowerCase()).length > 1;
+  const row = (l: Line) => <Row key={l.token} l={l} twin={twin(l.name)} />;
+  const open = busiest.filter((c) => !c.locked);
+  const traded = open.reduce((a, c) => a + c.volumeUsd, 0);
   const others = wallet.length + thin.length;
-  const orders = (
-    <div className="seg -mx-1 max-w-full overflow-x-auto [scrollbar-width:none]" role="group" aria-label="Order">
-      {ORDERS.map((o) => (
-        <button key={o.id} type="button" aria-pressed={order === o.id} onClick={() => setOrder(o.id)}>
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-  if (!rows.length)
-    return (
-      <div className="flex min-h-64 flex-col items-center justify-center rounded-panel bg-panel p-6 text-center">
-        {failed ? <WarningCircle size={32} className="text-warn" aria-hidden="true" /> : <LockKey size={32} className="text-ink-3" aria-hidden="true" />}
-        <p className="mt-3 text-base font-semibold">{failed ? "X Layer did not answer" : "Rank 1 is open"}</p>
-        <p className="mt-1 max-w-sm text-ink-2">{failed ? "The locks could not be read, so there is nothing to rank yet. Reload in a minute." : `A coin ranks here with ${MIN_PERCENT}% or more of supply locked for ${MIN_DAYS} days or longer.`}</p>
-      </div>
-    );
+  const heads = ["Coin", "Locked", "Dev can sell", "Opens", "Locked value", "24h volume"];
   return (
-    <>
+    <div role="table" aria-label="Locks on X Layer" className="overflow-hidden rounded-panel">
+      {quantum.length === 0 && <FirstSlot sure={!failed} />}
+      <div role="row" className={`hidden h-9 border-b border-line bg-panel px-4 text-xs text-ink-3 ${COLS}`}>
+        {heads.map((h, i) => (
+          <span key={h} role="columnheader" className={i > 1 ? "text-right" : ""}>
+            {h}
+          </span>
+        ))}
+      </div>
       {quantum.length > 0 && (
-        <section aria-labelledby="quantum" className="mb-10">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-            <div>
-              <h2 id="quantum" className="text-xl leading-7 font-bold text-ice">
-                {quantum.length} {quantum.length === 1 ? "coin" : "coins"} in Q-Lock
-              </h2>
-              <p className="text-ink-2">A stolen wallet opens none of these.</p>
-            </div>
-            {orders}
-          </div>
-          <ol className={GRID}>
-            {quantum.map((r, i) => (
-              <Tile key={r.token} r={r} part={partOf(r, true)} rank={i + 1} twin={twin(r)} />
-            ))}
-            <YoursNext taken={quantum.length} />
-          </ol>
-        </section>
+        <div role="rowgroup" aria-labelledby="q">
+          <Group id="q" title={<span className="text-ice">{`${quantum.length} ${quantum.length === 1 ? "coin" : "coins"} in Q-Lock`}</span>} text="No wallet opens these, stolen or not. Only the dev's key file does." side={<div><Link href="/lock" className="btn btn-primary">Lock my supply</Link><VaultNote className="mt-1" /></div>} />
+          {quantum.map((r) => row(ofRow(r, true)))}
+        </div>
+      )}
+      {open.length > 0 && (
+        <div role="rowgroup" aria-labelledby="busy">
+          <Group
+            id="busy"
+            title={
+              open.length === busiest.length ? (
+                <>
+                  <span className="text-down">None</span> of X Layer&apos;s {open.length} busiest coins has a supply lock we can find
+                </>
+              ) : (
+                <>
+                  <span className="text-down">{open.length}</span> of X Layer&apos;s {busiest.length} busiest coins {open.length === 1 ? "has" : "have"} no supply lock we can find
+                </>
+              )
+            }
+            text={`${fmtUsd(traded)} of ${open.length === 1 ? "it" : "them"} traded in 24 hours.`}
+          />
+          {open.map((c) => row(ofBusy(c)))}
+        </div>
       )}
       {others > 0 && (
-        <section aria-labelledby="wallet">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-            <div>
-              <h2 id="wallet" className="text-xl leading-7 font-bold">
-                {others} {others === 1 ? "coin" : "coins"} locked on PinkLock
-              </h2>
-              <p className="text-ink-2">PinkLock is a different locker. On the day one of these opens, a stolen wallet is enough to take it.</p>
-            </div>
-            {!quantum.length && orders}
-          </div>
-          <ol className={GRID}>
-            {wallet.map((r, i) => (
-              <Tile key={r.token} r={r} part={partOf(r, false)} rank={i + 1} twin={twin(r)} />
-            ))}
-            {!failed && <NotHere taken={wallet.length} />}
-          </ol>
-          {thin.length > 0 && (
-            <details className="group mt-3">
-              <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-panel bg-panel px-5 py-3 font-semibold hover:bg-raised [&::-webkit-details-marker]:hidden">
-                <CaretRight size={14} weight="bold" className="shrink-0 group-open:rotate-90" aria-hidden="true" />
-                {thin.length} more with under {fmtUsd(REAL_POOL)} to trade against, not ranked
-              </summary>
-              <ol className={`mt-3 ${GRID}`}>
-                {thin.map((r) => (
-                  <Tile key={r.token} r={r} part={partOf(r, false)} twin={twin(r)} />
+        <div role="rowgroup" aria-labelledby="pink">
+          <Group
+            id="pink"
+            title={`${others} ${others === 1 ? "coin" : "coins"} locked on PinkLock`}
+            text="A different locker. From the day one opens, anyone with the dev's wallet can take it."
+            side={
+              <div className="seg max-w-full overflow-x-auto [scrollbar-width:none]" role="group" aria-label="Order">
+                {ORDERS.map((o) => (
+                  <button key={o.id} type="button" aria-pressed={order === o.id} onClick={() => setOrder(o.id)}>
+                    {o.label}
+                  </button>
                 ))}
-              </ol>
-            </details>
+              </div>
+            }
+          />
+          {wallet.map((r) => row(ofRow(r, false)))}
+          {thin.length > 0 && (
+            <>
+              <p className="border-b border-line bg-panel px-4 py-2 text-sm leading-5 text-ink-2">
+                {thin.length} more with under {fmtUsd(REAL_POOL)} in their pools. Hard to sell, locked or not.
+              </p>
+              {thin.map((r) => row(ofRow(r, false)))}
+            </>
           )}
-        </section>
+        </div>
       )}
-    </>
+      {!rows.length && failed && (
+        <div role="alert" className="flex flex-col items-center bg-panel px-6 py-14 text-center">
+          <WarningCircle size={32} className="text-warn" aria-hidden="true" />
+          <p className="mt-3 text-base font-semibold">X Layer did not answer</p>
+          <p className="mt-1 max-w-sm text-ink-2">The locks could not be read, so nothing can be listed yet. Reload in a minute.</p>
+        </div>
+      )}
+      <p className="bg-ground px-4 pt-3 text-sm leading-5 text-ink-3">
+        Your coin is not listed? Type it in the field above. The list holds every coin with {MIN_PERCENT}% or more of supply locked for {MIN_DAYS} days or longer in Q-Lock or PinkLock{busiest.length > 0 && `, and the ${busiest.length} most traded coins`}. &quot;Dev can sell&quot; is what the wallet behind the lock holds outside it, or the wallet that launched the coin when there is no lock.
+      </p>
+    </div>
   );
 }

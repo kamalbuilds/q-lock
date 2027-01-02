@@ -2,77 +2,107 @@ import { connection } from "next/server";
 import { ScanError, scanToken } from "@/lib/scan";
 import { diagnoseAddress, shortAddress } from "../../components/address";
 import { fmtDate, fmtPercent } from "../../components/format";
-import { logoData, MUTED, OG, OgCoin, OgFacts, ogImage, OgPlain, OgQuantum } from "../../components/og";
-import { isoOf, nowSec } from "../../components/proof";
+import { type Figure, logoData, MUTED, OG, OgBar, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
+import { isoOf, kindOf, MIN_PERCENT, nowSec } from "../../components/proof";
 import { TONE } from "../../components/token-icon";
-import { readProof } from "../../components/vault-data";
+import { readDev, readProof } from "../../components/vault-data";
+import { checkedAt } from "../facts";
 
-export const alt = "What is locked of an X Layer coin, and what opens it";
+export const alt = "What is locked of an X Layer coin, and what is free to sell";
 export const size = OG;
 export const contentType = "image/png";
+
+const Line = ({ text, size = 40, color }: { text: string; size?: number; color?: string }) => <div style={{ display: "flex", fontSize: size, lineHeight: 1.25, color }}>{text}</div>;
 
 export default async function Image({ params }: { params: Promise<{ ca: string }> }) {
   await connection();
   const d = diagnoseAddress(decodeURIComponent((await params).ca));
-  if (!d.ok) return ogImage(<OgPlain title="Not an address" line={d.message} />, "Token check");
+  if (!d.ok) return ogImage(<OgPlain title="Not an address" line={d.message} />);
   const scan = await scanToken(d.address).catch((e) => {
     if (e instanceof ScanError) return e;
     throw e;
   });
   if (scan instanceof ScanError)
-    return ogImage(<OgPlain title="No token here" line={scan.code === "not_a_contract" ? "Nothing is deployed at this address on X Layer." : scan.code === "rpc_unavailable" ? "X Layer did not answer. Try again in a minute." : "This contract does not answer as a token."} />, "Token check");
+    return ogImage(
+      scan.code === "rpc_unavailable" ? <OgPlain title="Not read" line="X Layer did not answer. Try again in a minute." /> : <OgPlain title="No coin here" line="No coin at this address on X Layer." />,
+    );
   const [proof, logo] = await Promise.all([readProof(scan, nowSec()), logoData(scan.address)]);
   const { status } = proof;
   const percent = proof.judgement?.percent ?? 0;
   const quantum = proof.quantumPercent;
-  const ticker = `$${(scan.symbol.value ?? shortAddress(scan.address)).slice(0, 14)}`;
-  const letters = [...(scan.symbol.value ?? "?")].slice(0, 2).join("").toUpperCase();
-  const on = (at: bigint | null) => (at === null ? "never" : fmtDate(isoOf(at)));
-  const locked = status.state === "locked" || status.state === "partly_locked";
+  const checked = checkedAt(scan.scannedAt, scan.block);
+  const on = (at: bigint) => fmtDate(isoOf(at));
+  const coin = {
+    logo,
+    letters: [...(scan.symbol.value ?? "?")].slice(0, 2).join("").toUpperCase(),
+    symbol: `$${(scan.symbol.value ?? shortAddress(scan.address)).slice(0, 14)}`,
+    contract: shortAddress(scan.address),
+  };
 
-  // the line and the key speak for the whole number above them, so no wallet key may open a part of it
-  if (locked && quantum >= percent) {
-    const at = proof.opens.quantum;
+  if (status.state === "unavailable")
     return ogImage(
-      <OgQuantum logo={logo} letters={letters} symbol={ticker} contract={shortAddress(scan.address)} head={fmtPercent(percent)} note={at === null ? "locked for good" : `locked until ${on(at)}`} publicKey={proof.locks.find((l) => l.pq?.signed && !l.skip)?.pq?.signed?.publicKey} permanent={at === null} />,
-      "Q-Lock",
+      <OgProof {...coin} kind="unknown" state="unavailable" beside={<div style={{ display: "flex", fontSize: 96, fontWeight: 800, letterSpacing: -4 }}>Locks not read</div>}>
+        <Line text="The lockers did not answer. Try again in a minute." color={MUTED} />
+      </OgProof>,
+      checked.replace("Checked", "Tried"),
+    );
+
+  if (status.state === "not_locked") {
+    const dev = await readDev(scan.address, BigInt(scan.totalSupply.value?.raw ?? 0));
+    const sells = dev !== null && dev.percent >= 0.01;
+    return ogImage(
+      <OgProof
+        {...coin}
+        kind="none"
+        state="not_locked"
+        beside={
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", fontSize: 96, fontWeight: 800, letterSpacing: -4, lineHeight: 1.1, color: TONE.none }}>{status.note ? `Under ${MIN_PERCENT}% locked` : "No lock found"}</div>
+            {sells && <OgFigures figures={[{ n: fmtPercent(dev.percent), label: "free to sell", sub: "held by the wallet that launched it", color: TONE.none }]} />}
+          </div>
+        }
+      >
+        {sells && <OgBar quantum={0} wallet={0} free={dev.percent} />}
+        {dev && !sells && <Line text="The wallet that launched it holds none of it." />}
+        {(!sells || status.note) && <Line text={status.note ?? "Nothing in Q-Lock or PinkLock holds it in place."} size={32} color={MUTED} />}
+      </OgProof>,
+      checked,
     );
   }
 
-  const mixed = locked && quantum > 0;
-  const held = proof.held && proof.held.percent >= 0.01 ? fmtPercent(proof.held.percent) : null;
-  const head = locked ? fmtPercent(percent) : status.state === "unavailable" ? "Not read" : status.state === "not_locked" && status.note ? "Under 1%" : "No lock";
-  const line = mixed
-    ? "A stolen wallet opens only the PinkLock part."
-    : locked
-      ? "Anyone with the dev's wallet can open it."
-      : status.state === "unavailable"
-        ? "The lockers did not answer. Try again in a minute."
-        : "Nothing in Q-Lock or PinkLock stops the dev from selling.";
-  const facts: [string, string][] = mixed
+  const pink = percent - quantum;
+  const mixed = quantum > 0 && pink > 0;
+  const free = proof.held?.percent ?? null;
+  const until = (at: bigint | null) => (at === null ? "for good" : `until ${on(at)}`);
+  const lockers: Figure[] = mixed
     ? [
-        [`${fmtPercent(quantum)} in Q-Lock`, `until ${on(proof.opens.quantum)}`],
-        [`${fmtPercent(percent - quantum)} on PinkLock`, `until ${on(proof.opens.wallet)}`],
+        { n: fmtPercent(quantum), label: "in Q-Lock", sub: until(proof.opens.quantum), color: TONE.quantum },
+        { n: fmtPercent(pink), label: "on PinkLock", sub: until(proof.opens.wallet), color: TONE.wallet },
       ]
-    : locked
-      ? [["Opens", on(proof.opens.wallet)], ...(held ? [["Same wallet, not locked", held] as [string, string]] : [])]
-      : [];
+    : quantum > 0
+      ? [{ n: fmtPercent(percent), label: "locked in Q-Lock", sub: until(proof.opens.quantum), color: TONE.quantum }]
+      : [{ n: fmtPercent(percent), label: "locked on PinkLock", sub: until(proof.opens.wallet), color: TONE.wallet }];
+  const loose: Figure[] =
+    free === null
+      ? []
+      : free >= 0.01
+        ? [{ n: fmtPercent(free), label: "free to sell", sub: proof.held!.wallets > 1 ? `${proof.held!.wallets} locking wallets` : "same wallet", color: TONE.none }]
+        : [{ n: "0%", label: "more in that wallet", color: MUTED }];
+  // the larger share leads, except that a card with both lockers always starts with ours
+  const figures = !mixed && free !== null && free > percent ? [...loose, ...lockers] : [...lockers, ...loose];
+  // the line and the key speak for the whole number above them, so no wallet may open a part of it
+  const key = !mixed && quantum > 0 ? proof.locks.find((l) => l.pq?.signed && !l.skip)?.pq?.signed?.publicKey : undefined;
+
   return ogImage(
-    <div style={{ display: "flex", width: "100%", alignItems: "center", gap: 64 }}>
-      <OgCoin logo={logo} letters={letters} size={264} />
-      <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
-        <div style={{ display: "flex", alignItems: "baseline", gap: 20 }}>
-          <div style={{ display: "flex", fontSize: 48, fontWeight: 800, letterSpacing: -1 }}>{ticker}</div>
-          <div style={{ display: "flex", fontSize: 28, color: MUTED }}>{shortAddress(scan.address)}</div>
-        </div>
-        <div style={{ display: "flex", alignItems: "flex-end", gap: 24 }}>
-          <div style={{ display: "flex", fontSize: 128, fontWeight: 800, letterSpacing: -5, lineHeight: 1.05, color: locked ? TONE.wallet : status.state === "unavailable" ? TONE.unknown : TONE.none }}>{head}</div>
-          {locked && <div style={{ display: "flex", fontSize: 40, lineHeight: 1, color: MUTED, paddingBottom: 24 }}>locked</div>}
-        </div>
-        <div style={{ display: "flex", fontSize: 36, lineHeight: 1.25, marginTop: 12 }}>{line}</div>
-        {facts.length > 0 && <OgFacts facts={facts} />}
-      </div>
-    </div>,
-    mixed ? "Q-Lock" : locked ? "Locked on PinkLock" : "Lock check",
+    <OgProof {...coin} kind={kindOf(percent, quantum)} state={status.state} beside={<OgFigures figures={figures} />}>
+      <OgBar quantum={quantum} wallet={pink} free={free ?? 0} />
+      {!mixed && quantum > 0 && (
+        <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>{proof.opens.quantum === null ? "Nobody can open this. Not even the dev." : "Steal the dev's wallet. This still won't open."}</div>
+      )}
+      {quantum === 0 && <Line text={proof.opens.wallet === null ? "Locked for good." : `From ${on(proof.opens.wallet)} anyone with the dev's wallet can take it.`} />}
+      {proof.notes.length > 0 && <Line text="One locker did not answer, so more may be locked." size={28} color={MUTED} />}
+      {key && <OgKeys hex={key} name={proof.locks.filter((l) => l.pq && !l.skip).length > 1 ? "The newest lock's post-quantum key" : "This lock's post-quantum key"} />}
+    </OgProof>,
+    checked,
   );
 }

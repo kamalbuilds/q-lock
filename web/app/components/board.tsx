@@ -1,65 +1,67 @@
-import { ArrowSquareOut, WarningCircle } from "@phosphor-icons/react/dist/ssr";
+import { ArrowRight, ArrowSquareOut, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
-import { txUrl } from "./address";
+import { shortAddress, txUrl } from "./address";
+import { AskChain } from "./ask-chain";
 import { BoardGrid } from "./board-grid";
 import { TimeLeft } from "./countdown";
-import { fmtDate } from "./format";
+import { fmtDate, fmtPercent } from "./format";
 import { KeyChip } from "./key-chip";
 import { KeyCompare } from "./key-compare";
-import { isoOf, MIN_DAYS, MIN_PERCENT } from "./proof";
-import { LockedToken, PairIcon, TokenIcon } from "./token-icon";
-import { readBoard, type PositionRow, type VaultRow } from "./vault-data";
+import { isoOf } from "./proof";
+import { PairIcon, TokenIcon } from "./token-icon";
+import { readBoard, type BoardRow, type PositionRow, type VaultRow } from "./vault-data";
 import { VaultLine } from "./vault-line";
 
-/** The argument of the whole product beside the headline: the two keys at one scale. */
-export async function HeroKeys() {
-  const { vault, rows, complete } = await readBoard();
+/** Under the list: why the key matters, and the check running in the visitor's browser. */
+export async function WhyItHolds() {
+  const { vault } = await readBoard();
   const key = vault?.key ?? null;
   return (
-    <section aria-labelledby="keys" className="rounded-panel bg-ice-panel p-4 md:p-6">
-      <h2 id="keys" className="mb-4 text-base leading-6 font-bold md:mb-5 md:text-xl md:leading-7">
-        Steal the dev&apos;s wallet and you can open an ordinary lock. <span className="text-ice">You can&apos;t open a Q-Lock.</span>
-      </h2>
-      <KeyCompare publicKey={key?.publicKey} name={key ? `Key of the ${key.name} Q-Lock` : undefined} />
-      {vault && complete && !rows.some((r) => r.quantum >= MIN_PERCENT) && <p className="mt-3 text-sm font-semibold text-ice">No coin has one yet. Yours would be the first.</p>}
+    <section aria-labelledby="why" className="mt-12 grid gap-3 lg:grid-cols-2">
+      <div className="rounded-panel bg-ice-panel p-4 md:p-6">
+        <h2 id="why" className="mb-4 text-xl leading-7 font-bold">
+          Steal the dev&apos;s wallet and you can open an ordinary lock on its date. <span className="text-ice">You can&apos;t open a Q-Lock.</span>
+        </h2>
+        <KeyCompare publicKey={key?.publicKey} name={key ? `Key of the ${key.name} Q-Lock` : undefined} cols={150} />
+      </div>
+      <div className="flex flex-col rounded-panel bg-ice-panel p-4 md:p-6">
+        <h2 className="mb-2 text-xl leading-7 font-bold">X Layer checks the key itself</h2>
+        <p className="mb-4 text-ink-2">The check is built into the chain. Your browser makes a throwaway key, signs with it, and asks. This is the same check that guards every Q-Lock.</p>
+        <AskChain />
+        <Link href="/how" className="mt-auto inline-flex min-h-11 items-center gap-1 pt-3 font-semibold text-ink-2 hover:text-ink">
+          How it works <ArrowRight size={14} weight="bold" aria-hidden="true" />
+        </Link>
+      </div>
     </section>
   );
 }
 
-/** The busiest coins as padlocks, open unless a lock was found. Left out when any of it could not be read. */
-export async function Busiest() {
-  const { busiest, block } = await readBoard();
-  if (!busiest.length) return null;
-  const open = busiest.filter((c) => !c.locked).length;
+/** What changed and what changes next, with dates, from the same reads as the list. */
+function Dates({ rows }: { rows: BoardRow[] }) {
+  const made = rows.filter((r) => r.made !== null).sort((a, b) => Number(b.made! - a.made!)).slice(0, 4);
+  const next = rows.filter((r) => r.nearest !== null).sort((a, b) => Number(a.nearest! - b.nearest!)).slice(0, 4);
+  const list = (title: string, of: BoardRow[], at: (r: BoardRow) => bigint, what: (r: BoardRow) => string) =>
+    of.length > 0 && (
+      <div>
+        <h2 className="mb-1 text-lg leading-6 font-bold">{title}</h2>
+        <ul>
+          {of.map((r) => (
+            <li key={r.token} className="relative flex min-h-11 items-center gap-3 border-b border-line hover:bg-panel">
+              <span className="w-24 shrink-0 whitespace-nowrap text-ink-3">{fmtDate(isoOf(at(r)))}</span>
+              <Link href={`/t/${r.token}`} prefetch={false} className="truncate font-semibold after:absolute after:inset-0">
+                {r.symbol ?? shortAddress(r.token)}
+              </Link>
+              <span className="ml-auto text-right text-ink-2">{what(r)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
   return (
-    <section aria-labelledby="busiest" className="mt-10 md:mt-14">
-      <h2 id="busiest" className="text-xl leading-7 font-bold md:text-[28px] md:leading-9 md:tracking-[-0.02em]">
-        {open === busiest.length ? (
-          <>
-            <span className="text-down">None</span> of X Layer&apos;s {open} busiest coins has a supply lock we can find
-          </>
-        ) : (
-          <>
-            <span className="text-down">{open}</span> of X Layer&apos;s {busiest.length} busiest coins {open === 1 ? "has" : "have"} no supply lock we can find
-          </>
-        )}
-      </h2>
-      <ul className="mt-5 grid grid-cols-5 gap-x-2 gap-y-4 sm:grid-cols-10">
-        {busiest.map((c) => (
-          <li key={c.token} className="relative flex min-w-0 flex-col items-center gap-2 rounded-control py-1 hover:bg-panel">
-            <LockedToken address={c.token} symbol={c.symbol} kind={c.locked ? "wallet" : "none"} state={c.locked ? "locked" : "not_locked"} size={48} />
-            <Link href={`/t/${c.token}`} prefetch={false} className="w-full truncate text-center text-xs leading-4 font-medium after:absolute after:inset-0">
-              {c.symbol}
-              <span className="sr-only">{c.locked ? ", locked" : ", no lock found"}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-4 max-w-lg text-sm leading-5 text-ink-3">
-        Busiest: most traded over 24 hours in GeckoTerminal&apos;s list of X Layer pools, leaving out dollars, wrapped majors and tokenised stocks. Locked: {MIN_PERCENT}% of supply or more, for {MIN_DAYS} days or longer, in Q-Lock or PinkLock
-        {block !== null && `, read at block ${block.toLocaleString("en-US")}`}.
-      </p>
-    </section>
+    <div className="mt-10 grid gap-x-10 gap-y-8 md:grid-cols-2">
+      {list("Newest locks", made, (r) => r.made!, (r) => `${fmtPercent(r.percent)} on ${r.lockers.join(" and ")}`)}
+      {list("Opening next", next, (r) => r.nearest!, (r) => `${fmtPercent(r.percent)} locked`)}
+    </div>
   );
 }
 
@@ -130,16 +132,22 @@ function VaultLock({ r }: { r: VaultRow }) {
 }
 
 export async function Board() {
-  const { rows, positions, vault, complete } = await readBoard();
+  const { rows, busiest, scanned, positions, vault, complete, block } = await readBoard();
   return (
-    <div className="mt-10 md:mt-14">
+    <div>
       {!complete && rows.length > 0 && (
         <p role="status" className="mb-4 flex items-center gap-2 rounded-control bg-panel px-4 py-3 text-ink-2">
           <WarningCircle size={16} className="shrink-0 text-warn" aria-hidden="true" />
           One of the lock sources did not answer, so this list may be missing locks. Reload in a minute.
         </p>
       )}
-      <BoardGrid rows={rows} failed={!complete} />
+      <BoardGrid rows={rows} busiest={busiest} failed={!complete} />
+      {scanned && block !== null && (
+        <p className="mt-1 px-4 text-sm leading-5 text-ink-3">
+          Read at block {block.toLocaleString("en-US")}: {scanned.records.toLocaleString("en-US")} PinkLock records for {scanned.tokens.toLocaleString("en-US")} tokens. Busiest means most traded over 24 hours in GeckoTerminal&apos;s list of X Layer pools, without dollars, wrapped majors and tokenised stocks.
+        </p>
+      )}
+      <Dates rows={rows} />
       {vault && vault.rows.length > 0 && (
         <section aria-labelledby="own" className="mt-10">
           <div className="mb-2 flex flex-wrap items-center gap-x-4">
@@ -178,14 +186,16 @@ export async function Board() {
 
 export function BoardSkeleton() {
   return (
-    <div role="status" aria-busy="true" className="mt-10 md:mt-14">
+    <div role="status" aria-busy="true">
       <p className="sr-only">Reading the locks on X Layer</p>
-      <div className="mb-4 flex h-11 items-center">
-        <div className="skeleton h-5 w-48" />
-      </div>
-      <div className="grid gap-2 md:grid-cols-2 md:gap-3 lg:grid-cols-4">
-        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-          <div key={i} className="skeleton h-22 !rounded-panel md:h-60" />
+      <div className="overflow-hidden rounded-panel">
+        {Array.from({ length: 9 }, (_, i) => (
+          <div key={i} className="flex h-24 items-center gap-3 border-b border-line bg-panel px-4 md:h-15">
+            <div className="skeleton h-9 w-9" />
+            <div className="skeleton h-4 w-28" />
+            <div className="skeleton ml-auto h-4 w-20" />
+            <div className="skeleton h-4 w-20 max-sm:hidden" />
+          </div>
         ))}
       </div>
     </div>

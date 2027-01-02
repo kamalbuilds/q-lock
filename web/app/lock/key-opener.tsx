@@ -4,9 +4,10 @@ import { FileLock, UploadSimple } from "@phosphor-icons/react";
 import { useId, useState } from "react";
 import { filePublicKeys, openKeyFile, parseKeyFile } from "@/lib/vault/keyfile";
 import { publicKeys, type PublicKeys, type Seeds } from "@/lib/vault/keys";
-import { Err, Label } from "./ui";
+import { Err, Label, Missing, PassField } from "./ui";
 
-export type Opened = { seeds: Seeds; keys: PublicKeys };
+/** file is what was opened, as it was given. name is null for pasted text, which has none. */
+export type Opened = { seeds: Seeds; keys: PublicKeys; file: { name: string | null; text: string } };
 
 const sentence = (e: unknown) => {
   const m = e instanceof Error ? e.message : "The key file could not be opened.";
@@ -24,6 +25,7 @@ export function useKeyFile(check: (k: PublicKeys) => void) {
   const [pasting, setPasting] = useState(false);
   const [over, setOver] = useState(false);
   const [pass, setPass] = useState("");
+  const [show, setShow] = useState(false);
   const [wrong, setError] = useState<string | null>(null);
 
   const look = (name: string, text: string) => {
@@ -48,7 +50,7 @@ export function useKeyFile(check: (k: PublicKeys) => void) {
       const seeds = await openKeyFile(text, pass);
       const keys = publicKeys(seeds);
       check(keys);
-      return { seeds, keys };
+      return { seeds, keys, file: { name: pasting ? null : (file?.name ?? null), text } };
     } catch (e) {
       throw new Error(sentence(e));
     }
@@ -80,7 +82,7 @@ export function useKeyFile(check: (k: PublicKeys) => void) {
           {file ? <FileLock size={28} weight="fill" className="shrink-0 text-ice" aria-hidden="true" /> : <UploadSimple size={28} className="shrink-0 text-ink-3" aria-hidden="true" />}
           <span className="min-w-0">
             <span className="block truncate font-semibold">{file ? file.name : "Choose your key file"}</span>
-            <span className="block text-xs text-ink-3">{file ? "Tap to choose another" : "Or drop it here. Its name starts with qlock-key."}</span>
+            <span className="block text-xs text-ink-3">{file ? "Tap to choose another" : "Or drop it here. Its name starts with qlock-."}</span>
           </span>
           <input id={`${id}-f`} type="file" accept=".json,application/json" onChange={(e) => take(e.target.files?.[0])} className="sr-only" />
         </label>
@@ -98,7 +100,7 @@ export function useKeyFile(check: (k: PublicKeys) => void) {
       </button>
       <div>
         <Label htmlFor={`${id}-p`}>Passphrase</Label>
-        <input id={`${id}-p`} type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} className="field" />
+        <PassField id={`${id}-p`} autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} show={show} onToggle={() => setShow(!show)} />
       </div>
       <Err>{wrong}</Err>
     </div>
@@ -111,6 +113,7 @@ export function KeyOpener({ onOpen, label, check }: { onOpen: (o: Opened) => voi
   const { fields, open, missing } = useKeyFile(check);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const why = useId();
   return (
     <form
       onSubmit={async (e) => {
@@ -128,9 +131,10 @@ export function KeyOpener({ onOpen, label, check }: { onOpen: (o: Opened) => voi
     >
       {fields}
       <Err>{error}</Err>
-      <button type="submit" disabled={busy || !!missing} data-busy={busy} className="btn btn-primary btn-lg mt-4 w-full">
-        {busy ? "Opening" : (missing ?? label)}
+      <button type="submit" disabled={busy || !!missing} data-busy={busy} aria-describedby={missing ? why : undefined} className="btn btn-primary btn-lg mt-4 w-full">
+        {busy ? "Opening" : label}
       </button>
+      <Missing id={why}>{missing && `${missing}.`}</Missing>
     </form>
   );
 }

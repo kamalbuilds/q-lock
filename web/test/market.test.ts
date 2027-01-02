@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getAddress, type Address } from "viem";
-import { busiestOf, isMajor, parseListed, parseOkxPage, readListed, readMarket, tokensOfPools, usableLogo } from "../lib/market.ts";
+import { busiestCoins, busiestOf, isMajor, parseListed, parseOkxPage, readListed, readMarket, tokensOfPools, usableLogo } from "../lib/market.ts";
 
 const A = "0xaCfC9277254f63Ede9C6Bb0521B20121C8654665";
 const page = (o: unknown) => `<script>window.__INIT_STATE__.appContext = parseData(${JSON.stringify(JSON.stringify(o))}, 'appContext');</script>`;
@@ -128,6 +128,28 @@ test("the busiest coins add up every pool once, and leave out dollars, majors an
   assert.equal(busiestOf(pages, 1).length, 1);
   for (const s of ["USDC", "USDe", "xUSDT", "WOKB", "OKB", "xBTC", "xETH", "wQQQx", "v4CRCL"]) assert.ok(isMajor(s), s);
   for (const s of ["XENO", "\u91cf\u5b50\u732b", "LAIKA", "X0100", "XDOG", "ONE", "wojak", "SOLAR"]) assert.ok(!isMajor(s), s);
+});
+
+test("the last full list stands in when the source declines, and half a list is never used", async () => {
+  const real = globalThis.fetch;
+  let down = 0;
+  globalThis.fetch = (async (input: string) => {
+    const page = new URL(input).searchParams.get("page");
+    if (down === 2 || (down === 1 && page === "2")) return new Response("", { status: 429 });
+    const id = `x-layer_${nth(Number(page) + 20).toLowerCase()}`;
+    return Response.json({ data: [{ id: `p${page}`, type: "pool", attributes: { volume_usd: { h24: "5" } }, relationships: { base_token: { data: { id } } } }], included: [{ id, type: "token", attributes: { symbol: `C${page}` } }] });
+  }) as typeof fetch;
+  try {
+    down = 1;
+    assert.deepEqual(await busiestCoins(5), [], "nothing full was seen yet");
+    down = 0;
+    const full = await busiestCoins(5);
+    assert.deepEqual(full.map((c) => c.symbol), ["C1", "C2"]);
+    down = 2;
+    assert.deepEqual(await busiestCoins(5), full);
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 test("a price or a pool of zero means nobody reports one", () => {

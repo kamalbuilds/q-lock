@@ -129,36 +129,53 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address | nu
   );
 }
 
-/** The amount, with what it means: dollars and share of supply. */
-export function AmountField({ connected, token, market, text, onText, error }: { connected: boolean; token: Token; market: Market | null; text: string; onText: (s: string) => void; error: string | null }) {
+export type Unit = "token" | "percent";
+const UNITS: [Unit, string][] = [["token", "Tokens"], ["percent", "% of supply"]];
+
+/** The amount, typed in tokens or as a share of supply, with what it means beneath. amount is the typed text in raw units. */
+export function AmountField({ connected, token, market, text, onText, unit, onUnit, amount, error }: { connected: boolean; token: Token; market: Market | null; text: string; onText: (s: string) => void; unit: Unit; onUnit: (u: Unit) => void; amount: bigint | null; error: string | null }) {
   const [focused, setFocused] = useState(false);
   const plain = plainAmount(text);
-  const value = Number(plain ?? 0);
-  const supply = Number(formatUnits(token.supply, token.decimals));
-  const pct = supply > 0 ? Math.min(100, (value / supply) * 100) : 0;
+  const value = Number(formatUnits(amount ?? 0n, token.decimals));
+  const pct = percentOf(amount ?? 0n, token.supply);
+  const of = connected ? "of your balance" : "of supply";
+  // the buttons know an exact count of tokens, which a percent could not always spell
+  const put = (raw: bigint) => {
+    onUnit("token");
+    onText(formatUnits(raw, token.decimals));
+  };
   return (
     <div>
+      <div className="seg -ml-1 mb-2" role="group" aria-label="Type the amount in">
+        {UNITS.map(([u, label]) => (
+          <button key={u} type="button" aria-pressed={unit === u} onClick={() => onUnit(u)}>
+            {label}
+          </button>
+        ))}
+      </div>
       <div className={`rounded-control border bg-panel p-4 focus-within:border-ice ${error ? "border-down" : "border-line-strong"}`}>
         <div className="flex items-center gap-3">
           <label htmlFor="amount" className="sr-only">
-            Amount of {token.symbol} to lock
+            {unit === "token" ? `Amount of ${token.symbol} to lock` : `Percent of ${token.symbol} supply to lock`}
           </label>
           <input id="amount" className="w-full min-w-0 bg-transparent text-[32px] leading-10 font-semibold placeholder:text-ink-3 focus:outline-none" inputMode="decimal" value={!focused && plain !== null ? grouped(plain) : text} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={(e) => onText(e.target.value)} placeholder="0" autoComplete="off" aria-invalid={!!error} aria-describedby="amount-note amount-err" />
           <span className="flex shrink-0 items-center gap-2 rounded-control bg-raised py-2 pr-3 pl-2 font-semibold">
             <TokenIcon address={token.address} symbol={token.symbol} size={28} />
-            <span className="max-w-28 truncate">{token.symbol}</span>
+            <span className="max-w-28 truncate">{unit === "token" ? token.symbol : "%"}</span>
           </span>
         </div>
         <p id="amount-note" className="mt-1 flex flex-wrap justify-between gap-x-4 text-sm text-ink-2">
           <span>
-            {fmtPercent(pct)} of supply{market?.priceUsd ? `, ${fmtUsd(value * market.priceUsd)}` : ""}
+            {unit === "token" ? `${fmtPercent(pct)} of supply` : `${fmtAmount(amount ?? 0n, token.decimals)} ${token.symbol}`}
+            {market?.priceUsd ? `, ${fmtUsd(value * market.priceUsd)}` : ""}
           </span>
           <span>{connected ? `You hold ${fmtAmount(token.balance, token.decimals)}` : `Supply ${fmtAmount(token.supply, token.decimals)}`}</span>
         </p>
       </div>
-      <div className="mt-2 grid grid-cols-4 gap-2">
+      <p className="mt-3 mb-2 text-xs text-ink-3">{connected ? "Of your balance" : "Of supply"}</p>
+      <div className="grid grid-cols-4 gap-2">
         {[25n, 50n, 75n, 100n].map((p) => (
-          <button key={p.toString()} type="button" className="btn btn-secondary !px-2" onClick={() => onText(formatUnits(((connected ? token.balance : token.supply) * p) / 100n, token.decimals))}>
+          <button key={p.toString()} type="button" className="btn btn-secondary !px-2" aria-label={`${p === 100n ? "All" : `${p}%`} ${of}`} onClick={() => put(((connected ? token.balance : token.supply) * p) / 100n)}>
             {p === 100n ? "All" : `${p}%`}
           </button>
         ))}
@@ -168,7 +185,7 @@ export function AmountField({ connected, token, market, text, onText, error }: {
         <p className="mt-2 text-sm leading-5 text-warn">
           Under {MIN_PERCENT}% of supply does not rank on the board.{" "}
           {(!connected || token.balance * 100n >= token.supply * BigInt(MIN_PERCENT)) && (
-            <button type="button" className="hit cursor-pointer font-semibold underline underline-offset-4" onClick={() => onText(formatUnits((token.supply * BigInt(MIN_PERCENT) + 99n) / 100n, token.decimals))}>
+            <button type="button" className="hit cursor-pointer font-semibold underline underline-offset-4" onClick={() => put((token.supply * BigInt(MIN_PERCENT) + 99n) / 100n)}>
               Lock {MIN_PERCENT}% to rank
             </button>
           )}

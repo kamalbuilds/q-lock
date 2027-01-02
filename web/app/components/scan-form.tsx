@@ -100,13 +100,15 @@ export function ScanForm({ big = false }: { big?: boolean }) {
       method="get"
       role="search"
       noValidate
-      className="relative"
+      className={`relative ${list || error ? "z-20" : ""}`}
       onSubmit={(e) => {
         e.preventDefault();
         go(text);
       }}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
     >
+      {/* the page behind steps back while results lie over it */}
+      {list && <div aria-hidden="true" className="fade pointer-events-none fixed inset-0 -z-1 bg-ground/80" />}
       <label htmlFor={id} className="sr-only">
         Token address or ticker on X Layer
       </label>
@@ -123,7 +125,7 @@ export function ScanForm({ big = false }: { big?: boolean }) {
           aria-controls={`${id}-list`}
           aria-autocomplete="list"
           aria-activedescendant={list && active >= 0 ? `${id}-${active}` : undefined}
-          placeholder={big ? "Paste a coin's address or type its ticker" : "Ticker or 0x..."}
+          placeholder={big ? "Ticker or 0x address" : "Ticker or 0x..."}
           autoComplete="off"
           autoCapitalize="off"
           autoCorrect="off"
@@ -147,11 +149,11 @@ export function ScanForm({ big = false }: { big?: boolean }) {
             setActive(next);
             document.getElementById(`${id}-${next}`)?.scrollIntoView({ block: "nearest" });
           }}
-          className={big ? "field !min-h-14 !bg-raised !pr-28 !pl-11 text-ellipsis md:!min-h-16 md:!text-lg" : "field !min-h-11 !border-transparent !bg-raised !pr-11 !pl-9 max-sm:!text-base sm:text-sm md:!min-h-9 lg:!pr-18"}
+          className={big ? "field !min-h-13 !bg-raised !pr-28 !pl-11 text-ellipsis md:!min-h-14 md:!text-lg" : "field !min-h-11 !border-transparent !bg-raised !pr-11 !pl-9 max-sm:!text-base sm:text-sm md:!min-h-9 lg:!pr-18"}
         />
         <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-2">
           {big ? (
-            <button type={text ? "submit" : "button"} onClick={text ? undefined : paste} disabled={pending} data-busy={pending} className="btn btn-primary !min-h-10 md:!min-h-12">
+            <button type={text ? "submit" : "button"} onClick={text ? undefined : paste} disabled={pending} data-busy={pending} className="btn btn-primary !min-h-9 md:!min-h-10">
               {text ? "Check" : "Paste"}
             </button>
           ) : text ? (

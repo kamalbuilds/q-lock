@@ -16,6 +16,5 @@ export default function Image() {
       </div>
       <OgKeys hex={SAMPLE_KEY} name="A Q-Lock key" />
     </div>,
-    "Q-Lock",
   );
 }

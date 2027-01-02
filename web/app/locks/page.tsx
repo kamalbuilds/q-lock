@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteFooter, SiteHeader } from "../components/header";
+import { VaultNote } from "../components/vault-note";
 import { MyLocks } from "./my-locks";
 
 export const metadata: Metadata = { title: "My locks", description: "Every Q-Lock lock your wallet made on X Layer, with its release date." };
@@ -15,6 +16,7 @@ export default function LocksPage() {
           <Link href="/lock" className="btn btn-tint shrink-0">
             New lock
           </Link>
+          <VaultNote className="w-full sm:text-right" />
         </div>
         <MyLocks />
       </main>

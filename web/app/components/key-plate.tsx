@@ -12,11 +12,11 @@ export function platePaths(hex: Hex, cols = COLS): { rows: number; paths: { d: s
   };
 }
 
-/** A key drawn byte by byte. Every plate has the same columns, so the sizes of two keys can be compared by eye. */
-export function KeyPlate({ hex, tone, label, className = "" }: { hex: Hex; tone: "quantum" | "wallet"; label: string; className?: string }) {
-  const { rows, paths } = platePaths(hex);
+/** A key drawn byte by byte. Plates shown together have the same columns, so the sizes of two keys can be compared by eye. */
+export function KeyPlate({ hex, tone, label, cols = COLS, className = "" }: { hex: Hex; tone: "quantum" | "wallet"; label: string; /** more columns make a flatter plate */ cols?: number; className?: string }) {
+  const { rows, paths } = platePaths(hex, cols);
   return (
-    <svg role="img" aria-label={label} viewBox={`0 -.4 ${COLS} ${rows + 0.2}`} className={`block w-full ${tone === "quantum" ? "text-ice" : "text-steel"} ${className}`}>
+    <svg role="img" aria-label={label} viewBox={`0 -.4 ${cols} ${rows + 0.2}`} className={`block w-full ${tone === "quantum" ? "text-ice" : "text-steel"} ${className}`}>
       {paths.map(({ d, opacity }) => (
         <path key={opacity} d={d} stroke="currentColor" strokeWidth=".72" opacity={opacity} />
       ))}

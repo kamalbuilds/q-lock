@@ -52,30 +52,18 @@ export function OgLock({ logo, letters, kind, state, size }: { logo: string | nu
   );
 }
 
-/** The coin's own logo and nothing of ours: for a lock Q-Lock did not make, or no lock at all. */
-export const OgCoin = ({ logo, letters, size }: { logo: string | null; letters: string; size: number }) => (
-  <div style={{ display: "flex", width: size, height: size, borderRadius: size * 0.22, background: "#1a1d21", overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
-    {logo ? (
-      // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- drawn into a PNG, not a page
-      <img src={logo} width={size} height={size} style={{ objectFit: "cover" }} />
-    ) : (
-      <div style={{ display: "flex", fontSize: size * 0.34, fontWeight: 800, color: INK }}>{letters}</div>
-    )}
-  </div>
-);
-
-/** Our name and mark head a card only when it is about us or about a Q-Lock. Any other card is headed by what it says. */
-export async function ogImage(children: ReactNode, head: "Q-Lock" | (string & {})) {
-  const ours = head === "Q-Lock";
+/** Every card carries our mark and name as the checker. The padlock and the words say whose lock it is. */
+export async function ogImage(children: ReactNode, checked?: string) {
   return new ImageResponse(
     (
       <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", padding: 56, background: "#090a0c", color: INK, fontFamily: "Hanken", fontWeight: 600 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-            {ours && <Mark size={48} />}
-            <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>{head}</div>
+            <Mark size={48} />
+            <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>Q-Lock</div>
+            <div style={{ display: "flex", fontSize: 24, color: MUTED, marginLeft: 8, marginTop: 10 }}>{SITE}</div>
           </div>
-          <div style={{ display: "flex", fontSize: 28, color: MUTED }}>{ours ? SITE : `Checked on ${SITE}`}</div>
+          {checked && <div style={{ display: "flex", fontSize: 28, color: MUTED }}>{checked}</div>}
         </div>
         <div style={{ display: "flex", flex: 1, alignItems: "center" }}>{children}</div>
       </div>
@@ -109,24 +97,51 @@ export const OgKeys = ({ hex, name }: { hex: Hex; name: string }) => (
   </div>
 );
 
-/** A Q-Lock as a card: whose, how much, until when, and the one line a dev wants to post. */
-export const OgQuantum = ({ logo, letters, symbol, contract, head, note, publicKey, permanent }: { logo: string | null; letters: string; symbol: string; contract: string; head: string; note: string; publicKey: Hex | undefined | null; permanent: boolean }) => (
-  <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: 24 }}>
+export type Figure = { n: string; label: string; sub?: string; color: string };
+
+/** Shares side by side, all at one size, each with what it is under it. */
+export const OgFigures = ({ figures }: { figures: Figure[] }) => {
+  const size = figures.length > 2 ? 96 : 128;
+  return (
+    <div style={{ display: "flex", gap: figures.length > 2 ? 48 : 64 }}>
+      {figures.map((f) => (
+        <div key={f.label} style={{ display: "flex", flexDirection: "column", color: f.color }}>
+          <div style={{ display: "flex", fontSize: size, fontWeight: 800, letterSpacing: -size / 25, lineHeight: 1.05 }}>{f.n}</div>
+          <div style={{ display: "flex", fontSize: 28, lineHeight: 1.2 }}>{f.label}</div>
+          {f.sub && <div style={{ display: "flex", fontSize: 24, lineHeight: 1.2, color: MUTED }}>{f.sub}</div>}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** Total supply, cut the way the page cuts it: ice, steel, then what the locking wallet can sell. */
+export const OgBar = ({ quantum, wallet, free }: { quantum: number; wallet: number; free: number }) => (
+  <div style={{ display: "flex", width: 1088, height: 16, borderRadius: 4, overflow: "hidden", background: "#2b3138" }}>
+    {[
+      [quantum, TONE.quantum],
+      [wallet, TONE.wallet],
+      [free, TONE.none],
+    ].map(([n, color]) => (
+      <div key={color} style={{ display: "flex", height: 16, width: `${Number(n) >= 0.01 ? Math.max(Number(n), 1) : 0}%`, background: String(color) }} />
+    ))}
+  </div>
+);
+
+/** A coin's card: the coin in its padlock, its name, then what is beside it and what is under both. */
+export const OgProof = ({ logo, letters, symbol, contract, kind, state, beside, children }: { logo: string | null; letters: string; symbol: string; contract: string; kind: LockKind; state: LockState; beside: ReactNode; children?: ReactNode }) => (
+  <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: 16 }}>
     <div style={{ display: "flex", width: "100%", alignItems: "flex-end", gap: 48 }}>
-      <OgLock logo={logo} letters={letters} kind="quantum" state="locked" size={150} />
+      <OgLock logo={logo} letters={letters} kind={kind} state={state} size={150} />
       <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 20 }}>
           <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>{symbol}</div>
           <div style={{ display: "flex", fontSize: 24, color: MUTED }}>{contract}</div>
         </div>
-        <div style={{ display: "flex", alignItems: "flex-end", gap: 24 }}>
-          <div style={{ display: "flex", fontSize: 128, fontWeight: 800, letterSpacing: -5, lineHeight: 1.05, color: TONE.quantum }}>{head}</div>
-          <div style={{ display: "flex", fontSize: 32, lineHeight: 1.1, color: MUTED, paddingBottom: 24 }}>{note}</div>
-        </div>
+        {beside}
       </div>
     </div>
-    <div style={{ display: "flex", fontSize: 48, fontWeight: 800, letterSpacing: -1.2 }}>{permanent ? "Nobody can open this. Not even the dev." : "Steal the dev's wallet. This still won't open."}</div>
-    {publicKey && <OgKeys hex={publicKey} name="This lock's post-quantum key" />}
+    {children}
   </div>
 );
 
@@ -135,17 +150,5 @@ export const OgPlain = ({ title, line }: { title: string; line: string }) => (
   <div style={{ display: "flex", flexDirection: "column" }}>
     <div style={{ display: "flex", fontSize: 128, fontWeight: 800, letterSpacing: -5, lineHeight: 1 }}>{title}</div>
     <div style={{ display: "flex", fontSize: 32, color: MUTED, marginTop: 32 }}>{line}</div>
-  </div>
-);
-
-/** Label and value pairs along the bottom of a card. */
-export const OgFacts = ({ facts }: { facts: [string, string][] }) => (
-  <div style={{ display: "flex", gap: 48, marginTop: 32 }}>
-    {facts.map(([k, v]) => (
-      <div key={k} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <div style={{ display: "flex", fontSize: 24, color: MUTED }}>{k}</div>
-        <div style={{ display: "flex", fontSize: 32 }}>{v}</div>
-      </div>
-    ))}
   </div>
 );

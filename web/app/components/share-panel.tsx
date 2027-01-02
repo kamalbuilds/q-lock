@@ -12,7 +12,7 @@ export function SharePanel({ text, url, image, file, title }: { text: string; ur
         {title}
       </h2>
       {/* eslint-disable-next-line @next/next/no-img-element -- the real share image, drawn by our own route */}
-      <img src={image} alt="The card that shows up when this page is shared" width={1200} height={630} loading="lazy" className="mt-3 aspect-[1200/630] h-auto w-full rounded-panel bg-panel ring-1 ring-line" />
+      <img src={image} alt="The card that shows up when this page is shared" width={1200} height={630} loading="lazy" className="mt-3 aspect-[1200/630] h-auto w-full rounded-panel bg-panel ring-1 ring-line max-md:hidden" />
       <div className="mt-3 grid grid-cols-2 gap-2">
         <a className="btn btn-secondary" href={postUrl(text, url)} target="_blank" rel="noopener noreferrer">
           <XLogo size={16} weight="bold" aria-hidden="true" /> Post on X

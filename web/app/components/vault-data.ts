@@ -222,6 +222,8 @@ export type BoardRow = {
   held: Held | null;
   /** earliest opening, null when every counted lock is permanent */
   nearest: bigint | null;
+  /** unix seconds the newest of these locks was made, null when only the vault holds them: it records a block instead */
+  made: bigint | null;
   locks: number;
   /** some of it opens in steps rather than on one date */
   vesting: boolean;
@@ -339,12 +341,12 @@ export async function readTokenPositions(token: Address, now: bigint): Promise<P
   }
 }
 
-type Candidate = { token: Address; locks: (LockLike & { locker: Locker; by: Address })[]; vesting: boolean };
+type Candidate = { token: Address; locks: (LockLike & { locker: Locker; by: Address })[]; made: bigint | null; vesting: boolean };
 /** How many coins "the busiest" means. */
 const BUSIEST = 10;
 
 /** How long the board waits for launches it has not seen before. What misses it is there on the next build. */
-const LAUNCH_MS = 12_000;
+const LAUNCH_MS = 25_000;
 
 async function busyRows(coins: { address: Address; symbol: string; volumeUsd: number }[], rows: BoardRow[]): Promise<Busy[]> {
   const supplies = await client.multicall({ allowFailure: true, contracts: coins.map(({ address }) => ({ address, abi: erc20Abi, functionName: "totalSupply" }) as const) });
@@ -366,8 +368,9 @@ async function buildBoard(): Promise<Board> {
   let complete = true;
   const now = BigInt(Math.floor(Date.now() / 1000));
   const byToken = new Map<Address, Candidate>();
-  const add = (token: Address, locker: Locker, by: Address, like: LockLike, vesting = false) => {
-    const c = byToken.get(token) ?? { token, locks: [], vesting: false };
+  const add = (token: Address, locker: Locker, by: Address, like: LockLike, vesting = false, made: bigint | null = null) => {
+    const c = byToken.get(token) ?? { token, locks: [], made: null, vesting: false };
+    if (made !== null && (c.made === null || made > c.made)) c.made = made;
     c.locks.push({ ...like, locker, by });
     c.vesting ||= vesting;
     byToken.set(token, c);
@@ -397,7 +400,7 @@ async function buildBoard(): Promise<Board> {
   if (snap.status === "fulfilled") {
     for (const r of snap.value.records) {
       const like = pinkLike(r, now);
-      if (skipReason(like, now) === null) add(r.token, "PinkLock", r.owner, like, inSteps(r));
+      if (skipReason(like, now) === null) add(r.token, "PinkLock", r.owner, like, inSteps(r), r.lockDate);
     }
   }
 
@@ -440,6 +443,7 @@ async function buildBoard(): Promise<Board> {
         quantumNearest: pq.nearest,
         lockers: [...new Set(c.locks.map((l) => l.locker))],
         nearest: j.nearest,
+        made: c.made,
         locks: j.counted,
         vesting: c.vesting,
       },

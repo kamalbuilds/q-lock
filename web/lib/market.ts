@@ -232,10 +232,17 @@ export function busiestOf(pages: (Record<string, unknown> | null)[], n: number):
   return [...volume].sort((a, b) => b[1].usd - a[1].usd).slice(0, n).map(([address, { symbol, usd }]) => ({ address, symbol, volumeUsd: usd }));
 }
 
-/** Empty when the source did not answer both pages: half a list would call the wrong coins the busiest. */
+let lastBusiest: { at: number; coins: ReturnType<typeof busiestOf> } | undefined;
+const BUSIEST_KEPT_MS = 3_600_000;
+
+/**
+ * Needs both pages: half a list would call the wrong coins the busiest. The source limits how often it is asked, so its last
+ * full answer stands in for up to an hour. Empty after that.
+ */
 export async function busiestCoins(n: number) {
   const pages = await volumePages();
-  return pages.every(Boolean) ? busiestOf(pages, n) : [];
+  if (pages.every(Boolean)) lastBusiest = { at: Date.now(), coins: busiestOf(pages, n) };
+  return lastBusiest && Date.now() - lastBusiest.at < BUSIEST_KEPT_MS ? lastBusiest.coins : [];
 }
 
 /** The most traded tokens on X Layer, from two pages by volume and the trending one: what the wizard looks for in a connected wallet. */

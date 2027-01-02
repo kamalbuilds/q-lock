@@ -18,7 +18,9 @@ export const dismiss = (id: number) => emit(list.filter((t) => t.id !== id));
 
 /** Shows a toast, or replaces the one with the given id. Pending ones stay until replaced. */
 export function toast(t: Omit<Toast, "id">, id = next++): number {
-  emit([...list.filter((x) => x.id !== id), { ...t, id }].slice(-3));
+  // "Release: not done" must not sit above the next try's "Release: confirmed"
+  const act = t.title.includes(": ") ? `${t.title.split(": ")[0]}: ` : null;
+  emit([...list.filter((x) => x.id !== id && !(act && x.kind !== "pending" && x.title.startsWith(act))), { ...t, id }].slice(-3));
   if (t.kind !== "pending" && !t.copy)
     setTimeout(() => {
       if (list.find((x) => x.id === id)?.title === t.title) dismiss(id);

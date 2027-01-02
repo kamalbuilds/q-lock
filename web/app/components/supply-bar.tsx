@@ -23,7 +23,7 @@ export function SupplyLegend({ quantum, wallet, held }: { quantum: number; walle
           n >= 0.01 && (
             <li key={label} className="flex items-center gap-2">
               <span aria-hidden="true" className={`h-2 w-2 rounded-[2px] ${tone[i]}`} />
-              {label} <span className="font-semibold text-ink">{fmtPercent(n)}</span>
+              {label === "Everything else" ? "All other wallets and pools" : label} <span className="font-semibold text-ink">{fmtPercent(n)}</span>
             </li>
           ),
       )}

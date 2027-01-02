@@ -21,7 +21,14 @@ export default function ReleasePage({ params }: { params: Promise<{ id: string }
     <>
       <SiteHeader />
       <main id="main" className="page pt-6 pb-16 md:pt-10">
-        <Suspense fallback={<div className="skeleton h-96 !rounded-panel" />}>
+        <Suspense
+          fallback={
+            <>
+              <h1 className="sr-only">Reading the lock</h1>
+              <div className="skeleton h-96 !rounded-panel" />
+            </>
+          }
+        >
           <Body params={params} />
         </Suspense>
       </main>

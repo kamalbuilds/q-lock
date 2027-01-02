@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowSquareOut, CheckCircle, CircleNotch, XCircle } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { askChain, ML_DSA_PRECOMPILE, sampleSigned, SLH_DSA_PRECOMPILE, type ChainAnswer, type SignedLock } from "@/lib/vault/onchain";
 import { publicClient } from "../lock/wallet";
 import { explorerUrl, shortAddress } from "./address";
@@ -44,7 +44,7 @@ export function AskChain({ signed, what = signed ? "lock" : "sample" }: { signed
   }, [signed, round]);
   const answer = got?.round === round ? got.answer : null;
   const words = WORDS[what];
-  const line = (ok: boolean, text: string, said: string) => (
+  const line = (ok: boolean, text: ReactNode, said: string) => (
     <li className="flex items-center gap-3 py-2">
       {ok ? <CheckCircle size={20} weight="fill" className="shrink-0 text-up" aria-hidden="true" /> : <XCircle size={20} weight="fill" className="shrink-0 text-down" aria-hidden="true" />}
       <span className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-4">
@@ -66,8 +66,8 @@ export function AskChain({ signed, what = signed ? "lock" : "sample" }: { signed
           <p className="py-3 text-ink-2">X Layer did not answer. Wait a few seconds and ask again.</p>
         ) : (
           <ul className="mt-1 divide-y divide-line">
-            {line(answer.ml, answer.slh === null ? words.real : `${words.real}, ML-DSA-65`, valid(answer.ml))}
-            {answer.slh !== null && line(answer.slh, "Its second signature, SLH-DSA", valid(answer.slh))}
+            {line(answer.ml, answer.slh === null ? words.real : <>{words.real}, <span className="whitespace-nowrap">ML-DSA-65</span></>, valid(answer.ml))}
+            {answer.slh !== null && line(answer.slh, <>Its second signature, <span className="whitespace-nowrap">SLH-DSA</span></>, valid(answer.slh))}
             {line(!answer.changed, "The same signature with one bit changed", answer.changed ? "Accepted" : "Rejected, as it should be")}
           </ul>
         )}

@@ -26,9 +26,25 @@ const artifact = (p) => JSON.parse(readFileSync(new URL(`../../../out/${p}`, imp
 const VAULT = artifact("PQLockVault.sol/PQLockVault.json");
 const TAX = artifact("PQLockVault.t.sol/TaxToken.json");
 
+// the public RPC refuses bursts, so mainnet is asked by at most six at a time and again when it declines
+let free = 6;
+const waiting = [];
 async function ask(url, method, params) {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-  return r.json();
+  if (url === MAINNET && free-- <= 0) await new Promise((go) => waiting.push(go));
+  try {
+    for (let i = 0; ; i++) {
+      const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+      const j = await r.json().catch(() => null);
+      if (j && !(url === MAINNET && /limit|too many/i.test(j.error?.message ?? ""))) return j;
+      if (i === 5) throw new Error(`${method}: no answer, HTTP ${r.status}`);
+      await new Promise((go) => setTimeout(go, 400 * 2 ** i));
+    }
+  } finally {
+    if (url === MAINNET) {
+      free++;
+      waiting.shift()?.();
+    }
+  }
 }
 async function must(method, params, url = ANVIL) {
   const j = await ask(url, method, params);
@@ -108,9 +124,14 @@ async function settle(tx) {
 
 const local = [vault, tax, who].map((a) => a.slice(2).toLowerCase());
 const WRITES = /^(eth_sendTransaction|eth_estimateGas|eth_call)$/;
-async function answer({ id, method, params = [] }) {
+async function answer(q) {
+  const { id, method } = q ?? {};
+  const params = q?.params ?? [];
   const tx = params[0];
   try {
+    // what was true before the copy was made is mainnet's to answer
+    const before = (b) => typeof b === "string" && /^0x/.test(b) && BigInt(b) < forkedAt;
+    if ((method === "eth_getCode" && before(params[1])) || (method === "eth_getLogs" && before(tx?.toBlock))) return { ...(await ask(MAINNET, method, params)), id };
     if (WRITES.test(method) && tx?.to) {
       const to = tx.to.toLowerCase();
       const data = (tx.data ?? tx.input ?? "").toLowerCase();
@@ -134,7 +155,12 @@ createServer((req, res) => {
   let body = "";
   req.on("data", (d) => (body += d));
   req.on("end", async () => {
-    const q = JSON.parse(body);
+    let q;
+    try {
+      q = JSON.parse(body);
+    } catch {
+      return res.end();
+    }
     res.setHeader("content-type", "application/json");
     res.end(JSON.stringify(Array.isArray(q) ? await Promise.all(q.map(answer)) : await answer(q)));
   });

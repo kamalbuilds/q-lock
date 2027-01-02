@@ -1,10 +1,9 @@
 "use client";
 
-import { ArrowSquareOut, CheckCircle, Circle, CircleNotch, Copy, DownloadSimple, Eye, EyeSlash, Info, Plus, TelegramLogo, XLogo } from "@phosphor-icons/react";
-import Link from "next/link";
+import { CheckCircle, Circle, CircleNotch, DownloadSimple, Plus } from "@phosphor-icons/react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { erc20Abi, formatUnits, keccak256, parseEventLogs, parseUnits, type Address } from "viem";
+import { erc20Abi, formatUnits, getAddress, keccak256, parseEventLogs, parseUnits, toHex, type Address } from "viem";
 import type { Market } from "@/lib/market";
 import { erc721Abi, vaultAbi } from "@/lib/vault/abi";
 import { approveErc20Call, approveNftCall, lockCall } from "@/lib/vault/calls";
@@ -12,23 +11,28 @@ import { NFT_MANAGERS, PERMANENT, VaultConfigError, vaultAddress } from "@/lib/v
 import { lockDigest } from "@/lib/vault/digest";
 import { sealKeyFile } from "@/lib/vault/keyfile";
 import { createSeeds, publicKeys, wipe, type PublicKeys, type Seeds } from "@/lib/vault/keys";
+import { measureArrival } from "@/lib/vault/measure";
 import { buildProof } from "@/lib/vault/proof";
 import { readLock, readLockFee } from "@/lib/vault/read";
-import { plainAmount } from "../components/amount";
-import { shortAddress, txUrl } from "../components/address";
+import { percentOfSupply, plainAmount } from "../components/amount";
+import { explorerUrl, shortAddress, txUrl } from "../components/address";
 import { ConnectButton } from "../components/connect";
-import { copyText } from "../components/copy";
+import { CopyButton } from "../components/copy";
 import { fmtAmount, fmtDate, fmtPercent, fmtUsd } from "../components/format";
-import { isoOf, MIN_DAYS, MIN_PERCENT, percentOf } from "../components/proof";
-import { postUrl, shareText, telegramUrl } from "../components/share";
+import { isoOf, MIN_DAYS, percentOf } from "../components/proof";
+import { shareText } from "../components/share";
 import { SupplyBar } from "../components/supply-bar";
 import { LockedToken } from "../components/token-icon";
+import { VaultNote, vaultOpen } from "../components/vault-note";
 import { useWallet, type Wallet } from "../components/wallet-store";
-import { AmountField, PositionPicker, TokenPicker, type PickedPosition } from "./asset-step";
+import { AmountField, PositionPicker, TokenPicker, type PickedPosition, type Unit } from "./asset-step";
 import type { Token } from "./holdings";
-import { KeyOpener } from "./key-opener";
-import { Err, Label, VAULT_SOON } from "./ui";
+import { KeyOpener, type Opened } from "./key-opener";
+import { Err, Label, Missing, PassField, VAULT_SOON } from "./ui";
 import { downloadText, plainError, publicClient, send } from "./wallet";
+import { Locked, SaveAgain, type Done, type KeyCopy } from "./wizard-done";
+import { Intro } from "./wizard-intro";
+import { keyFileName, opensAt } from "./wizard-text";
 
 const DAY = 86_400n;
 const PRESETS = [
@@ -42,11 +46,11 @@ type Preset = (typeof PRESETS)[number]["id"] | "permanent" | "custom";
 const STEPS = ["Amount and date", "Your key", "Lock it"] as const;
 const PHASES = ["Approve in your wallet", "Sign with your post-quantum key", "Confirm the lock in your wallet", "Check the vault's record"] as const;
 const MIN_PASSPHRASE = 12;
+/** Stands in for the vault when the transfer fee is tried out before the vault has an address. */
+const NOBODY = getAddress(`0x${keccak256(toHex("qlock: a never-used recipient")).slice(-40)}`);
+const TWO_KEYS = "The file holds two keys, ML-DSA-65 and SLH-DSA.";
+const BOTH_SIGN = `${TWO_KEYS} Both must sign a release, and X Layer checks both.`;
 const nowSec = () => Math.floor(Date.now() / 1000);
-
-/** A finished lock. Everything the result shows is fixed here, so a wallet switch or a new draft cannot rename it. */
-type Done = { id: bigint; tx: string; unlockTime: bigint; what: string; face: Face; proofPath: string; text: string; /** set when the token kept a part of the transfer */ tax: string | null };
-type Face = { address: string; symbol: string } | null;
 
 function Stepper({ step, reach, onGo }: { step: number; reach: number; onGo: (n: number) => void }) {
   return (
@@ -64,10 +68,14 @@ function Stepper({ step, reach, onGo }: { step: number; reach: number; onGo: (n:
   );
 }
 
-const Next = ({ ready, label, missing, onClick }: { ready: boolean; label: string; missing: string; onClick: () => void }) => (
-  <button type="button" disabled={!ready} onClick={onClick} className="btn btn-primary btn-lg mt-6 w-full">
-    {ready ? label : missing}
-  </button>
+const Next = ({ ready, missing, onClick }: { ready: boolean; missing: string; onClick: () => void }) => (
+  <>
+    <button type="button" disabled={!ready} aria-describedby={ready ? undefined : "next-missing"} onClick={onClick} className="btn btn-primary btn-lg mt-6 w-full">
+      Continue
+    </button>
+    <Missing id="next-missing">{!ready && missing}</Missing>
+    <VaultNote className="mt-2 text-center" />
+  </>
 );
 
 function Line({ k, children }: { k: string; children: ReactNode }) {
@@ -94,6 +102,9 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   const [want, setWant] = useState(wanted);
   const [market, setMarket] = useState<{ address: Address; market: Market | null } | null>(null);
   const [amountText, setAmountText] = useState("");
+  const [unit, setUnit] = useState<Unit>("token");
+  // what reaches the vault when the typed amount is sent; null when that could not be tried out
+  const [measured, setMeasured] = useState<{ key: string; arrives: bigint | null } | null>(null);
   const [pos, setPos] = useState<{ account: Address; position: PickedPosition } | null>(null);
   // 0 until mounted: the page is prerendered, so the clock is read only in the browser
   const [now, setNow] = useState(0);
@@ -102,7 +113,8 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   const [customDate, setCustomDate] = useState("");
 
   const seedsRef = useRef<Seeds | null>(null);
-  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [file, setFile] = useState<KeyCopy | null>(null);
+  const [mode, setMode] = useState<"new" | "old">("new");
   const [pass, setPass] = useState("");
   const [pass2, setPass2] = useState("");
   const [show, setShow] = useState(false);
@@ -110,20 +122,14 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   const [keyBusy, setKeyBusy] = useState(false);
   const [keyError, setKeyError] = useState<string | null>(null);
   const [verified, setVerified] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const [fee, setFee] = useState<bigint | null>(null);
   const [phase, setPhase] = useState<number | null>(null);
   const [lockError, setLockError] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
 
-  const vaultReady = useMemo(() => {
-    try {
-      return !!vaultAddress();
-    } catch (e) {
-      if (e instanceof VaultConfigError) return false;
-      throw e;
-    }
-  }, []);
+  const vaultReady = vaultOpen();
 
   useEffect(() => {
     const tick = () => setNow(nowSec());
@@ -156,7 +162,8 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   useEffect(() => {
     if (shownStage.current === stage) return;
     shownStage.current = stage;
-    heading.current?.focus();
+    window.scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
   }, [stage]);
 
   const account = wallet?.account ?? null;
@@ -180,13 +187,32 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
     const plain = plainAmount(amountText);
     if (!token || plain === null) return null;
     try {
-      const v = parseUnits(plain, token.decimals);
+      const v = unit === "percent" ? percentOfSupply(plain, token.supply) : parseUnits(plain, token.decimals);
       return v > 0n ? v : null;
     } catch {
       return null;
     }
-  }, [token, amountText]);
-  const amountError = token && amountText.trim() ? (amount === null ? (amountText.includes(",") ? "Write it without thousands separators, like 500000 or 0.5." : "Enter a number above zero.") : wallet && amount > token.balance ? `This wallet holds ${fmtAmount(token.balance, token.decimals)} ${token.symbol}.` : null) : null;
+  }, [token, amountText, unit]);
+  const amountError = token && amountText.trim() ? (amount === null ? (amountText.includes(",") ? "Write it without thousands separators, like 500000 or 0.5." : "Enter a number above zero.") : amount > token.supply ? "That is more than the whole supply." : wallet && amount > token.balance ? `This wallet holds ${fmtAmount(token.balance, token.decimals)} ${token.symbol}, ${fmtPercent(percentOf(token.balance, token.supply))} of supply.` : null) : null;
+
+  // A token that keeps a fee on transfers locks less than was sent, and that has to be said before anything is signed.
+  const measureKey = wallet && kind === "token" && token && amount !== null && amount <= token.balance ? `${token.address}|${wallet.account}|${amount}` : null;
+  const confirming = step === 2;
+  useEffect(() => {
+    if (!measureKey) return;
+    const [tokenAddress, from, raw] = measureKey.split("|") as [Address, Address, string];
+    let live = true;
+    const put = (arrives: bigint | null) => live && setMeasured({ key: measureKey, arrives });
+    const t = setTimeout(() => {
+      measureArrival(publicClient, { token: tokenAddress, from, to: vaultOpen() ? vaultAddress() : NOBODY, amount: BigInt(raw) }).then(put, () => put(null));
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [measureKey, confirming]);
+  const hit = measureKey && measured?.key === measureKey ? measured : null;
+  const measuring = !!measureKey && !hit;
 
   // The unlock time is fixed when the user presses Lock, so presets count from that moment.
   const unlockTimeAt = (at: bigint): bigint | null => {
@@ -204,8 +230,9 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   const assetOk = kind === "token" ? !!token && amount !== null && !amountError : !!position;
   const lockToken = kind === "token" ? token?.address : position?.manager;
   const lockAmount = kind === "token" ? amount : (position?.tokenId ?? null);
-  const ready = !!wallet && assetOk && dateOk && !!keys && verified && vaultReady;
-  const reach = !assetOk || !dateOk ? 0 : !(keys && verified) ? 1 : 2;
+  const tested = !!keys && verified && copied;
+  const ready = !!wallet && assetOk && dateOk && tested && vaultReady && !measuring;
+  const reach = !assetOk || !dateOk ? 0 : !tested ? 1 : 2;
   const at = Math.min(step, reach);
 
   const what =
@@ -218,25 +245,35 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
           ? `${position.pair[0].symbol} / ${position.pair[1].symbol} liquidity`
           : `${position.manager === NFT_MANAGERS.uniswapV3 ? "Uniswap V3" : "Uniswap V4"} position ${position.tokenId}`
         : null;
-  const face: Face = kind === "token" ? (token ? { address: token.address as string, symbol: token.symbol } : null) : position?.pair ? position.pair[0] : null;
+  const face: { address: string; symbol: string } | null = kind === "token" ? (token ? { address: token.address as string, symbol: token.symbol } : null) : position?.pair ? position.pair[0] : null;
+
+  const passMissing = pass.length < MIN_PASSPHRASE ? `Type a passphrase of ${MIN_PASSPHRASE} characters or more. A few random words work well.` : pass !== pass2 ? "Repeat the same passphrase." : null;
+
+  const nameFor = (mlDsa: PublicKeys["mlDsa"]) => keyFileName(face?.symbol, unlockTimeAt(BigInt(nowSec()))!, mlDsa);
+
+  /** Takes over the keys in hand. A file opened a moment ago counts as tested; a new one has yet to be. */
+  function hold(seeds: Seeds, pk: PublicKeys, copy: KeyCopy, opened: boolean) {
+    if (seedsRef.current) wipe(seedsRef.current);
+    seedsRef.current = seeds;
+    setFile(copy);
+    setKeys(pk);
+    setVerified(opened);
+    setCopied(false);
+    setPass("");
+    setPass2("");
+  }
+  const holdOld = ({ seeds, keys: pk, file: f }: Opened) => hold(seeds, pk, { name: f.name ?? nameFor(pk.mlDsa), text: f.text, pasted: f.name === null }, true);
 
   async function createKey() {
+    if (passMissing) return;
     setKeyError(null);
-    if (pass.length < MIN_PASSPHRASE) return setKeyError(`Use at least ${MIN_PASSPHRASE} characters. A few random words work well.`);
-    if (pass !== pass2) return setKeyError("The two passphrases are different.");
     setKeyBusy(true);
     try {
       const seeds = createSeeds();
       const pk = publicKeys(seeds);
-      const made = { name: `qlock-key-${keccak256(pk.mlDsa).slice(2, 10)}.json`, text: JSON.stringify(await sealKeyFile(seeds, pass), null, 2) };
+      const made = { name: nameFor(pk.mlDsa), text: JSON.stringify(await sealKeyFile(seeds, pass), null, 2) };
       downloadText(made.name, made.text);
-      if (seedsRef.current) wipe(seedsRef.current);
-      seedsRef.current = seeds;
-      setFile(made);
-      setKeys(pk);
-      setVerified(false);
-      setPass("");
-      setPass2("");
+      hold(seeds, pk, made, false);
     } catch (e) {
       setKeyError(plainError(e));
     } finally {
@@ -287,11 +324,23 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       const tx = receipt.transactionHash;
       const permanent = unlockTime === PERMANENT;
       // what arrived, which is less than what was sent when the token takes a fee on transfers
-      setDone(
-        token && !stored.isNFT
-          ? { id, tx, unlockTime, face, tax: stored.amount < lockAmount ? `${token.symbol} takes a fee on every transfer, so ${fmtAmount(stored.amount, token.decimals)} of the ${what} you sent is in the lock.` : null, what: `${fmtAmount(stored.amount, token.decimals)} ${token.symbol}`, proofPath: `/t/${token.address}`, text: shareText({ locker: "Q-Lock", amount: stored.amount, unlockTime, permanent, tx }, { symbol: token.symbol, decimals: token.decimals, percent: percentOf(stored.amount, token.supply) }) }
-          : { id, tx, unlockTime, face, tax: null, what, proofPath: `/lock/${id}`, text: `${what} locked in Q-Lock ${permanent ? "for good" : `until ${fmtDate(isoOf(unlockTime))}`}. Opens only with a post-quantum key.\nTx: ${txUrl(tx)}\n#XLayer #PostQuantum #抗量子` },
-      );
+      if (token && !stored.isNFT) {
+        const percent = percentOf(stored.amount, token.supply);
+        const kept = `${fmtAmount(stored.amount, token.decimals)} ${token.symbol}`;
+        setDone({
+          id,
+          tx,
+          unlockTime,
+          headline: percent >= 0.01 ? `${fmtPercent(percent)} of ${token.symbol} is locked` : `${kept} is locked`,
+          what: kept,
+          tax: stored.amount < lockAmount ? `${token.symbol} takes a fee on every transfer, so ${fmtAmount(stored.amount, token.decimals)} of the ${what} you sent is in the lock.` : null,
+          proofPath: `/t/${token.address}`,
+          text: shareText({ locker: "Q-Lock", amount: stored.amount, unlockTime, permanent, tx }, { symbol: token.symbol, decimals: token.decimals, percent }),
+        });
+      } else {
+        const text = `${what} locked in Q-Lock ${permanent ? "for good" : `until ${fmtDate(isoOf(unlockTime))}`}. Opens only with a post-quantum key.\nTx: ${txUrl(tx)}\n#XLayer #PostQuantum #抗量子`;
+        setDone({ id, tx, unlockTime, headline: `${what} is locked`, what, tax: null, proofPath: `/lock/${id}`, text });
+      }
     } catch (e) {
       setLockError(e instanceof VaultConfigError ? VAULT_SOON : plainError(e));
     } finally {
@@ -302,20 +351,31 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   if (done) return <Locked done={done} file={file} />;
 
   const opens = preset === "permanent" ? "Never" : dateOk ? fmtDate(isoOf(preview!)) : null;
-  const share = kind === "token" && token && amount !== null ? percentOf(amount, token.supply) : null;
+  const when = preset !== "permanent" && dateOk ? opensAt(preview!) : null;
+  const arrives = kind === "token" && amount !== null ? (hit?.arrives ?? amount) : null;
+  const share = token && arrives !== null ? percentOf(arrives, token.supply) : null;
+  const usd = quote?.priceUsd && token && arrives !== null ? fmtUsd(quote.priceUsd * Number(formatUnits(arrives, token.decimals))) : null;
+  const taxed = arrives !== null && amount !== null && arrives < amount;
+  const taxNote =
+    !hit || !token || amount === null
+      ? null
+      : hit.arrives === null
+        ? `We could not check whether ${token.symbol} keeps a fee on transfers, so less than ${what} may arrive.`
+        : taxed
+          ? `You send ${what}. ${token.symbol} keeps a fee on every transfer, so about ${fmtAmount(arrives!, token.decimals)} arrives: ${fmtPercent(share!)} of supply.`
+          : null;
+  const lockMissing = phase !== null ? null : measuring ? "Checking how much of it arrives." : !vaultReady ? "Your key file is ready. Keep it and its passphrase, and come back with it to lock." : null;
+  const Title = at === 0 ? "h2" : "h1";
   return (
+    <>
+      {at === 0 && <Intro />}
     <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_368px]">
       <div className="min-w-0">
         <Stepper step={at} reach={reach} onGo={setStep} />
-        {!vaultReady && (
-          <p role="status" className="mt-4 flex items-start gap-2 rounded-control bg-ice-panel px-4 py-3 text-ink-2">
-            <Info size={16} className="mt-0.5 shrink-0 text-ice" aria-hidden="true" /> Get ready now: coin, date and key file. The last step opens the day the Q-Lock vault goes live on X Layer.
-          </p>
-        )}
         <section aria-labelledby="step" className="pt-6">
-          <h2 id="step" ref={heading} tabIndex={-1} className="mb-4 text-xl font-bold focus:outline-none">
-            {["What are you locking, and until when?", verified ? "Your key works" : keys ? "Now prove you saved it" : "Make the key that opens it", "Check it, then lock"][at]}
-          </h2>
+          <Title id="step" ref={heading} tabIndex={-1} className={`mb-4 font-bold focus:outline-none ${at === 0 ? "text-xl" : "text-[28px] leading-8 tracking-[-0.02em] md:text-[40px] md:leading-11"}`}>
+            {["What are you locking, and until when?", verified ? "Your key works" : mode === "old" ? "Open your key file" : keys ? "Now prove you saved it" : "Make the key that opens it", "Check it, then lock"][at]}
+          </Title>
 
           {at === 0 && (
             <>
@@ -338,7 +398,26 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                 )
               ) : token ? (
                 <>
-                  <AmountField connected={!!wallet} token={token} market={quote} text={amountText} onText={setAmountText} error={amountError} />
+                  <AmountField
+                    connected={!!wallet}
+                    token={token}
+                    market={quote}
+                    text={amountText}
+                    onText={setAmountText}
+                    unit={unit}
+                    onUnit={(u) => {
+                      if (u === unit) return;
+                      setUnit(u);
+                      setAmountText("");
+                    }}
+                    amount={amount}
+                    error={amountError}
+                  />
+                  {taxNote && !amountError && (
+                    <p role="status" className="mt-2 text-sm leading-5 text-warn">
+                      {taxNote}
+                    </p>
+                  )}
                   <button
                     type="button"
                     className="link mt-3 inline-flex min-h-11 cursor-pointer items-center text-ink-2"
@@ -387,104 +466,153 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                     ? `Opens on ${fmtDate(isoOf(preview!))}, and only with your key file. Nobody can bring the date forward.${preview! < BigInt(now) + BigInt(MIN_DAYS) * DAY ? ` Locks under ${MIN_DAYS} days do not rank on the board.` : ""}`
                     : "Choose the day the lock opens."}
               </p>
-              <Next ready={assetOk && dateOk} label="Continue" missing={!assetOk ? (kind === "position" ? "Pick a position" : amountError ? "Fix the amount" : "Enter an amount") : "Pick a date"} onClick={() => setStep(1)} />
+              <Next ready={assetOk && dateOk} missing={!assetOk ? (kind === "position" ? "Pick a position." : amountError ? "Fix the amount." : "Enter an amount.") : "Pick a date."} onClick={() => setStep(1)} />
                 </>
               )}
             </>
           )}
 
-          {at === 1 &&
-            (!keys ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void createKey();
-                }}
-              >
-                <p className="max-w-xl rounded-control border border-warn px-4 py-3 text-base leading-6 font-semibold text-warn">
-                  {preset === "permanent" ? "Once this is locked nothing releases it, this key included." : "Lose the key file or its passphrase and these tokens never come back. Nobody can reset it, us included."}
-                </p>
-                <p className="mt-4 max-w-xl text-base leading-6 text-ink-2">{preset === "permanent" ? "A permanent lock still has to be signed with a post-quantum key." : "This key, not your wallet, releases the tokens."} It is made in this browser, encrypted with your passphrase, and never uploaded.</p>
-                <div className="mt-6 grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <Label htmlFor="pass">Passphrase</Label>
-                    <div className="relative">
-                      <input id="pass" type={show ? "text" : "password"} autoComplete="new-password" className="field pr-12" value={pass} onChange={(e) => setPass(e.target.value)} aria-invalid={!!keyError} aria-describedby="pass-err" />
-                      <button type="button" className="icon-btn !absolute top-1/2 right-2 -translate-y-1/2" aria-label={show ? "Hide passphrase" : "Show passphrase"} onClick={() => setShow(!show)}>
-                        {show ? <EyeSlash size={20} aria-hidden="true" /> : <Eye size={20} aria-hidden="true" />}
-                      </button>
+          {at === 1 && (
+            <>
+              {!verified && (
+                <div className="seg -ml-1 mb-4" role="group" aria-label="Which key">
+                  <button type="button" aria-pressed={mode === "new"} onClick={() => setMode("new")}>
+                    New key
+                  </button>
+                  <button type="button" aria-pressed={mode === "old"} onClick={() => setMode("old")}>
+                    I already have a key file
+                  </button>
+                </div>
+              )}
+              {verified ? (
+                <>
+                  <p className="flex gap-2">
+                    <CheckCircle size={16} weight="fill" className="mt-0.5 shrink-0 text-up" aria-hidden="true" /> Your file opens with your passphrase. {BOTH_SIGN}
+                  </p>
+                  <div className="mt-6 border-t border-line pt-6">
+                    <p className="text-base leading-6 font-semibold">Put one copy somewhere that is not this device.</p>
+                    {file && <SaveAgain file={file} />}
+                    <p className="mt-4 text-base leading-6 font-semibold">Write the passphrase down, away from the file.</p>
+                    <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3">
+                      <input type="checkbox" className="h-5 w-5 shrink-0 cursor-pointer" checked={copied} onChange={(e) => setCopied(e.target.checked)} />
+                      I have done both
+                    </label>
+                  </div>
+                  <Next ready={copied} missing="Tick the box when both are done." onClick={() => setStep(2)} />
+                </>
+              ) : mode === "old" ? (
+                <>
+                  <p className="mb-4 max-w-xl text-base leading-6 text-ink-2">Pick a Q-Lock key file you made before and type its passphrase. It stays in this browser. {BOTH_SIGN}</p>
+                  <KeyOpener key="old" label="Open my key file" check={() => {}} onOpen={holdOld} />
+                  <VaultNote className="mt-2 text-center" />
+                </>
+              ) : !keys ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void createKey();
+                  }}
+                >
+                  <p className="max-w-xl rounded-control border border-warn px-4 py-3 text-base leading-6 font-semibold text-warn">
+                    {preset === "permanent" ? "Once this is locked nothing releases it, this key included." : "Lose the key file or its passphrase and these tokens never come back. Nobody can reset it, us included."}
+                  </p>
+                  <p className="mt-4 max-w-xl text-base leading-6 text-ink-2">
+                    {preset === "permanent" ? "A permanent lock still records your post-quantum keys." : "Your key file, not your wallet, releases the tokens."} It is made in this browser, encrypted with your passphrase, and never uploaded. {preset === "permanent" ? TWO_KEYS : BOTH_SIGN}
+                  </p>
+                  <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="pass">Passphrase</Label>
+                      <PassField id="pass" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} show={show} onToggle={() => setShow(!show)} aria-invalid={!!keyError} aria-describedby="pass-err" />
+                    </div>
+                    <div>
+                      <Label htmlFor="pass2">Repeat it</Label>
+                      <PassField id="pass2" autoComplete="new-password" value={pass2} onChange={(e) => setPass2(e.target.value)} show={show} aria-invalid={!!keyError} aria-describedby="pass-err" />
                     </div>
                   </div>
-                  <div>
-                    <Label htmlFor="pass2">Repeat it</Label>
-                    <input id="pass2" type={show ? "text" : "password"} autoComplete="new-password" className="field" value={pass2} onChange={(e) => setPass2(e.target.value)} aria-invalid={!!keyError} aria-describedby="pass-err" />
+                  <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                    {(
+                      [
+                        [pass.length >= MIN_PASSPHRASE, `${MIN_PASSPHRASE} characters or more`],
+                        [!!pass && pass === pass2, "Both match"],
+                      ] as const
+                    ).map(([ok, t]) => (
+                      <li key={t} className={`flex items-center gap-1.5 ${ok ? "text-up" : "text-ink-2"}`}>
+                        {ok ? <CheckCircle size={16} weight="fill" aria-hidden="true" /> : <Circle size={16} aria-hidden="true" />} {t}
+                      </li>
+                    ))}
+                  </ul>
+                  <Err id="pass-err">{keyError}</Err>
+                  <button type="submit" disabled={keyBusy || !!passMissing} data-busy={keyBusy} aria-describedby={passMissing ? "make-missing" : undefined} className="btn btn-primary btn-lg mt-6 w-full">
+                    <DownloadSimple size={18} weight="bold" aria-hidden="true" /> {keyBusy ? "Making your key" : "Make my key and save the file"}
+                  </button>
+                  <Missing id="make-missing">{passMissing}</Missing>
+                  <VaultNote className="mt-2 text-center" />
+                </form>
+              ) : (
+                <>
+                  <p className="max-w-xl text-base leading-6 text-ink-2">
+                    <span className="font-mono text-xs break-all text-ink">{file?.name}</span> should be in your downloads. No file there? Copy it as text into a password manager. File and text are both encrypted, and useless without your passphrase.
+                  </p>
+                  {file && <SaveAgain file={file} />}
+                  <div className="mt-6 border-t border-line pt-6">
+                    <p className="mb-4 max-w-xl text-ink-2">Open your saved copy here. The lock button stays off until it opens, because a key you cannot open is a lock nobody can open.</p>
+                    <KeyOpener
+                      key="test"
+                      label="Test my key file"
+                      check={(k) => {
+                        if (k.mlDsa !== keys.mlDsa || k.slhDsa !== keys.slhDsa) throw new Error("This is a different key file, not the one you just made.");
+                      }}
+                      onOpen={({ seeds }) => {
+                        wipe(seeds);
+                        setVerified(true);
+                      }}
+                    />
+                    <VaultNote className="mt-2 text-center" />
                   </div>
-                </div>
-                <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                  {(
-                    [
-                      [pass.length >= MIN_PASSPHRASE, `${MIN_PASSPHRASE} characters or more`],
-                      [!!pass && pass === pass2, "Both match"],
-                    ] as const
-                  ).map(([ok, t]) => (
-                    <li key={t} className={`flex items-center gap-1.5 ${ok ? "text-up" : "text-ink-2"}`}>
-                      {ok ? <CheckCircle size={16} weight="fill" aria-hidden="true" /> : <Circle size={16} aria-hidden="true" />} {t}
-                    </li>
-                  ))}
-                </ul>
-                <Err id="pass-err">{keyError}</Err>
-                <button type="submit" disabled={keyBusy} data-busy={keyBusy} className="btn btn-primary btn-lg mt-6 w-full">
-                  <DownloadSimple size={18} weight="bold" aria-hidden="true" /> {keyBusy ? "Making your key" : "Make my key and save the file"}
-                </button>
-              </form>
-            ) : verified ? (
-              <>
-                <p className="flex gap-2">
-                  <CheckCircle size={16} weight="fill" className="mt-0.5 shrink-0 text-up" aria-hidden="true" /> Your saved file opens with your passphrase. Put a second copy somewhere else before you lock.
-                </p>
-                {file && <SaveAgain file={file} />}
-                <Next ready label="Continue" missing="" onClick={() => setStep(2)} />
-              </>
-            ) : (
-              <>
-                <p className="max-w-xl text-base leading-6 text-ink-2">
-                  <span className="font-mono text-xs break-all text-ink">{file?.name}</span> should be in your downloads. No file there? Copy it as text into a password manager. File and text are both encrypted, and useless without your passphrase.
-                </p>
-                {file && <SaveAgain file={file} />}
-                <div className="mt-6 border-t border-line pt-6">
-                  <p className="mb-4 max-w-xl text-ink-2">Open your saved copy here. The lock button stays off until it opens, because a key you cannot open is a lock nobody can open.</p>
-                  <KeyOpener
-                    label="Check my copy"
-                    check={(k) => {
-                      if (k.mlDsa !== keys.mlDsa || k.slhDsa !== keys.slhDsa) throw new Error("This is a different key file, not the one you just made.");
-                    }}
-                    onOpen={({ seeds }) => {
-                      wipe(seeds);
-                      setVerified(true);
-                    }}
-                  />
-                </div>
-              </>
-            ))}
+                </>
+              )}
+            </>
+          )}
 
           {at === 2 && lockToken && lockAmount !== null && (
             <>
               <dl className="divide-y divide-line">
-                <Line k="You lock">{what}</Line>
+                <Line k={taxed ? "You send" : "You lock"}>{what}</Line>
                 {kind === "token" && token && (
                   <Line k="Share of supply">
-                    {fmtPercent(percentOf(lockAmount, token.supply))}
-                    {quote?.priceUsd ? `, ${fmtUsd(quote.priceUsd * Number(formatUnits(lockAmount, token.decimals)))}` : ""}
+                    {measuring ? "Checking" : `${fmtPercent(share!)}${usd ? `, ${usd} locked` : ""}`}
                   </Line>
                 )}
-                <Line k="Opens">{preset === "permanent" ? "Never" : fmtDate(isoOf(preview!))}</Line>
+                <Line k="Vault">
+                  {vaultReady ? (
+                    <span className="inline-flex items-center gap-3">
+                      <a className="link hit font-mono text-xs" href={explorerUrl(vaultAddress())} target="_blank" rel="noopener noreferrer">
+                        {shortAddress(vaultAddress())}
+                      </a>
+                      <CopyButton text={vaultAddress()} what="Vault address" />
+                    </span>
+                  ) : (
+                    "Not open yet"
+                  )}
+                </Line>
+                <Line k="Opens">
+                  {when ? (
+                    <>
+                      {when.utc}
+                      {when.local && <span className="block text-xs font-normal text-ink-2">Your time: {when.local}</span>}
+                    </>
+                  ) : (
+                    "Never"
+                  )}
+                </Line>
                 <Line k="Opens with">{preset === "permanent" ? "Nothing" : "Your key file only"}</Line>
                 <Line k="Key fingerprint">
                   <span className="font-mono text-xs">{shortAddress(keccak256(keys!.mlDsa))}</span>
                 </Line>
-                <Line k="Q-Lock fee">{fee === null ? "Shown in your wallet" : fee === 0n ? "Free, you pay network gas" : `${formatUnits(fee, 18)} OKB plus network gas`}</Line>
+                {vaultReady && <Line k="Q-Lock fee">{fee === null ? "Shown in your wallet" : fee === 0n ? "Free, you pay network gas" : `${formatUnits(fee, 18)} OKB plus network gas`}</Line>}
               </dl>
-              <p className="mt-4 text-sm leading-5 text-ink-2">
+              <p className="mt-4 text-sm leading-5">{preset === "permanent" ? `${TWO_KEYS} Nothing releases a permanent lock.` : BOTH_SIGN}</p>
+              <p className="mt-3 text-sm leading-5 text-ink-2">
                 Two wallet prompts: approve, then lock. Once locked, nobody can undo it before the date.{kind === "position" && " Trading fees the position earns stay in it until release."}
               </p>
               <p className="mt-3 text-sm leading-5 font-semibold text-warn">
@@ -501,35 +629,42 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                   ))}
                 </ol>
               )}
+              {taxNote && (
+                <p role="status" className="mt-4 rounded-control border border-warn px-4 py-3 text-base leading-6 font-semibold text-warn">
+                  {taxNote}
+                </p>
+              )}
               <Err>{lockError}</Err>
               {wallet || !vaultReady ? (
-                <button type="button" onClick={lock} disabled={phase !== null || !ready} data-busy={phase !== null} className="btn btn-primary btn-lg mt-6 w-full">
-                  {phase !== null ? "Locking" : vaultReady ? `Lock ${what}` : "Opens with the vault"}
+                <button type="button" onClick={lock} disabled={phase !== null || !ready} data-busy={phase !== null} aria-describedby={lockMissing ? "lock-missing" : undefined} className="btn btn-primary btn-lg mt-6 w-full">
+                  {phase !== null ? "Locking" : `Lock ${what}`}
                 </button>
               ) : (
                 <ConnectButton className="btn btn-primary btn-lg mt-6 w-full" label="Connect wallet to lock" full="Connect wallet to lock" />
               )}
+              <Missing id="lock-missing">{lockMissing}</Missing>
+              <VaultNote className="mt-2 text-center" />
             </>
           )}
         </section>
       </div>
 
       <aside aria-label="Your lock" className="min-w-0 lg:sticky lg:top-24 lg:self-start">
-        <h2 className="mb-3 font-semibold">{share !== null && share > 0 && share < MIN_PERCENT ? "How it will look on your proof page" : "How it will look on the board"}</h2>
+        <h2 className="mb-3 font-semibold">What holders see</h2>
         <div className="rounded-panel bg-ice-panel p-5">
           <div className="flex items-center gap-5">
-            <LockedToken address={face?.address ?? null} symbol={face?.symbol} kind="quantum" state={at === 2 ? "locked" : "not_locked"} size={88} empty={<Plus size={32} weight="bold" className="text-ice" />} />
+            <LockedToken address={face?.address ?? null} symbol={face?.symbol} kind="quantum" state="locked" size={88} empty={<Plus size={32} weight="bold" className="text-ice" />} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-base leading-5 font-semibold">{face?.symbol ?? "Your token"}</p>
               <p className="mt-1 text-[40px] leading-11 font-bold tracking-[-0.02em] text-ice">{share === null ? (kind === "position" && what ? "LP" : "Your %") : fmtPercent(share)}</p>
-              <p className="truncate text-xs leading-4 text-ink-2">{what ?? (face ? "No amount yet" : "Pick a token to start")}</p>
+              <p className="truncate text-xs leading-4 text-ink-2">{taxed ? `${fmtAmount(arrives!, token!.decimals)} ${token!.symbol}` : (what ?? (face ? "No amount yet" : "Pick a token to start"))}</p>
             </div>
           </div>
           <div className="mt-5">
             <SupplyBar quantum={share ?? 0} wallet={0} held={0} />
             <p className="mt-3 flex justify-between gap-3 text-sm leading-5">
-              <span>{opens === "Never" ? "Locked for good" : opens ? `Until ${opens}` : "No date yet"}</span>
-              {quote?.priceUsd && amount !== null && token ? <span className="text-ink-2">{fmtUsd(quote.priceUsd * Number(formatUnits(amount, token.decimals)))}</span> : null}
+              <span>{opens === "Never" ? "Never opens" : opens ? `Opens ${opens}` : "No date yet"}</span>
+              {usd && <span className="text-ink-2">{usd} locked</span>}
             </p>
           </div>
           <p className="mt-4 flex justify-between gap-3 border-t border-line-strong pt-4 text-sm leading-5">
@@ -539,66 +674,6 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
         </div>
       </aside>
     </div>
-  );
-}
-
-const SaveAgain = ({ file }: { file: { name: string; text: string } }) => (
-  <div className="mt-4 flex flex-wrap gap-2">
-    <button type="button" className="btn btn-secondary" onClick={() => downloadText(file.name, file.text)}>
-      <DownloadSimple size={16} aria-hidden="true" /> Save the file again
-    </button>
-    <button type="button" className="btn btn-secondary" onClick={() => copyText(file.text, "Key file text")}>
-      <Copy size={16} aria-hidden="true" /> Copy as text
-    </button>
-  </div>
-);
-
-function Locked({ done, file }: { done: Done; file: { name: string; text: string } | null }) {
-  const { what, proofPath, text } = done;
-  // the lock's own page, so the card people see is the one shown here
-  const url = `${window.location.origin}/lock/${done.id}`;
-  return (
-    <section className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_368px]" role="status">
-      <div>
-        <h2 className="text-[28px] leading-8 font-bold tracking-[-0.02em] text-ice md:text-[40px] md:leading-11">Locked</h2>
-        <p className="mt-1 mb-5 text-base leading-6">
-          {what}, {done.unlockTime === PERMANENT ? "for good" : `until ${fmtDate(isoOf(done.unlockTime))}`}. This is the card your holders see.
-        </p>
-        {/* eslint-disable-next-line @next/next/no-img-element -- the real share image, drawn by our own route */}
-        <img src={`/lock/${done.id}/opengraph-image`} alt="The card that shows up when you share this lock" width={1200} height={630} className="aspect-[1200/630] h-auto w-full rounded-panel bg-panel ring-1 ring-line" />
-      </div>
-      <div>
-      {done.tax && <p className="mb-4 text-warn">{done.tax}</p>}
-      <p className="text-base leading-6 font-semibold">Show your holders. That is what the lock is for.</p>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <a className="btn btn-primary btn-lg" href={postUrl(text, url)} target="_blank" rel="noopener noreferrer">
-          <XLogo size={18} weight="bold" aria-hidden="true" /> Post on X
-        </a>
-        <a className="btn btn-secondary btn-lg" href={telegramUrl(text, url)} target="_blank" rel="noopener noreferrer">
-          <TelegramLogo size={18} weight="fill" aria-hidden="true" /> Telegram
-        </a>
-        <Link className="btn btn-secondary" href={proofPath}>
-          Public proof
-        </Link>
-        <a className="btn btn-secondary" href={txUrl(done.tx)} target="_blank" rel="noopener noreferrer">
-          Transaction <ArrowSquareOut size={16} aria-hidden="true" />
-        </a>
-      </div>
-      <div className="mt-8 border-t border-line pt-6 text-ink-2">
-        {done.unlockTime === PERMANENT ? (
-          <p>
-            <strong className="text-ink">This lock is permanent.</strong> No key opens lock {done.id.toString()}, so there is nothing to keep.
-          </p>
-        ) : (
-          <>
-            <p>
-              <strong className="text-ink">Keep the key file and its passphrase.</strong> They are the only way to open lock {done.id.toString()}, and there is no recovery. When the date comes, release it from <Link className="link" href="/locks">My locks</Link>.
-            </p>
-            {file && <SaveAgain file={file} />}
-          </>
-        )}
-      </div>
-      </div>
-    </section>
+    </>
   );
 }
