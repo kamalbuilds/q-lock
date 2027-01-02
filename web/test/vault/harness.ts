@@ -31,8 +31,15 @@ export function assertArtifactFresh() {
 
 let id = 0;
 async function rpc(method: string, params: unknown[]) {
-  const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) });
-  const j = (await res.json()) as { result?: unknown; error?: { code: number; message: string; data?: Hex } };
+  let j: { result?: unknown; error?: { code: number; message: string; data?: Hex } } = {};
+  // refused for asking too often: that reply has neither a result nor an error, which would pass for a call that returned nothing
+  for (let i = 0; ; i++) {
+    const res = await fetch(RPC, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) });
+    j = (await res.json().catch(() => ({}))) as typeof j;
+    if (res.ok && ("result" in j || (j.error && !/rate limit/i.test(j.error.message)))) break;
+    if (i === 5) throw new Error(`${method}: HTTP ${res.status}, no answer`);
+    await new Promise((done) => setTimeout(done, 500 * 2 ** i));
+  }
   if (j.error) throw Object.assign(new Error(j.error.message), { code: j.error.code, data: j.error.data });
   return j.result;
 }
