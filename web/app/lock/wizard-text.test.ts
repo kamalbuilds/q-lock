@@ -10,6 +10,7 @@ test("the key file name holds the coin, the date and the key", () => {
   assert.match(keyFileName("$抗 量/子..\\", APR, "0x01"), /^qlock-抗量子-2-Apr-2027-/);
   assert.match(keyFileName("🚀🚀", APR, "0x01"), /^qlock-coin-2-Apr-2027-/);
   assert.match(keyFileName(null, PERMANENT, "0x01"), /^qlock-coin-permanent-/);
+  assert.match(keyFileName("USD₮0WOKBLP", APR, "0x01"), /^qlock-USD0WOKBLP-2-Apr-2027-/);
   assert.notEqual(keyFileName("IMOK", APR, "0x01"), keyFileName("IMOK", APR, "0x02"));
 });
 

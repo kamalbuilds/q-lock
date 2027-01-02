@@ -66,7 +66,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
       state={lock.released ? "not_locked" : "locked"}
       beside={<OgFigures figures={figures} tight={!!publicKey} />}
     >
-      {!lock.released && <OgBar quantum={percent} wallet={0} free={free ?? 0} />}
+      {!lock.released && !lock.isNFT && <OgBar quantum={percent} wallet={0} free={free ?? 0} />}
       <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>
         {lock.released
           ? lasted !== null

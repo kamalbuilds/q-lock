@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
-import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, getAddress, keccak256, pad, parseAbi, toHex } from "viem";
+import { decodeFunctionData, decodeFunctionResult, encodeAbiParameters, encodeFunctionData, getAddress, keccak256, pad, parseAbi, toHex } from "viem";
 
 const PORT = Number(process.argv[2] ?? 8591);
 const ANVIL = `http://127.0.0.1:${PORT + 1}`;
@@ -20,6 +20,9 @@ const LOOKUP = "0x365f5f37365f20545f5260205ff3";
 /** A coin that has a real PinkLock lock, and how much of it the test wallet is given on the copy. */
 const IMOK = "0xaCfC9277254f63Ede9C6Bb0521B20121C8654665";
 const DEALT = 50_000_000n * 10n ** 18n;
+/** Uniswap's two position managers, the same as in lib/vault/config.ts. */
+const V3 = "0x315e413A11AB0df498eF83873012430ca36638Ae";
+const V4 = "0xcf1eafc6928dc385a342e7c6491d371d2871458b";
 /** nobody's wallet: the last 20 bytes of keccak256("qlock fork test wallet") */
 const WALLET = getAddress(`0x${keccak256(toHex("qlock fork test wallet")).slice(26)}`);
 
@@ -91,6 +94,40 @@ const vault = await deploy(VAULT, admin, pad(admin).slice(2));
 const tax = await deploy(TAX, who);
 await must("anvil_dealERC20", [who, IMOK, toHex(DEALT)]);
 
+// the newest open position of each Uniswap, moved from its owner to the test wallet on the copy
+const nftAbi = parseAbi([
+  "function totalSupply() view returns (uint256)",
+  "function tokenByIndex(uint256) view returns (uint256)",
+  "function nextTokenId() view returns (uint256)",
+  "function ownerOf(uint256) view returns (address)",
+  "function positions(uint256) view returns (uint96, address, address, address, uint24, int24, int24, uint128, uint256, uint256, uint128, uint128)",
+  "function getPositionLiquidity(uint256) view returns (uint128)",
+  "function transferFrom(address, address, uint256)",
+]);
+async function read(to, functionName, args = []) {
+  return decodeFunctionResult({ abi: nftAbi, functionName, data: await must("eth_call", [{ to, data: encodeFunctionData({ abi: nftAbi, functionName, args }) }, "latest"]) });
+}
+async function give(manager, id, liquidity) {
+  for (let back = 1n; back < 60n; back++) {
+    const tokenId = await id(back);
+    const owner = await read(manager, "ownerOf", [tokenId]).catch(() => null); // burned
+    if (!owner || !(await liquidity(tokenId))) continue;
+    await must("anvil_setBalance", [owner, toHex(10n ** 18n)]);
+    await must("anvil_impersonateAccount", [owner]);
+    await must("eth_sendTransaction", [{ from: owner, to: manager, data: encodeFunctionData({ abi: nftAbi, functionName: "transferFrom", args: [owner, who, tokenId] }) }]);
+    for (let i = 0; (await read(manager, "ownerOf", [tokenId])) !== who; i++) {
+      if (i === 50) throw new Error(`position ${tokenId} did not move`);
+      await new Promise((done) => setTimeout(done, 200));
+    }
+    return tokenId;
+  }
+  throw new Error("no open position found");
+}
+const v3Count = await read(V3, "totalSupply");
+const v3 = await give(V3, (back) => read(V3, "tokenByIndex", [v3Count - back]), async (id) => (await read(V3, "positions", [id]))[7] > 0n);
+const v4Next = await read(V4, "nextTokenId");
+const v4 = await give(V4, async (back) => v4Next - back, async (id) => (await read(V4, "getPositionLiquidity", [id])) > 0n);
+
 const proofAbi = parseAbi([
   "struct Proof { bytes mlDsaPk; bytes mlDsaSig; bytes32 slhDsaPk; bytes slhDsaSig; }",
   "function lock(address token, uint256 amount, uint64 unlockTime, Proof proof) payable returns (uint256 id)",
@@ -128,7 +165,7 @@ async function settle(tx) {
   }
 }
 
-const local = [vault, tax, who].map((a) => a.slice(2).toLowerCase());
+const local = [vault, tax, who, V3, V4].map((a) => a.slice(2).toLowerCase());
 const WRITES = /^(eth_sendTransaction|eth_estimateGas|eth_call)$/;
 async function answer(q) {
   const { id, method } = q ?? {};
@@ -176,5 +213,5 @@ createServer((req, res) => {
   });
 }).listen(PORT, "127.0.0.1", () => {
   const url = `http://127.0.0.1:${PORT}`;
-  console.log(`copy of X Layer from block ${forkedAt}, tax token ${tax}, wallet ${who}\n\nXLAYER_RPC_URL=${url} NEXT_PUBLIC_XLAYER_RPC=${url} NEXT_PUBLIC_VAULT_ADDRESS=${vault} npx next dev`);
+  console.log(`copy of X Layer from block ${forkedAt}, tax token ${tax}, wallet ${who}, V3 position ${v3}, V4 position ${v4}\n\nXLAYER_RPC_URL=${url} NEXT_PUBLIC_XLAYER_RPC=${url} NEXT_PUBLIC_VAULT_ADDRESS=${vault} npx next dev`);
 });

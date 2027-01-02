@@ -249,10 +249,10 @@ export function ReleasePanel({ id }: { id: string }) {
       <section aria-labelledby="lock-title" className="min-w-0 lg:col-start-1">
         <div className="flex items-center gap-5 md:gap-8">
           <span className="md:hidden">
-            <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released || result ? "not_locked" : "locked"} size={84} />
+            <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released || result ? "not_locked" : "locked"} size={84} empty="LP" />
           </span>
           <span className="max-md:hidden">
-            <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released || result ? "not_locked" : "locked"} size={128} />
+            <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released || result ? "not_locked" : "locked"} size={128} empty="LP" />
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-ink-2">Lock {lock.id.toString()}</p>
@@ -408,6 +408,8 @@ export function ReleasePanel({ id }: { id: string }) {
               <>
                 The release form opens here on that date. It asks for the key file ending in <span className="font-mono text-xs whitespace-nowrap">{keyEnding(lock.mlDsaPkHash)}</span>.
               </>
+            ) : lock.permanent ? (
+              "There is no release form here, because the vault has no way to open it."
             ) : (
               note
             )}

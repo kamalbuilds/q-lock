@@ -260,7 +260,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
 
   const passMissing = pass.length < MIN_PASSPHRASE ? `Type a passphrase of ${MIN_PASSPHRASE} characters or more. A few random words work well.` : pass !== pass2 ? "Repeat the same passphrase." : null;
 
-  const nameFor = (mlDsa: PublicKeys["mlDsa"]) => keyFileName(face?.symbol, unlockTimeAt(BigInt(nowSec()))!, mlDsa);
+  const nameFor = (mlDsa: PublicKeys["mlDsa"]) => keyFileName(kind === "token" ? face?.symbol : `${position?.pair?.map((s) => s.symbol).join("") ?? ""}LP`, unlockTimeAt(BigInt(nowSec()))!, mlDsa);
 
   const holdOld = ({ seeds, keys: pk, file: f }: Opened) => {
     hold(seeds, pk, { name: f.name ?? nameFor(pk.mlDsa), text: f.text, pasted: f.name === null }, true);
@@ -370,6 +370,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
           ? `You send ${what}. ${token.symbol} keeps a fee on every transfer, so about ${fmtAmount(arrives!, token.decimals)} arrives: ${fmtPercent(share!)} of supply.`
           : null;
   const lockMissing = phase !== null ? null : measuring ? "Checking how much of it arrives." : !vaultReady ? "Your key file is ready. Keep it and its passphrase, and come back with it to lock." : null;
+  const gone = kind === "token" ? "these tokens never come back" : "this position never comes back";
   const Title = at === 0 ? "h2" : "h1";
   return (
     <>
@@ -521,10 +522,10 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                   }}
                 >
                   <p className="max-w-xl rounded-control border border-warn px-4 py-3 text-base leading-6 font-semibold text-warn">
-                    {preset === "permanent" ? "Once this is locked nothing releases it, this key included." : "Lose the key file or its passphrase and these tokens never come back. Nobody can reset it, us included."}
+                    {preset === "permanent" ? "Once this is locked nothing releases it, this key included." : `Lose the key file or its passphrase and ${gone}. Nobody can reset it, us included.`}
                   </p>
                   <p className="mt-4 max-w-xl text-base leading-6 text-ink-2">
-                    {preset === "permanent" ? "A permanent lock still records your post-quantum keys." : "Your key file, not your wallet, releases the tokens."} It is made in this browser, encrypted with your passphrase, and never uploaded. {preset === "permanent" ? TWO_KEYS : BOTH_SIGN}
+                    {preset === "permanent" ? "A permanent lock still records your post-quantum keys." : "Your key file, not your wallet, releases what you lock."} The key file is made in this browser, encrypted with your passphrase, and never uploaded. {preset === "permanent" ? TWO_KEYS : BOTH_SIGN}
                   </p>
                   <div className="mt-6 grid gap-4 sm:grid-cols-2">
                     <div>
@@ -620,13 +621,13 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
               </dl>
               <p className="mt-4 text-sm leading-5">{preset === "permanent" ? `${TWO_KEYS} Nothing releases a permanent lock.` : BOTH_SIGN}</p>
               <p className="mt-3 text-sm leading-5 text-ink-2">
-                Two wallet prompts: approve, then lock. Once locked, nobody can undo it before the date.{kind === "position" && (preset === "permanent" ? " Trading fees this position earns can never be collected." : " Trading fees the position earns stay in it until release.")}
+                Two wallet prompts: approve, then lock. Once locked, nobody can undo it{preset === "permanent" ? "." : " before the date."}{kind === "position" && (preset === "permanent" ? " Trading fees this position earns can never be collected." : " Trading fees the position earns stay in it until release.")}
               </p>
               <p className="mt-3 text-sm leading-5 text-ink-2">
                 {kind === "token" && preset !== "permanent" && "A release pays back what was locked. If the token adds to balances by itself, what it adds stays in the vault for good. "}Never send anything straight to the vault&apos;s address: it cannot be taken out.
               </p>
               <p className="mt-3 text-sm leading-5 font-semibold text-warn">
-                {preset === "permanent" ? "These tokens never come back, whatever key anyone holds." : "Lose the key file or its passphrase and these tokens never come back. Nobody can recover them for you."}
+                {preset === "permanent" ? `${gone[0].toUpperCase()}${gone.slice(1)}, whatever key anyone holds.` : `Lose the key file or its passphrase and ${gone}. Nobody can recover that for you.`}
               </p>
               {phase !== null && (
                 <ol className="mt-4 space-y-3" aria-live="polite">
@@ -663,15 +664,15 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
         <h2 className="mb-3 font-semibold">What holders see</h2>
         <div className="rounded-panel bg-ice-panel p-5">
           <div className="flex items-center gap-5">
-            <LockedToken address={face?.address ?? null} symbol={face?.symbol} kind="quantum" state="locked" size={88} empty={<Plus size={32} weight="bold" className="text-ice" />} />
+            <LockedToken address={face?.address ?? null} symbol={face?.symbol} kind="quantum" state="locked" size={88} empty={kind === "position" && position ? "LP" : <Plus size={32} weight="bold" className="text-ice" />} />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-base leading-5 font-semibold">{face?.symbol ?? "Your token"}</p>
+              <p className="truncate text-base leading-5 font-semibold">{face?.symbol ?? (kind === "position" ? "Liquidity" : "Your token")}</p>
               <p className="mt-1 text-[40px] leading-11 font-bold tracking-[-0.02em] text-ice">{share === null ? (kind === "position" && what ? "LP" : "Your %") : fmtPercent(share)}</p>
               <p className="truncate text-xs leading-4 text-ink-2">{taxed ? `${fmtAmount(arrives!, token!.decimals)} ${token!.symbol}` : (what ?? (face ? "No amount yet" : "Pick a token to start"))}</p>
             </div>
           </div>
           <div className="mt-5">
-            <SupplyBar quantum={share ?? 0} wallet={0} held={0} />
+            {kind === "token" && <SupplyBar quantum={share ?? 0} wallet={0} held={0} />}
             <p className="mt-3 flex justify-between gap-3 text-sm leading-5">
               <span>{opens === "Never" ? "Never opens" : opens ? `Opens ${opens}` : "No date yet"}</span>
               {usd && <span className="text-ink-2">{usd} locked</span>}

@@ -276,7 +276,7 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
         <Err id="posid-err">{error}</Err>
         {hit && !error && tokenId !== null && (
           <button type="button" className="btn btn-secondary mt-3" onClick={() => onPick({ manager, tokenId, pair: null })}>
-            Use position {typed}
+            {picked?.manager === manager && picked.tokenId === tokenId ? `Position ${typed} picked` : `Use position ${typed}`}
           </button>
         )}
       </div>
