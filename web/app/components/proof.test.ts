@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { schedule } from "../../lib/pinklock.ts";
-import { isoOf, judge, kindOf, launchLocked, percentOf, pinkLike, skipReason, supplyParts, tally, toStatus, walletsBehind, type LockLike, isLoose } from "./proof.ts";
+import { isoOf, judge, kindOf, launchLocked, ownLock, percentOf, pinkLike, skipReason, supplyParts, tally, toStatus, walletsBehind, type LockLike, isLoose } from "./proof.ts";
 
 const NOW = 1_800_000_000n;
 const DAY = 86_400n;
@@ -165,8 +165,30 @@ test("two shares that print the same have the same colour", () => {
 });
 
 test("a launch wallet whose only lock does not count is not said to have made none", () => {
-  assert.match(launchLocked("A", { counted: ["A"], left: [] }, true)!, /counted above/);
-  assert.match(launchLocked("A", { counted: ["B"], left: ["A"] }, true)!, /does not count/);
-  assert.match(launchLocked("A", { counted: ["B"], left: [] }, true)!, /did not lock/);
-  assert.equal(launchLocked("A", { counted: ["B"], left: [] }, false), null, "a locker that did not answer may hold one");
+  const by = (who: string, amount = 30n) => ({ by: who, amount });
+  assert.match(launchLocked("A", { counted: [by("A")], left: [] }, SUPPLY, true)!, /^It also locked 3\.00% of supply/);
+  assert.match(launchLocked("A", { counted: [by("B")], left: ["A"] }, SUPPLY, true)!, /does not count/);
+  assert.match(launchLocked("A", { counted: [by("B")], left: [] }, SUPPLY, true)!, /did not lock/);
+  assert.equal(launchLocked("A", { counted: [by("B")], left: [] }, SUPPLY, false), null, "a locker that did not answer may hold one");
+});
+
+test("a stranger's one unit does not take a lock from the launch wallet, and its own dust does not give it somebody else's", () => {
+  const supply = 10n ** 27n;
+  const pct = (by: string, n: bigint) => ({ by, amount: (supply * n) / 100n });
+  assert.equal(ownLock("dev", [{ by: "other", amount: 1n }, pct("dev", 40n)], supply), true);
+  assert.equal(ownLock("dev", [{ by: "dev", amount: 1n }, pct("other", 40n)], supply), false);
+  assert.equal(ownLock("dev", [pct("other", 40n)], supply), false);
+  // a small lock that is all its own, with a unit thrown in beside it
+  assert.equal(ownLock("dev", [{ by: "dev", amount: supply / 200n }, { by: "other", amount: 1n }], supply), true);
+});
+
+test("one lock that opens in steps is in parts, like several locks on several days", () => {
+  // XTB on PinkLock: 10% of it every 30 days
+  const day = 86_400n, steps = { amount: 220n, unlockedAmount: 0n, tgeDate: NOW - 40n * day, tgeBps: 1000n, cycle: 30n * day, cycleBps: 1000n };
+  const at = (now: bigint) => judge([pinkLike(steps, now)], SUPPLY, now);
+  assert.deepEqual([at(NOW).parts, at(NOW).counted], [true, 1]);
+  assert.equal(at(NOW + 200n * day).parts, false, "only the last step is left");
+  assert.equal(judge([lock()], SUPPLY, NOW).parts, false);
+  assert.equal(judge([lock(), lock()], SUPPLY, NOW).parts, false, "two locks on one day open at once");
+  assert.equal(judge([lock(), lock({ permanent: true })], SUPPLY, NOW).parts, true);
 });

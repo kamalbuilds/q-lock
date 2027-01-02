@@ -6,9 +6,9 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { diagnoseAddress, shortAddress } from "./address";
 import { fmtPercent, fmtUsd } from "./format";
 import { TokenIcon } from "./token-icon";
-import { sameName } from "../api/search/rank";
+import { onlyOne, type Found } from "../api/search/rank";
 
-type Hit = { address: string; symbol: string; name: string; liquidityUsd: number | null; /** 0 when no lock that counts was found, null when a locker did not answer */ lockedPercent: number | null; /** "on PinkLock until 31 Jan 2027" */ lock?: string; /** a lock too close to its date to count, in words */ soon?: string };
+type Hit = { address: string; symbol: string; name: string; liquidityUsd: number | null; /** 0 when no lock that counts was found, null when a locker did not answer */ lockedPercent: number | null; /** "on PinkLock until 31 Jan 2027" */ lock?: string; /** a lock that does not count, in words */ note?: string };
 
 /** Reads like a ticker or a name rather than an address or a link. */
 const isTicker = (s: string) => s.length >= 2 && s.length <= 40 && !/^0x[0-9a-f]{6}/i.test(s) && !/[/:]/.test(s);
@@ -22,7 +22,7 @@ export function ScanForm({ big = false }: { big?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [found, setFound] = useState<{ q: string; hits: Hit[] } | null>(null);
+  const [found, setFound] = useState<(Found<Hit> & { q: string }) | null>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [pending, start] = useTransition();
@@ -37,8 +37,7 @@ export function ScanForm({ big = false }: { big?: boolean }) {
       try {
         const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: ac.signal });
         if (!r.ok) throw new Error(String(r.status));
-        const { tokens } = (await r.json()) as { tokens: Hit[] };
-        setFound({ q, hits: tokens });
+        setFound({ q, ...((await r.json()) as Found<Hit>) });
         setActive(-1);
       } catch {
         if (!ac.signal.aborted) setError("The token list did not answer. Paste the coin's 0x address, that always works.");
@@ -49,10 +48,18 @@ export function ScanForm({ big = false }: { big?: boolean }) {
       ac.abort();
     };
   }, [q, searching]);
-  const hits = searching && found?.q === q ? found.hits : null;
-  // several coins with the very ticker that was typed: the visitor picks, never the order of the list
-  const twins = hits ? sameName(hits, q) : 0;
-  const pick = `${twins} coins are called ${q.toUpperCase()}. Pick one by its address.`;
+  const answer = searching && found?.q === q ? found : null;
+  const hits = answer?.tokens ?? null;
+  // why the visitor has to pick: a list with holes in it, or several coins with the very ticker that was typed
+  const pick = !answer
+    ? null
+    : answer.partial
+      ? "GeckoTerminal did not answer, so only coins with a lock are listed. Paste the 0x address to be sure."
+      : answer.same > answer.tokens.length
+        ? `At least ${answer.same} coins are called ${q.toUpperCase()}. These have the deepest pools. Pick one by its address, or paste it.`
+        : answer.same > 1
+          ? `${answer.same} coins are called ${q.toUpperCase()}. Pick one by its address.`
+          : null;
 
   // "/" jumps to the search, as on the sites traders come from
   useEffect(() => {
@@ -75,8 +82,9 @@ export function ScanForm({ big = false }: { big?: boolean }) {
     if (hits && active >= 0 && hits[active]) return visit(hits[active].address);
     const d = diagnoseAddress(raw);
     if (d.ok) return visit(d.address);
-    if (twins > 1) return setOpen(true);
-    if (hits?.length) return visit(hits[0].address);
+    const one = answer && onlyOne(answer);
+    if (one) return visit(one.address);
+    if (hits?.length) return setOpen(true);
     // still searching: the open list says so, and an address error would hide the answer when it comes
     if (searching && found?.q !== q) return setOpen(true);
     setError(searching && found?.q === q ? unlisted(q) : d.message);
@@ -182,7 +190,7 @@ export function ScanForm({ big = false }: { big?: boolean }) {
       </div>
       {list && (
         <div className={`fade absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-panel border border-line-strong bg-raised shadow-[0_12px_32px_rgb(0_0_0/0.45)] ${big ? "" : "max-md:fixed max-md:inset-x-4 max-md:top-14"}`}>
-          {twins > 1 && <p aria-hidden="true" className="px-4 pt-3 text-sm leading-5 font-semibold text-warn">{pick}</p>}
+          {pick && <p aria-hidden="true" className="px-4 pt-3 text-sm leading-5 font-semibold text-warn">{pick}</p>}
           <ul id={`${id}-list`} role="listbox" aria-label="Matching tokens" className="max-h-96 overflow-y-auto p-2">
             {hits?.map((t, i) => (
               <li
@@ -202,7 +210,7 @@ export function ScanForm({ big = false }: { big?: boolean }) {
                   <span className="block truncate font-mono text-xs text-ink-2">{shortAddress(t.address)}</span>
                 </span>
                 <span className="text-right text-xs leading-5">
-                  <span className={`block font-semibold text-balance ${t.lockedPercent === 0 ? "text-ink-2" : ""}`}>{t.lockedPercent === null ? "" : t.lockedPercent === 0 ? (t.soon ?? "No supply lock found") : `${fmtPercent(t.lockedPercent)} ${t.lock ?? "locked"}`}</span>
+                  <span className={`block font-semibold text-balance ${t.lockedPercent === 0 ? "text-ink-2" : ""}`}>{t.lockedPercent === null ? "" : t.lockedPercent === 0 ? (t.note ?? "No supply lock found") : `${fmtPercent(t.lockedPercent)} ${t.lock ?? "locked"}`}</span>
                   <span className="block text-ink-2">{fmtUsd(t.liquidityUsd)} liquidity</span>
                 </span>
               </li>
@@ -213,7 +221,7 @@ export function ScanForm({ big = false }: { big?: boolean }) {
         </div>
       )}
       <p aria-live="polite" className="sr-only">
-        {list && (!hits ? "Searching X Layer" : hits.length ? `${hits.length} ${hits.length === 1 ? "token" : "tokens"} found. ${twins > 1 ? pick : ""}` : unlisted(q))}
+        {list && (!hits ? "Searching X Layer" : hits.length ? `${hits.length} ${hits.length === 1 ? "token" : "tokens"} found. ${pick ?? ""}` : unlisted(q))}
       </p>
       <div aria-live="polite" className={`absolute inset-x-0 top-full z-30 ${big ? "" : "max-md:fixed max-md:inset-x-4 max-md:top-14"}`}>
         {error && (

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rank, sameName } from "../app/api/search/rank.ts";
+import { onlyOne, rank, sameName } from "../app/api/search/rank.ts";
 
 const hit = (symbol: string, liquidityUsd: number | null, lockedPercent = 0) => ({ symbol, liquidityUsd, lockedPercent });
 
@@ -11,4 +11,11 @@ test("a locked copy with a shallow pool stays under the deeper coin of the same 
 
 test("coins with the very ticker that was typed are counted, so nobody picks for the visitor", () => {
   assert.equal(sameName([hit("IMOK", 1), hit("imok", 2), hit("IMOKX", 3)], "Imok"), 2);
+});
+
+test("Enter opens a coin by itself only from a whole list with one coin of that name", () => {
+  const rin = hit("RIN", 3470, 2);
+  assert.equal(onlyOne({ tokens: [rin], same: 1, partial: false }), rin);
+  assert.equal(onlyOne({ tokens: [rin], same: 1, partial: true }), undefined, "GeckoTerminal was silent: the deeper RIN is missing");
+  assert.equal(onlyOne({ tokens: [rin], same: 13, partial: false }), undefined);
 });

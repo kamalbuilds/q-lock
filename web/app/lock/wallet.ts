@@ -19,6 +19,7 @@ type Call = { address: Address; abi: unknown; functionName: string; args: readon
 /**
  * Simulates against the chain first, so a revert is named before the wallet asks for a signature, then sends and waits for the receipt.
  * A toast follows the transaction from the wallet prompt to the receipt, on whatever page the user is by then.
+ * onHash is called again when the wallet speeds it up or cancels it: the hash that counts is the last one.
  */
 export async function send(w: Wallet, call: Call, label: string, onHash?: (hash: string) => void) {
   const id = toast({ kind: "pending", title: `${label}: confirm in your wallet` });
@@ -34,12 +35,19 @@ export async function send(w: Wallet, call: Call, label: string, onHash?: (hash:
     sent = hash;
     onHash?.(hash);
     toast({ kind: "pending", title: `${label}: waiting for X Layer`, href: txUrl(hash) }, id);
-    const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000 }).catch(() => {
+    let gone = false;
+    const onReplaced = ({ reason, transaction }: { reason: string; transaction: { hash: string } }) => {
+      sent = transaction.hash;
+      onHash?.(transaction.hash);
+      gone = reason !== "repriced";
+    };
+    const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000, onReplaced }).catch(() => {
       // the wallet did send it, so "failed" would be a guess
       throw new Unconfirmed("The transaction was sent, but X Layer has not confirmed it to this page yet. Check it on the explorer before trying again.");
     });
+    if (gone) throw new Error("This transaction was cancelled or replaced in your wallet.");
     if (receipt.status !== "success") throw new Error("The transaction was mined but failed.");
-    toast({ kind: "success", title: `${label}: confirmed`, href: txUrl(hash) }, id);
+    toast({ kind: "success", title: `${label}: confirmed`, href: txUrl(receipt.transactionHash) }, id);
     return receipt;
   } catch (e) {
     toast({ kind: "error", title: `${label}: ${e instanceof Unconfirmed ? "sent, not confirmed yet" : "not done"}`, text: plainError(e), href: sent && txUrl(sent) }, id);

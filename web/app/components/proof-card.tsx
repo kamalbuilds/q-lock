@@ -12,8 +12,8 @@ import { TimeLeft } from "./countdown";
 import { fmtAmount, fmtDate, fmtLeft, fmtPercent, fmtTime, fmtUsd, NONE } from "./format";
 import { KeyCompare } from "./key-compare";
 import { bytesOf } from "./key-plate";
-import { isLoose, isoOf, kindOf, launchLocked, lockingWallets, lookedFor, percentOf, soonLook, type LockState } from "./proof";
-import { mixedText, noLockTitle, postUrl, shareText, soonLine } from "./share";
+import { isLoose, isoOf, kindOf, launchLocked, lockingWallets, lookedFor, ownLock, percentOf, soonLook, type LockState } from "./proof";
+import { coinText, noLockTitle, postUrl, shareText, soonLine } from "./share";
 import { ShareButton } from "./share-button";
 import { SharePanel } from "./share-panel";
 import { SupplyBar, SupplyLegend } from "./supply-bar";
@@ -157,7 +157,7 @@ function Opening({ proof, counted, supply, now, quantum, pink }: { proof: Proof;
             The <Nw>Q-Lock</Nw> share needs its own key file. The PinkLock share opens with a wallet.
           </>
         ) : pink ? (
-          proof.judgement!.counted > 1 ? "Whoever holds the wallet behind a lock can take what opens." : "From then anyone with the locking wallet can take it."
+          proof.judgement!.parts ? "Whoever holds the wallet behind a lock can take what opens." : "From then anyone with the locking wallet can take it."
         ) : (
           "Only its own key file opens it, not a wallet."
         )}
@@ -195,16 +195,16 @@ export function DevAnswer({ token, symbol, dev }: { token: string; symbol: strin
 }
 
 /** A warning beside the locked share: anybody can lock a coin they bought, and that is no promise by whoever launched it. */
-export const NotByLaunch = ({ dev, makers, mixed }: { dev: Launch | null; makers: string[]; mixed: boolean }) =>
-  dev && makers.length > 0 && !makers.includes(dev.wallet) ? <p className="text-sm leading-5 font-semibold text-warn">{mixed ? "The Q-Lock share was not locked by the launch wallet." : "Not locked by the launch wallet."}</p> : null;
+export const NotByLaunch = ({ dev, proof, supply }: { dev: Launch | null; proof: Proof; supply: bigint }) =>
+  dev && !ownLock(dev.wallet, proof.makers, supply) ? <p className="text-sm leading-5 font-semibold text-warn">{(proof.judgement?.percent ?? 0) > proof.quantumPercent ? "The Q-Lock share was not locked by the launch wallet." : "Not locked by the launch wallet."}</p> : null;
 
 /** The launch wallet of a coin that has locks: who locked and who launched are often two wallets. */
-export const LaunchLine = ({ dev, lockers, sure }: { dev: Launch | null; lockers: Proof["lockers"]; /** every locker answered, so a wallet that is not among these made no lock */ sure: boolean }) => (
+export const LaunchLine = ({ dev, lockers, supply, sure }: { dev: Launch | null; lockers: Proof["lockers"]; supply: bigint; /** every locker answered, so a wallet that is not among these made no lock */ sure: boolean }) => (
   <p className="text-sm leading-5 text-ink-2">
     {dev ? (
       <>
         Launch wallet <Address a={dev.wallet} /> holds <span className={`font-semibold ${isLoose(dev.percent) ? "text-down" : "text-ink"}`}>{dev.percent >= 0.01 ? fmtPercent(dev.percent) : "0%"}</span>.{" "}
-        {launchLocked(dev.wallet, lockers, sure)}
+        {launchLocked(dev.wallet, lockers, supply, sure)}
       </>
     ) : (
       "The wallet that launched this coin could not be read."
@@ -298,15 +298,11 @@ async function VaultValue({ vault }: { vault: string }) {
   );
 }
 
-/** The post that asks for a lock. Only behind the button that says so: a launch wallet with nothing in it has nothing to lock. */
-export const askText = (tag: string) =>
-  `Dev of ${tag}: holders cannot see a lock on your supply. ${vaultOpen() ? "Lock it with Q-Lock" : "Make your key file on Q-Lock now and lock it the day the vault opens"}, so everyone can check.`;
-
 type Props = {
   scan: TokenScan;
   proof: Proof;
   market: Market | null;
-  positions: PositionRow[];
+  positions: { rows: PositionRow[]; sure: boolean };
   origin: string;
   now: bigint;
   vault: string | null;
@@ -344,8 +340,15 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
   const total = proof.judgement?.counted ?? 0;
   const post = !locked
     ? `${tag} on X Layer: the locks could not be read. Checked on Q-Lock.`
-    : hasQuantum && hasPink
-      ? mixedText({ symbol: symbol ?? shortAddress(address), quantum, quantumUntil: proof.opens.quantum, pink: percent - quantum, pinkUntil: proof.opens.wallet, free: proof.held })
+    : total > 1
+      ? coinText({
+          symbol: symbol ?? shortAddress(address),
+          shares: [
+            ...(hasQuantum ? [{ percent: quantum, on: "Q-Lock" as const, at: proof.opens.quantum, parts: proof.parts.quantum }] : []),
+            ...(hasPink ? [{ percent: percent - quantum, on: "PinkLock" as const, at: proof.opens.wallet, parts: proof.parts.wallet }] : []),
+          ],
+          free: proof.held,
+        })
       : (proof.locks.map((v) => lockText(v, scan, now, proof.held)).find((t) => t !== null) ?? `${tag} on X Layer: ${fmtPercent(percent)} locked. Checked on Q-Lock.`);
   const price = market?.priceUsd ?? null;
   const worth = price !== null && scan.decimals.value !== null && proof.judgement ? price * Number(proof.judgement.locked) * 10 ** -scan.decimals.value : null;
@@ -529,7 +532,9 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
           </div>
         )}
 
-        {positions.length + pools.length > 0 && (
+        {!positions.sure && <p className="mt-8 text-ink-2">Locked liquidity positions could not be read, so one may be missing here. Check again in a minute.</p>}
+
+        {positions.rows.length + pools.length > 0 && (
           <section aria-labelledby="liquidity" className="mt-8">
             <h2 id="liquidity" className="mb-2 text-xl font-bold">
               {pool ? "Other locked pools" : "Locked liquidity"}
@@ -540,7 +545,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
                   <PoolRow p={p} />
                 </li>
               ))}
-              {positions.map((p) => (
+              {positions.rows.map((p) => (
                 <PositionLine key={p.key} p={p} />
               ))}
             </ul>

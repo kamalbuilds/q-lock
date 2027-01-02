@@ -8,13 +8,13 @@ import { signedLock, type SignedLock } from "@/lib/vault/onchain";
 import { findLockEvent, findLockTx, readAllLocks, readBacking, readTokenLocks, stillThere, type AllLocks, type LockInfo } from "@/lib/vault/read";
 import { busiestCoins, readListed, type Market } from "@/lib/market";
 import { readPinkSnapshot, readPinkToken, RETRY_MS, schedule, type PinkSchedule } from "@/lib/pinklock";
-import { pairsAmong, type Pair } from "@/lib/pools";
+import { deepest, pairsAmong, type Pair } from "@/lib/pools";
 import { isLiquidity, readPositions } from "@/lib/vault/position";
 import { heldBy } from "@/lib/balances";
 import { answered, askEach, unanswered } from "@/lib/rpc";
 import { shortAddress } from "./address";
 import { fmtAmount, fmtHolds } from "./format";
-import { inSteps, judge, MIN_PERCENT, percentOf, pinkLike, skipReason, soonOf, tally, toStatus, walletsBehind, type Held, type Judgement, type LockLike, type LockStatus, type Soon } from "./proof";
+import { judge, MIN_PERCENT, ownLock, percentOf, pinkLike, skipReason, soonOf, tally, toStatus, walletsBehind, type Held, type Judgement, type LockLike, type LockStatus, type Maker, type Soon } from "./proof";
 
 export type Locker = "Q-Lock" | "PinkLock";
 
@@ -137,12 +137,14 @@ export type Proof = {
   quantumPercent: number;
   /** earliest opening of each kind of lock, null when that part never opens */
   opens: { quantum: bigint | null; wallet: bigint | null };
+  /** whether only a first part of each opens then */
+  parts: { quantum: boolean; wallet: boolean };
   /** at most SHOWN from each source */
   locks: LockView[];
   /** every wallet that locked this coin, listed or not, by whether a lock of its counts */
-  lockers: { counted: Address[]; left: Address[] };
-  /** the makers of the counted Q-Locks */
-  makers: Address[];
+  lockers: { counted: Maker[]; left: Address[] };
+  /** who made the counted Q-Locks, with the amount of each lock */
+  makers: Maker[];
   /** locked pools that hold this coin, the one with most of it first. Null when they could not be read. */
   pools: PoolLock[] | null;
   /** what the wallets behind the counted locks hold outside them, in percent of supply. Null when it was not read. */
@@ -162,7 +164,7 @@ export async function readProof(scan: TokenScan, now: bigint): Promise<Proof> {
   const supply = BigInt(scan.totalSupply.value?.raw ?? 0);
   const [q, p, pools] = await Promise.all([qlockSource(scan.address, now, at), pinkSource(scan.address, now, at), readPools(scan.address, supply, now, at)]);
   const ok = [q, p].filter((s) => s.ok);
-  if (!ok.length) return { status: { state: "unavailable", reason: "Lock records cannot be read right now." }, judgement: null, quantumPercent: 0, opens: { quantum: null, wallet: null }, locks: [], lockers: { counted: [], left: [] }, makers: [], pools, held: null, backed: null, skipped: 0, blocks: {}, notes: [] };
+  if (!ok.length) return { status: { state: "unavailable", reason: "Lock records cannot be read right now." }, judgement: null, quantumPercent: 0, opens: { quantum: null, wallet: null }, parts: { quantum: false, wallet: false }, locks: [], lockers: { counted: [], left: [] }, makers: [], pools, held: null, backed: null, skipped: 0, blocks: {}, notes: [] };
   const { soon, ...t } = tally(ok.map((s) => s.locks), supply, now, SHOWN);
   const notes = [q, p].flatMap((s) => (!s.ok && !s.quiet ? [s.reason] : []));
   const all = ok.flatMap((s) => s.locks.map((l) => ({ ...l, by: l.pq?.creator ?? l.pink!.owner })));
@@ -170,8 +172,9 @@ export async function readProof(scan: TokenScan, now: bigint): Promise<Proof> {
   const held = await heldBy(client, wallets.map((wallet) => ({ token: scan.address, wallet, supply })), at);
   const b = q.ok ? q.backing : undefined;
   const backed = b && b.held < b.owed ? percentOf(b.held, b.owed) : null;
-  const lockers = { counted: wallets, left: [...new Set(all.map((l) => l.by))].filter((w) => !wallets.includes(w)) };
-  return { ...t, lockers, makers: walletsBehind(all.filter((l) => l.pq), now), pools, backed, held: sumHeld(held), status: toStatus(t.judgement, notes.join(" "), soon), blocks: { qlock: q.ok ? q.block : undefined, pink: p.ok ? p.block : undefined }, notes };
+  const counted = all.filter((l) => l.skip === null);
+  const lockers = { counted, left: [...new Set(all.map((l) => l.by))].filter((w) => !wallets.includes(w)) };
+  return { ...t, lockers, makers: counted.filter((l) => l.pq), pools, backed, held: sumHeld(held), status: toStatus(t.judgement, notes.join(" "), soon), blocks: { qlock: q.ok ? q.block : undefined, pink: p.ok ? p.block : undefined }, notes };
 }
 
 const sumHeld = (shares: (number | null)[]): Held | null => (shares.length && shares[0] !== null ? { percent: shares.reduce<number>((a, b) => a + (b ?? 0), 0), wallets: shares.length } : null);
@@ -189,6 +192,8 @@ export type PoolLock = {
   several: boolean;
   /** which lockers hold it */
   on: string;
+  /** the exchange that vouches for it */
+  exchange: string;
   /** what the whole pool holds, null when it was not read */
   holds: string | null;
   /** share of the coin's supply inside the pool */
@@ -198,18 +203,17 @@ const POOLS_SHOWN = 5;
 
 /**
  * The locked pools a coin is in. Which pools there are comes from the board's records, at most ten minutes old; what is locked and
- * held is read at the given block. A pool counts from 1% of it locked, whatever the day it opens: the day stands beside it.
+ * held is read at the given block. A pool counts from 1% of it locked and 1% of supply inside, whatever the day it opens: the day stands beside it.
  */
 async function poolsOf(pairs: Pair[], coin: Address, supply: bigint, now: bigint, at: bigint): Promise<PoolLock[]> {
   const mine = pairs.filter((p) => p.sides.includes(coin));
   if (!mine.length) return [];
   const inside = answered(await askEach(client, { blockNumber: at, contracts: mine.map(({ pool }) => ({ address: coin, abi: erc20Abi, functionName: "balanceOf", args: [pool] }) as const) }));
   const share = new Map(mine.map(({ pool }, i) => [pool, inside[i].status === "success" ? percentOf(inside[i].result as bigint, supply) : 0]));
-  const deepest = [...mine].sort((a, b) => share.get(b.pool)! - share.get(a.pool)!).slice(0, POOLS_SHOWN);
   const vault = vaultOrNull();
   const ours = vault ? (await vaultLocks(vault)).locks : [];
   const read = await Promise.all(
-    deepest.map(async ({ pool, sides }): Promise<PoolLock | null> => {
+    deepest(mine, share, POOLS_SHOWN).map(async ({ pool, sides, exchange }): Promise<PoolLock | null> => {
       const pair = [coin, sides.find((s) => s !== coin) ?? coin];
       const [pink, facts] = await Promise.all([
         readPinkToken(pool, client, at),
@@ -223,7 +227,7 @@ async function poolsOf(pairs: Pair[], coin: Address, supply: bigint, now: bigint
       ]);
       const locks = [
         ...pink.records.map((r) => ({ ...pinkLike(r, now), on: "PinkLock" })),
-        ...ours.flatMap((l) => (!l.isNFT && l.token === pool ? [{ amount: l.amount, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted, on: "Q-Lock" }] : [])),
+        ...ours.flatMap((l) => (!l.isNFT && l.token === pool ? [{ amount: l.amount, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted, steps: false, on: "Q-Lock" }] : [])),
       ].filter((l) => !l.released && l.counted && (l.permanent || l.unlockTime > now));
       const total = facts[0].status === "success" ? (facts[0].result as bigint) : 0n;
       const percent = percentOf(locks.reduce((a, l) => a + l.amount, 0n), total);
@@ -235,7 +239,7 @@ async function poolsOf(pairs: Pair[], coin: Address, supply: bigint, now: bigint
         return { address: pair[i], symbol: symbol.status === "success" ? String(symbol.result) : shortAddress(pair[i]), amount: amount.status === "success" && decimals.status === "success" ? (amount.result as bigint) : null, decimals: decimals.status === "success" ? Number(decimals.result) : 0 };
       };
       const both = [side(0), side(1)] as const;
-      return { pool, pair: [{ address: both[0].address, symbol: both[0].symbol }, { address: both[1].address, symbol: both[1].symbol }], percent, nearest: dates.length ? dates.reduce((a, b) => (b < a ? b : a)) : null, several: days.length > 1, on: [...new Set(locks.map((l) => l.on))].join(" and "), holds: fmtHolds(both), share: share.get(pool)! };
+      return { pool, pair: [{ address: both[0].address, symbol: both[0].symbol }, { address: both[1].address, symbol: both[1].symbol }], percent, nearest: dates.length ? dates.reduce((a, b) => (b < a ? b : a)) : null, several: days.length > 1 || locks.some((l) => l.steps), exchange, on: [...new Set(locks.map((l) => l.on))].join(" and "), holds: fmtHolds(both), share: share.get(pool)! };
     }),
   );
   return read.filter((p) => p !== null);
@@ -278,10 +282,10 @@ export async function readDev(token: Address, supply: bigint, at: bigint): Promi
   }
 }
 
-/** Whether these makers are the wallet that launched the coin. Null when the launch could not be read before late. */
-export async function byLaunch(token: Address, makers: Address[], late: Promise<null>): Promise<boolean | null> {
+/** Whether the wallet that launched the coin stands behind these Q-Locks, by the one rule page, board and cards share. Null when the launch could not be read before late. */
+export async function byLaunch(token: Address, makers: Maker[], supply: bigint, late: Promise<null>): Promise<boolean | null> {
   const wallet = await Promise.race([launchOf(token).then((l) => l.wallet, () => null), late]);
-  return wallet && makers.every((m) => m === wallet);
+  return wallet && ownLock(wallet, makers, supply);
 }
 
 const pairAbi = parseAbi(["function token0() view returns (address)"]);
@@ -304,8 +308,9 @@ export type BoardRow = {
   /** whether the launch wallet made the Q-Locks here. Null when there are none or the launch was not read. */
   byLaunch: boolean | null;
   locks: number;
-  /** some of it opens in steps rather than on one date */
-  vesting: boolean;
+  /** only a first part of it opens on the nearest date */
+  parts: boolean;
+  quantumParts: boolean;
   /** dollars, null when nobody quotes a price */
   value: number | null;
   market: Market | null;
@@ -330,6 +335,8 @@ export type Board = {
   readAt: number;
   /** pool tokens with a running lock, and the coins in them. Null when that was not answered. */
   pairs: Pair[] | null;
+  /** coins with a lock that would count but for its size */
+  small: Address[];
   /** locks that open within days: size and date by coin */
   soon: { token: Address; soon: Soon }[];
   /** block the PinkLock records were read at */
@@ -396,19 +403,19 @@ async function positionRows(vault: Address, { locks, block }: AllLocks, now: big
   return { rows, sure: !inside.includes(null) };
 }
 
-/** Locked liquidity positions that hold this token. */
-export async function readTokenPositions(token: Address, now: bigint): Promise<PositionRow[]> {
+/** Locked liquidity positions that hold this token. sure is false when one of them could not be read: it may hold this token too. */
+export async function readTokenPositions(token: Address, now: bigint): Promise<{ rows: PositionRow[]; sure: boolean }> {
   const vault = vaultOrNull();
-  if (!vault) return [];
+  if (!vault) return { rows: [], sure: true };
   try {
-    return (await positionRows(vault, await vaultLocks(vault), now, token)).rows;
+    return await positionRows(vault, await vaultLocks(vault), now, token);
   } catch (e) {
     console.error("locked positions", e);
-    return [];
+    return { rows: [], sure: false };
   }
 }
 
-type Candidate = { token: Address; locks: (LockLike & { locker: Locker; by: Address })[]; vesting: boolean };
+type Candidate = { token: Address; locks: (LockLike & { locker: Locker; by: Address })[] };
 /** How many coins "the busiest" means. */
 const BUSIEST = 10;
 
@@ -463,10 +470,9 @@ async function buildBoard(): Promise<Board> {
   const run = (token: Address, like: LockLike, pq?: true) => {
     if (!like.released && like.counted && (like.permanent || like.unlockTime > now)) running.set(token, [...(running.get(token) ?? []), { ...like, pq }]);
   };
-  const add = (token: Address, locker: Locker, by: Address, like: LockLike, vesting = false) => {
-    const c = byToken.get(token) ?? { token, locks: [], vesting: false };
+  const add = (token: Address, locker: Locker, by: Address, like: LockLike) => {
+    const c = byToken.get(token) ?? { token, locks: [] };
     c.locks.push({ ...like, locker, by });
-    c.vesting ||= vesting;
     byToken.set(token, c);
   };
 
@@ -504,13 +510,15 @@ async function buildBoard(): Promise<Board> {
     for (const r of snap.value.records) {
       const like = pinkLike(r, now);
       run(r.token, like);
-      if (skipReason(like, now) === null) add(r.token, "PinkLock", r.owner, like, inSteps(r));
+      if (skipReason(like, now) === null) add(r.token, "PinkLock", r.owner, like);
     }
   }
 
   const at = await client.getBlockNumber().catch(() => null);
   if (at === null) complete = false;
-  const pairs = await pairsAmong(client, [...running.keys()]).catch((e) => (console.error("pool tokens", e), null));
+  // a pool whose lock record is missing would be a pool nobody mentions
+  const listed = q.status === "fulfilled" && snap.status === "fulfilled" && !snap.value.failed;
+  const pairs = listed ? await pairsAmong(client, [...running.keys()]).catch((e) => (console.error("pool tokens", e), null)) : null;
 
   const tokens = [...running.keys()];
   const info = await askEach(client, {
@@ -556,19 +564,21 @@ async function buildBoard(): Promise<Board> {
         lockers: [...new Set(c.locks.map((l) => l.locker))],
         nearest: j.nearest,
         locks: j.counted,
-        vesting: c.vesting,
+        parts: j.parts,
+        quantumParts: pq.parts,
       },
       amount: decimals.status === "success" ? Number(formatUnits(j.locked, decimals.result as number)) : null,
       supply: total,
     });
   });
+  const small = [...drafts.values()].filter((d) => d.row.percent < MIN_PERCENT).map((d) => d.row.token);
   // no cut here: the totals and the liquidity order need every token that counts
   const ranked = [...drafts.values()].filter((d) => d.row.percent >= MIN_PERCENT).sort((a, b) => b.row.percent - a.row.percent);
   const asked = ranked.flatMap(({ row, supply }) => walletsBehind(byToken.get(row.token)!.locks, now).map((wallet) => ({ token: row.token, wallet, supply })));
-  const makers = (token: Address) => walletsBehind(byToken.get(token)!.locks.filter((l) => l.locker === "Q-Lock"), now);
+  const makers = (token: Address) => byToken.get(token)!.locks.filter((l) => l.locker === "Q-Lock");
   const [markets, balances] = await Promise.all([readListed(ranked.map((d) => d.row.token)), at === null ? asked.map(() => null) : heldBy(client, asked, at)]);
   const late = after(LAUNCH_MS);
-  const launching = Promise.all(ranked.map(({ row }) => (row.quantum > 0 ? byLaunch(row.token, makers(row.token), late) : null)));
+  const launching = Promise.all(ranked.map(({ row, supply }) => (row.quantum > 0 ? byLaunch(row.token, makers(row.token), supply, late) : null)));
   const found = ranked.map(({ row, amount }): BoardRow => {
     const market = markets.get(row.token) ?? null;
     const held = balances.filter((_, i) => asked[i].token === row.token);
@@ -597,7 +607,7 @@ async function buildBoard(): Promise<Board> {
   const per = new Map<Address, number>();
   if (snap.status === "fulfilled") for (const r of snap.value.records) per.set(r.token, (per.get(r.token) ?? 0) + 1);
   const scanned = snap.status === "fulfilled" ? { records: snap.value.records.length, tokens: per.size, most: Math.max(0, ...per.values()) } : null;
-  return { vault: own, rows, positions, busiest, scanned, pairs, soon, at, readAt: Number(now), block: snap.status === "fulfilled" ? snap.value.block : null, complete };
+  return { vault: own, rows, positions, busiest, scanned, pairs, small, soon, at, readAt: Number(now), block: snap.status === "fulfilled" ? snap.value.block : null, complete };
 }
 
 /**
@@ -611,7 +621,7 @@ export async function readBoard(): Promise<Board> {
     b = await buildBoard();
   } catch (e) {
     console.error("board", e);
-    b = { vault: null, rows: [], positions: [], busiest: [], scanned: null, pairs: null, soon: [], at: null, readAt: Math.floor(Date.now() / 1000), block: null, complete: false };
+    b = { vault: null, rows: [], positions: [], busiest: [], scanned: null, pairs: null, small: [], soon: [], at: null, readAt: Math.floor(Date.now() / 1000), block: null, complete: false };
   }
   cacheLife(b.complete && b.busiest.length && b.rows.some((r) => r.market) ? { stale: 60, revalidate: 60, expire: 3600 } : { stale: 0, revalidate: RETRY_MS / 1000, expire: 60 });
   return b;

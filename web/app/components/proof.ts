@@ -1,4 +1,5 @@
 import type { PinkRecord } from "../../lib/pinklock.ts";
+import { fmtPercent } from "./format.ts";
 
 export type LockState = "locked" | "partly_locked" | "not_locked" | "unavailable";
 
@@ -20,9 +21,22 @@ export const lookedFor = (lockers: string) => `We looked for ${MIN_PERCENT}% of 
 
 export const nowSec = () => BigInt(Math.floor(Date.now() / 1000));
 
-export type LockLike = { amount: bigint; unlockTime: bigint; permanent: boolean; released: boolean; counted: boolean };
+export type LockLike = { amount: bigint; unlockTime: bigint; permanent: boolean; released: boolean; counted: boolean; /** more of it opens after unlockTime */ steps?: boolean };
 
 const DAY = 86_400n;
+
+/** Who made the counted Q-Locks, and how much of them. */
+export type Maker = { by: string; amount: bigint };
+
+/**
+ * Whether the launch wallet stands behind a coin's Q-Locks: 1% of supply or more is its own, or most of what is there when that is
+ * less. By amount, because anyone can add a lock of one unit, and a launch wallet can lock dust beside somebody else's half.
+ */
+export function ownLock(wallet: string, makers: Maker[], supply: bigint): boolean {
+  const sum = (m: Maker[]) => m.reduce((a, l) => a + l.amount, 0n);
+  const own = sum(makers.filter((m) => m.by === wallet));
+  return own > 0n && (own * 100n >= supply * BigInt(MIN_PERCENT) || own * 2n > sum(makers));
+}
 
 /** The wallets behind the locks that count, each once. What they hold outside the lock is free to sell. */
 export const walletsBehind = <T extends LockLike & { by: string }>(locks: T[], now: bigint): T["by"][] => [...new Set(locks.filter((l) => skipReason(l, now) === null).map((l) => l.by))];
@@ -56,6 +70,8 @@ export type Judgement = {
   locked: bigint;
   /** earliest unlock among counted locks; null when none or all are permanent */
   nearest: bigint | null;
+  /** nearest is only the first of several days: more of it opens later, or never */
+  parts: boolean;
   counted: number;
 };
 
@@ -66,7 +82,7 @@ export function judge(locks: LockLike[], supply: bigint, now: bigint): Judgement
   const percent = percentOf(locked, supply);
   const dated = live.filter((l) => !l.permanent).map((l) => l.unlockTime);
   const nearest = dated.length ? dated.reduce((a, b) => (b < a ? b : a)) : null;
-  return { state: stateOf(percent), percent, locked, nearest, counted: live.length };
+  return { state: stateOf(percent), percent, locked, nearest, parts: live.some((l) => l.steps) || new Set(live.map((l) => (l.permanent ? null : l.unlockTime))).size > 1, counted: live.length };
 }
 
 type PinkTerms = Pick<PinkRecord, "amount" | "unlockedAmount" | "tgeDate" | "tgeBps" | "cycle" | "cycleBps">;
@@ -80,27 +96,29 @@ export const inSteps = (r: Pick<PinkRecord, "tgeBps" | "cycle" | "cycleBps">) =>
  */
 export function pinkLike(r: PinkTerms, now: bigint): LockLike {
   const left = r.amount - r.unlockedAmount;
-  const like = { amount: left, unlockTime: r.tgeDate, permanent: false, released: left <= 0n, counted: true };
+  const like = { amount: left, unlockTime: r.tgeDate, permanent: false, released: left <= 0n, counted: true, steps: inSteps(r) };
   const cutoff = now + BigInt(MIN_DAYS) * DAY;
   if (like.released || !inSteps(r) || r.tgeDate >= cutoff) return like;
   const steps = (cutoff - 1n - r.tgeDate) / r.cycle;
   const openBps = r.tgeBps + steps * r.cycleBps;
   const needed = (10_000n - r.tgeBps + r.cycleBps - 1n) / r.cycleBps;
-  if (openBps >= 10_000n) return { ...like, unlockTime: r.tgeDate + needed * r.cycle };
+  if (openBps >= 10_000n) return { ...like, steps: false, unlockTime: r.tgeDate + needed * r.cycle };
   // PinkLock rounds the first release and each step down on their own
   const held = r.amount - (r.amount * r.tgeBps) / 10_000n - steps * ((r.amount * r.cycleBps) / 10_000n);
-  return { ...like, amount: held < left ? held : left, unlockTime: r.tgeDate + (steps + 1n) * r.cycle };
+  return { ...like, amount: held < left ? held : left, steps: steps + 1n < needed, unlockTime: r.tgeDate + (steps + 1n) * r.cycle };
 }
 
 /** Totals over every lock of every source. The page lists at most shown per source, which must never change the totals. */
 export function tally<T extends LockLike & { pq?: unknown }>(sources: T[][], supply: bigint, now: bigint, shown: number) {
   const all = sources.flat();
   const quantum = judge(all.filter((l) => l.pq), supply, now);
+  const wallet = judge(all.filter((l) => !l.pq), supply, now);
   return {
     judgement: judge(all, supply, now),
     soon: soonOf(all, supply, now),
     quantumPercent: quantum.percent,
-    opens: { quantum: quantum.nearest, wallet: judge(all.filter((l) => !l.pq), supply, now).nearest },
+    opens: { quantum: quantum.nearest, wallet: wallet.nearest },
+    parts: { quantum: quantum.parts, wallet: wallet.parts },
     locks: sources.flatMap((s) => s.slice(0, shown)),
     skipped: all.filter((l) => skipReason(l, now) !== null).length,
   };
@@ -119,8 +137,9 @@ export const isLoose = (percent: number | null) => percent !== null && printed(p
 export const lockingWallets = (n: number) => (n > 1 ? `${n} locking wallets` : "locking wallet");
 
 /** What the launch wallet has to do with a coin's locks. left: wallets whose locks are all left out of the total. */
-export function launchLocked(wallet: string, lockers: { counted: string[]; left: string[] }, sure: boolean): string | null {
-  if (lockers.counted.includes(wallet)) return "It also locked this coin, so that share is counted above.";
+export function launchLocked(wallet: string, lockers: { counted: Maker[]; left: string[] }, supply: bigint, sure: boolean): string | null {
+  const own = percentOf(lockers.counted.reduce((a, m) => (m.by === wallet ? a + m.amount : a), 0n), supply);
+  if (lockers.counted.some((m) => m.by === wallet)) return `It also locked ${own < 0.01 ? "under 0.01%" : fmtPercent(own)} of supply, so what it holds is counted above.`;
   if (lockers.left.includes(wallet)) return "It has a lock here that does not count.";
   return sure ? "It did not lock this coin." : null;
 }

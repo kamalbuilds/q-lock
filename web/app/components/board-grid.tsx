@@ -31,6 +31,8 @@ type Line = {
   wallets: number;
   /** when the locked part first opens, null when never */
   opens: bigint | null;
+  /** only a first part opens then */
+  first: boolean;
   /** dollars locked, null when nobody quotes a price */
   value: number | null;
   volume: number | null;
@@ -50,6 +52,7 @@ const ofRow = (r: BoardRow, quantum: boolean): Line => ({
   free: r.held?.percent ?? null,
   wallets: r.held?.wallets ?? 1,
   opens: quantum ? r.quantumNearest : r.nearest,
+  first: quantum ? r.quantumParts : r.parts,
   value: r.value === null ? null : quantum ? (r.value * r.quantum) / r.percent : r.value,
   volume: r.market?.volumeUsd ?? null,
   also: quantum && r.percent > r.quantum ? `${fmtPercent(r.percent - r.quantum)} more on PinkLock` : null,
@@ -61,7 +64,7 @@ const COLS = "md:grid md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_128px_104px_96
 
 /** A share held in a wallet that was read. Red from the size that can move a price. */
 const Share = ({ n }: { n: number | null }) => (n === null ? <span className="text-ink-3">Not read</span> : <span className={isLoose(n) ? "font-semibold text-down" : "text-ink-2"}>{n >= 0.01 ? fmtPercent(n) : "0%"}</span>);
-const Opens = ({ at }: { at: Line["opens"] }) =>
+const Opens = ({ at, first }: { at: Line["opens"]; first: boolean }) =>
   at === null ? (
     <>Never</>
   ) : (
@@ -69,6 +72,7 @@ const Opens = ({ at }: { at: Line["opens"] }) =>
       <span className="whitespace-nowrap">{fmtDate(isoOf(at))}</span>
       <span className="block text-xs leading-4 whitespace-nowrap text-ink-3">
         <TimeLeft until={Number(at)} />
+        {first && ", in parts"}
       </span>
     </>
   );
@@ -109,7 +113,7 @@ function Row({ l, twin }: { l: Line; /** another coin here has the same ticker *
               </span>
             )}
           </p>
-          {l.stranger && <p className="text-xs leading-4 text-warn">Not locked by the launch wallet</p>}
+          {l.stranger && <p className="text-xs leading-4 text-warn">{l.also ? "The Q-Lock share was not locked by the launch wallet" : "Not locked by the launch wallet"}</p>}
         </div>
         <p className={`shrink-0 text-right text-xl leading-6 font-bold md:hidden ${tone}`}>{fmtPercent(l.locked)}</p>
       </div>
@@ -126,7 +130,7 @@ function Row({ l, twin }: { l: Line; /** another coin here has the same ticker *
           {l.wallets > 1 && <span className="block text-xs leading-4 whitespace-nowrap text-ink-3">{l.wallets} wallets</span>}
         </Cell>
         <Cell label="Opens" right>
-          <Opens at={l.opens} />
+          <Opens at={l.opens} first={l.first} />
         </Cell>
         <Cell label="Locked value" right>
           <Dollars n={l.value} none="No price" />
@@ -270,7 +274,7 @@ export function BoardGrid({ rows, failed, made }: { rows: BoardRow[]; /** a lock
           <Group
             id="pink"
             title={`${others} ${others === 1 ? "coin" : "coins"} locked on PinkLock`}
-            text="From its date, anyone with the locking wallet can take it. We read that wallet and no others."
+            text="What opens on a date, anyone with the locking wallet can take. We read that wallet and no others."
             side={
               <div className="seg max-w-full overflow-x-auto [scrollbar-width:none]" role="group" aria-label="Order">
                 {ORDERS.map((o) => (

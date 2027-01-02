@@ -4,7 +4,7 @@ import { diagnoseAddress, shortAddress } from "../../components/address";
 import { fmtDate, fmtPercent } from "../../components/format";
 import { type Figure, INK, logoData, MUTED, OG, OgBar, OgClaim, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
 import { isLoose, isoOf, kindOf, lockingWallets, lookedFor, nowSec, soonLook } from "../../components/proof";
-import { noLockTitle, poolLine, soonLine } from "../../components/share";
+import { noLockTitle, pinkLine, poolHolds, poolLine, soonLine, untilWords } from "../../components/share";
 import { LOOSE, TONE } from "../../components/token-icon";
 import { after, byLaunch, readDev, readProof } from "../../components/vault-data";
 import { LOCKERS } from "../../components/vault-note";
@@ -36,7 +36,6 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
   const percent = proof.judgement?.percent ?? 0;
   const quantum = proof.quantumPercent;
   const checked = checkedAt(scan.scannedAt, scan.block);
-  const on = (at: bigint) => fmtDate(isoOf(at));
   const coin = {
     logo,
     letters: [...(scan.symbol.value ?? "?")].slice(0, 2).join("").toUpperCase(),
@@ -69,7 +68,8 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
       >
         {sells && <OgBar quantum={0} wallet={0} free={dev.percent} />}
         {status.soon && <Line text={soonLine(status.soon)} size={32} />}
-        {pool && <Line text={poolLine(pool)} size={32} />}
+        {pool && <Line text={poolLine(pool)} size={30} />}
+        {pool && <Line text={poolHolds(pool)} size={28} color={MUTED} />}
         {dev && !sells && <Line text={`The wallet that launched it holds none of it.${pool || status.soon ? " Other wallets are not checked." : ""}`} size={pool || status.soon ? 28 : 40} color={pool || status.soon ? MUTED : undefined} />}
         {dev && !sells && !pool && !status.soon && <Line text="Other wallets are not checked." size={32} color={MUTED} />}
         {status.note && <Line text={status.note} size={26} color={MUTED} />}
@@ -83,15 +83,14 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
   const pink = percent - quantum;
   const mixed = quantum > 0 && pink > 0;
   const free = proof.held?.percent ?? null;
-  const until = (at: bigint | null) => (at === null ? "for good" : `until ${on(at)}`);
   const lockers: Figure[] = mixed
     ? [
-        { n: fmtPercent(quantum), label: "in Q-Lock", sub: until(proof.opens.quantum), color: TONE.quantum },
-        { n: fmtPercent(pink), label: "on PinkLock", sub: until(proof.opens.wallet), color: TONE.wallet },
+        { n: fmtPercent(quantum), label: "in Q-Lock", sub: untilWords(proof.opens.quantum, proof.parts.quantum), color: TONE.quantum },
+        { n: fmtPercent(pink), label: "on PinkLock", sub: untilWords(proof.opens.wallet, proof.parts.wallet), color: TONE.wallet },
       ]
     : quantum > 0
-      ? [{ n: fmtPercent(percent), label: "locked in Q-Lock", sub: until(proof.opens.quantum), color: TONE.quantum }]
-      : [{ n: fmtPercent(percent), label: "locked on PinkLock", sub: until(proof.opens.wallet), color: TONE.wallet }];
+      ? [{ n: fmtPercent(percent), label: "locked in Q-Lock", sub: untilWords(proof.opens.quantum, proof.parts.quantum), color: TONE.quantum }]
+      : [{ n: fmtPercent(percent), label: "locked on PinkLock", sub: untilWords(proof.opens.wallet, proof.parts.wallet), color: TONE.wallet }];
   const held = proof.held?.wallets ?? 1;
   const theWallets = `${held > 1 ? "" : "the "}${lockingWallets(held)}`;
   const loose: Figure[] =
@@ -105,13 +104,13 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
   // the line and the key speak for the whole number above them, so no wallet may open a part of it
   const key = !mixed && quantum > 0 ? proof.locks.find((l) => l.pq?.signed && !l.skip)?.pq?.signed?.publicKey : undefined;
 
-  const launched = proof.makers.length ? await byLaunch(scan.address, proof.makers, after(LAUNCH_MS)) : null;
+  const launched = proof.makers.length ? await byLaunch(scan.address, proof.makers, BigInt(scan.totalSupply.value?.raw ?? 0), after(LAUNCH_MS)) : null;
 
   return ogImage(
     <OgProof {...coin} tight={!!key} kind={kindOf(percent, quantum)} state={status.state} parts={{ quantum, wallet: pink, free }} beside={<OgFigures figures={figures} tight={!!key} />}>
       <OgBar quantum={quantum} wallet={pink} free={free ?? 0} />
       {quantum > 0 && <OgClaim permanent={proof.opens.quantum === null} launched={launched} mixed={mixed} />}
-      {quantum === 0 && <Line text={proof.opens.wallet === null ? "Locked for good." : proof.judgement!.counted > 1 ? `The first part of it opens ${on(proof.opens.wallet)}.` : `From ${on(proof.opens.wallet)} the locking wallet can take it.`} />}
+      {quantum === 0 && <Line text={pinkLine(proof.opens.wallet, proof.parts.wallet, held)} />}
       {proof.notes.length > 0 && <Line text="One locker did not answer, so more may be locked." size={28} color={MUTED} />}
       {key && <OgKeys hex={key} name={proof.locks.filter((l) => l.pq && !l.skip).length > 1 ? "The newest lock's post-quantum key" : "This lock's post-quantum key"} />}
     </OgProof>,

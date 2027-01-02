@@ -5,7 +5,7 @@ import { explorerUrl, shortAddress, txUrl } from "./address";
 import { BoardGrid, Busiest } from "./board-grid";
 import { TimeLeft } from "./countdown";
 import { fmtDate, fmtPercent } from "./format";
-import { poolLine } from "./share";
+import { poolHolds, poolLine } from "./share";
 import { KeyChip } from "./key-chip";
 import { KeyCompare } from "./key-compare";
 import { isoOf, MIN_DAYS, MIN_PERCENT } from "./proof";
@@ -80,7 +80,7 @@ export const PoolRow = ({ p, lead = false }: { p: PoolLock; /** it stands alone 
     <div className="min-w-0 flex-1">
       <p className={lead ? "text-xl leading-7 font-semibold" : "text-base leading-5 font-semibold"}>{poolLine(p)}</p>
       <p className="mt-1 text-sm leading-5 text-ink-2">
-        {p.holds ? `The whole pool holds ${p.holds}: ` : "The pool holds "}{fmtPercent(p.share)} of supply.
+        {poolHolds(p)}
       </p>
     </div>
     <a className="inline-flex min-h-11 items-center gap-1 text-sm text-ink-2 hover:text-ink" href={explorerUrl(p.pool)} target="_blank" rel="noopener noreferrer">
@@ -130,7 +130,7 @@ export async function Board() {
         <summary className="fold inline-flex min-h-11 cursor-pointer items-center hover:text-ink md:min-h-8">How this list is made</summary>
         <div className="grid max-w-[65ch] gap-2 pt-1 pb-2">
           <p>
-            It holds every coin with {MIN_PERCENT}% or more of supply locked for {MIN_DAYS} days or longer in Q-Lock or PinkLock. A locked pool is not supply: it is on the coin&apos;s own page, when PotatoSwap or XLayerSwap confirms the pool. Your coin is not here? Type it in the field above.
+            It holds every coin with {MIN_PERCENT}% or more of supply locked for {MIN_DAYS} days or longer in Q-Lock or PinkLock. A locked pool is not supply: it is on the coin&apos;s own page, when PotatoSwap or XLayerSwap confirms the pool and it holds {MIN_PERCENT}% of supply or more. Your coin is not here? Type it in the field above.
           </p>
           <p>A share is red from {MIN_PERCENT}% of supply up, when it sits unlocked in a wallet we read. We read the wallets behind the locks, and for a coin with no lock the wallet that launched it. A dev can hold more elsewhere.</p>
           {scanned && block !== null && (

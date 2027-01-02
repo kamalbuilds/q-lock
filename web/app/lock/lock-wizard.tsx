@@ -14,7 +14,8 @@ import { sealKeyFile } from "@/lib/vault/keyfile";
 import { createSeeds, publicKeys, wipe, type PublicKeys, type Seeds } from "@/lib/vault/keys";
 import { readTraits } from "@/lib/vault/traits";
 import { measureArrival } from "@/lib/vault/measure";
-import { finishLock } from "@/lib/vault/finish";
+import { finishLock, type Origin } from "@/lib/vault/finish";
+import { readUntil } from "@/lib/rpc";
 import { buildProof } from "@/lib/vault/proof";
 import { readPositions } from "@/lib/vault/position";
 import { readLockFee, signedUntil } from "@/lib/vault/read";
@@ -427,15 +428,24 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       setPhase(2);
       // from the moment the wallet has sent it, an error here no longer means there is no lock
       let hash: Hex | undefined;
-      await send(wallet, lockCall({ token: lockToken, amount: lockAmount, unlockTime, deadline, proof, fee: feeNow, vault }), "Lock", (h) => (hash = h as Hex)).catch((e) => {
+      // read while it is on its way: a wallet can speed it up or cancel it, and then this hash is gone
+      let first: Promise<Pick<Origin, "from" | "nonce"> | null> | undefined;
+      const block = String(await publicClient.getBlockNumber({ cacheTime: 0 }));
+      await send(wallet, lockCall({ token: lockToken, amount: lockAmount, unlockTime, deadline, proof, fee: feeNow, vault }), "Lock", (h) => {
+        hash = h as Hex;
+        first ??= readUntil(() => publicClient.getTransaction({ hash: h as Hex })).then(({ from, nonce }) => ({ from, nonce }), () => null);
+      }).catch((e) => {
         if (!hash) throw e;
       });
       const tx = hash!;
       setPhase(3);
       const end = await finishLock(publicClient, tx, vault);
-      if (end.state === "failed") throw new Error("The transaction was mined but failed, so nothing was locked.");
+      if (end.state === "failed") throw new Error("No lock came out of that transaction, so nothing was locked. It failed, or it was cancelled in your wallet.");
       key.drop();
-      if (end.state === "unknown") return setSent({ tx, what });
+      if (end.state === "unknown") {
+        const line = await first;
+        return setSent({ tx, what, origin: line ? { ...line, creator: wallet.account, key: keccak256(keys.mlDsa), block } : null });
+      }
       const stored = end.lock;
       const id = stored.id;
       const permanent = unlockTime === PERMANENT;
@@ -443,7 +453,8 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       if (token && !stored.isNFT) {
         const percent = percentOf(stored.amount, token.supply);
         const kept = `${fmtAmount(stored.amount, token.decimals)} ${token.symbol}`;
-        const free = await publicClient.readContract({ address: token.address, abi: erc20Abi, functionName: "balanceOf", args: [wallet.account] }).then(
+        // at the lock's own block or later: a node behind it still has the balance from before
+        const free = await readUntil(() => publicClient.readContract({ address: token.address, abi: erc20Abi, functionName: "balanceOf", args: [wallet.account], blockNumber: stored.block })).then(
           (b) => ({ percent: percentOf(b, token.supply), wallets: 1 }),
           () => null, // the post leaves it out rather than guess
         );
@@ -481,7 +492,8 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
           // the key went when the lock was sent, so it has to come from its file again
           key.reset();
           setMode("old");
-          setStep(1);
+          // after a reload the form is empty: then it starts at the top, or the first digit typed would jump here
+          setStep(assetOk && dateOk ? 1 : 0);
           setSent(null);
         }}
       />

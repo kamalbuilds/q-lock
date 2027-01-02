@@ -29,7 +29,7 @@ export const KeepCopy = ({ file, lead = false }: { file: KeyCopy; lead?: boolean
   const send = canSend(file);
   const sendOff = async () => {
     if ((await sendCopy(file, (d) => navigator.share(d))) !== "refused") return;
-    toast({ kind: "error", title: "This browser blocked the share", text: "Your key file is still on this device. Copy it as text and paste it into a password manager." });
+    toast({ kind: "error", title: "This browser blocked the share", text: "Nothing was sent. Copy it as text and paste it into a password manager." });
     await copyText(file.text, "Key file text");
   };
   return (

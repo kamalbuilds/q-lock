@@ -5,12 +5,12 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { Hex } from "viem";
 import { vaultAddress } from "@/lib/vault/config";
-import { finishLock } from "@/lib/vault/finish";
+import { finishByNonce, finishLock, type Origin } from "@/lib/vault/finish";
 import { txUrl } from "../components/address";
 import { publicClient } from "./wallet";
 
 /** A lock the wallet sent and X Layer has not shown yet. */
-export type Sent = { tx: Hex; what: string };
+export type Sent = { tx: Hex; what: string; /** null when the transaction was never read back: then only its hash can settle it */ origin: Origin | null };
 const KEY = "qlock:sent";
 
 /** Kept for the tab, so a reload does not offer the same lock again. */
@@ -41,7 +41,8 @@ export function Waiting({ sent, onFailed, onFound }: { sent: Sent; onFailed: () 
     let live = true;
     let t: ReturnType<typeof setTimeout>;
     const look = async () => {
-      const end = await finishLock(publicClient, sent.tx, vaultAddress());
+      let end = await finishLock(publicClient, sent.tx, vaultAddress());
+      if (end.state === "unknown" && sent.origin) end = await finishByNonce(publicClient, sent.origin, vaultAddress());
       if (!live) return;
       if (end.state === "unknown") t = setTimeout(look, 5000);
       else if (end.state === "failed") setFailed(true);
@@ -56,14 +57,14 @@ export function Waiting({ sent, onFailed, onFound }: { sent: Sent; onFailed: () 
       live = false;
       clearTimeout(t);
     };
-  }, [sent.tx, router]);
+  }, [sent, router]);
   return (
     <section className="mx-auto max-w-xl py-6 md:py-12" aria-live="polite">
       {failed ? <WarningCircle size={32} className="text-warn" aria-hidden="true" /> : <CircleNotch size={32} weight="bold" className="text-ink-2 motion-safe:animate-spin" aria-hidden="true" />}
       <h1 className="mt-4 text-[28px] leading-8 font-bold tracking-[-0.02em] md:text-[40px] md:leading-11">{failed ? "Nothing was locked" : "Your lock was sent"}</h1>
       <p className="mt-2 text-base leading-6 text-ink-2">
         {failed
-          ? `The transaction for ${sent.what} was mined but failed. What you wanted to lock is still in your wallet.`
+          ? `No lock came out of the transaction for ${sent.what}. It failed, or it was cancelled in your wallet. What you wanted to lock is still there.`
           : `X Layer has not answered this page yet about ${sent.what}. Do not lock it again. This page keeps asking and opens the lock as soon as it shows up.`}
       </p>
       {!failed && <p className="mt-3 text-base leading-6 font-semibold">Keep your key file and its passphrase. They belong to this lock.</p>}

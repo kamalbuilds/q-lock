@@ -44,7 +44,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
     lock.released ? read(client.getBlock({ blockNumber: lock.lockedAtBlock })) : null,
     // a token can take back part of what was locked
     lock.isNFT || lock.released ? null : read(readPayout(client, lock.token, lock.amount, vault)),
-    lock.isNFT || lock.released ? null : byLaunch(lock.token, [lock.creator], after(4000)),
+    lock.isNFT || lock.released ? null : byLaunch(lock.token, [{ by: lock.creator, amount: lock.amount }], 0n, after(4000)),
   ]);
   const inside = lock.isNFT && positionKind(lock.token) ? ((await readPositions(client, [{ manager: lock.token, tokenId: lock.tokenId }], lock.block).catch(() => [null]))[0] ?? null) : null;
   const holds = inside && !inside.empty && !lock.released ? fmtHolds(inside.pair) : null;

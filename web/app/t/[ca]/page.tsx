@@ -13,10 +13,10 @@ import { TokenIcon } from "../../components/token-icon";
 import { fmtDate, fmtPercent, fmtUsd } from "../../components/format";
 import { SiteFooter, SiteHeader } from "../../components/header";
 import { isoOf, nowSec } from "../../components/proof";
-import { askText, DevAnswer, DevPending, LaunchLine, Lead, NotByLaunch, panelOf, ProofCard, ProofSkeleton, type Launch } from "../../components/proof-card";
-import { noLockText } from "../../components/share";
+import { DevAnswer, DevPending, LaunchLine, Lead, NotByLaunch, panelOf, ProofCard, ProofSkeleton, type Launch } from "../../components/proof-card";
+import { askText, noLockText, untilWords } from "../../components/share";
 import { SharePanel } from "../../components/share-panel";
-import { LOCKERS } from "../../components/vault-note";
+import { LOCKERS, vaultOpen } from "../../components/vault-note";
 import { readDev, readProof, readTokenPositions, vaultOrNull, type PositionRow, type Proof } from "../../components/vault-data";
 import { PasteAnother } from "../paste-another";
 
@@ -41,10 +41,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!d.ok) return { title: "Check a token", robots: { index: false } };
   try {
     const { scan, now } = await scanOnce(d.address);
-    const { status, notes } = await proofOnce(scan, now);
+    const { status, notes, judgement } = await proofOnce(scan, now);
     const tag = scan.symbol.value ? `$${scan.symbol.value}` : shortAddress(d.address);
     const title =
-      status.state === "locked" || status.state === "partly_locked" ? `${tag}: ${notes.length ? "at least " : ""}${fmtPercent(status.lockedPercent)} of supply locked ${status.unlocksAt === null ? "for good" : `until ${fmtDate(status.unlocksAt)}`}` : status.state === "not_locked" ? `${tag}: ${status.soon ? `${fmtPercent(status.soon.percent)} opens ${fmtDate(isoOf(status.soon.at))}` : status.note ? "under 1% of supply locked" : "no supply lock found"}` : tag;
+      status.state === "locked" || status.state === "partly_locked" ? `${tag}: ${notes.length ? "at least " : ""}${fmtPercent(status.lockedPercent)} of supply locked ${untilWords(judgement!.nearest, judgement!.parts)}` : status.state === "not_locked" ? `${tag}: ${status.soon ? `${fmtPercent(status.soon.percent)} opens ${fmtDate(isoOf(status.soon.at))}` : status.note ? "under 1% of supply locked" : "no supply lock found"}` : tag;
     const description = `Can the dev dump ${tag}? See the share locked, the unlock date and what opens the lock, read live from X Layer.`;
     return { title, description, openGraph: { title, description, url: `/t/${d.address}`, siteName: "Q-Lock", type: "website" }, twitter: { card: "summary_large_image", title, description } };
   } catch {
@@ -121,7 +121,7 @@ async function Result({ params }: Props) {
   const raw = safeDecode((await params).ca);
   const d = diagnoseAddress(raw);
   let scan: TokenScan | null = null;
-  let read: { proof: Proof; market: Market | null; positions: PositionRow[] } | null = null;
+  let read: { proof: Proof; market: Market | null; positions: { rows: PositionRow[]; sure: boolean } } | null = null;
   let now = 0n;
   let problem: { title: string; text: string; retry: boolean } | null = null;
   if (!d.ok) problem = { title: "That is not an address", text: d.message, retry: false };
@@ -168,13 +168,13 @@ async function Result({ params }: Props) {
       }
       dev={
         <Suspense fallback={noLock ? <DevPending /> : <p className="text-sm leading-5 text-ink-3">Reading the launch wallet</p>}>
-          <Launched read={launch}>{(dev) => (noLock ? <DevAnswer token={token} symbol={name} dev={dev} /> : <LaunchLine dev={dev} lockers={proof.lockers} sure={!proof.notes.length} />)}</Launched>
+          <Launched read={launch}>{(dev) => (noLock ? <DevAnswer token={token} symbol={name} dev={dev} /> : <LaunchLine dev={dev} lockers={proof.lockers} supply={supply} sure={!proof.notes.length} />)}</Launched>
         </Suspense>
       }
       lead={
         noLock && (
           <Suspense fallback={<div className="skeleton col-span-2 h-12" />}>
-            <Launched read={launch}>{(dev) => <Lead dev={dev} ask={askText(tag)} found={found(dev)} url={url} />}</Launched>
+            <Launched read={launch}>{(dev) => <Lead dev={dev} ask={proof.status.state === "not_locked" ? askText(tag, proof.status, vaultOpen()) : ""} found={found(dev)} url={url} />}</Launched>
           </Suspense>
         )
       }
@@ -193,7 +193,7 @@ async function Result({ params }: Props) {
       stranger={
         proof.makers.length > 0 && (
           <Suspense fallback={null}>
-            <Launched read={launch}>{(dev) => <NotByLaunch dev={dev} makers={proof.makers} mixed={(proof.judgement?.percent ?? 0) > proof.quantumPercent} />}</Launched>
+            <Launched read={launch}>{(dev) => <NotByLaunch dev={dev} proof={proof} supply={supply} />}</Launched>
           </Suspense>
         )
       }
