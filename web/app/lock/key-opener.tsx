@@ -1,9 +1,10 @@
 "use client";
 
 import { FileLock, UploadSimple } from "@phosphor-icons/react";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { filePublicKeys, openKeyFile, parseKeyFile } from "@/lib/vault/keyfile";
 import { publicKeys, type PublicKeys, type Seeds } from "@/lib/vault/keys";
+import { useOnLeave } from "./leave";
 import { Err, Label, Missing, PassField } from "./ui";
 
 /** file is what was opened, as it was given. name is null for pasted text, which has none. */
@@ -29,7 +30,7 @@ export function useKeyFile(check: (k: PublicKeys) => void) {
   const [wrong, setError] = useState<string | null>(null);
 
   // the page's state outlives a visit, a passphrase should not
-  useEffect(() => () => setPass(""), []);
+  useOnLeave(() => setPass(""));
 
   const look = (name: string, text: string) => {
     setFile({ name, text });

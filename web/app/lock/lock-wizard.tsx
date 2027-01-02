@@ -30,6 +30,7 @@ import { useWallet, type Wallet } from "../components/wallet-store";
 import { AmountField, PositionPicker, TokenPicker, type PickedPosition, type Unit } from "./asset-step";
 import type { Token } from "./holdings";
 import { useHeldKey } from "./held-key";
+import { useOnLeave } from "./leave";
 import { KeyOpener, type Opened } from "./key-opener";
 import { Err, Label, Missing, PassField, VAULT_SOON } from "./ui";
 import { downloadText, plainError, publicClient, send } from "./wallet";
@@ -137,10 +138,12 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
     return () => {
       clearTimeout(t0);
       clearInterval(t);
-      setPass("");
-      setPass2("");
     };
   }, []);
+  useOnLeave(() => {
+    setPass("");
+    setPass2("");
+  });
 
   // a finished lock is shown once: someone who comes back here wants the next one
   const reset = useEffectEvent(() => {

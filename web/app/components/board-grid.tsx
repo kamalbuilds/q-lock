@@ -130,7 +130,7 @@ function Row({ l, twin }: { l: Line; /** another coin here has the same ticker *
         {l.also && <p className="mt-1 text-xs leading-4 text-ink-2">{l.also}</p>}
       </div>
       <div className="mt-2 grid grid-cols-[1.25fr_1.2fr_1.05fr_0.95fr] gap-x-2 md:contents">
-        <Cell label={l.who[0].toUpperCase() + l.who.slice(1)} right>
+        <Cell label={`${l.who[0].toUpperCase()}${l.who.slice(1)}`.replace(/^(\d+) locking/, "$1")} right>
           <Free l={l} />
         </Cell>
         <Cell label="Opens" right>
