@@ -8,6 +8,7 @@ import { unlockCall } from "@/lib/vault/calls";
 import { NFT_MANAGERS, positionKind, vaultAddress, VaultConfigError } from "@/lib/vault/config";
 import { unlockDigestForLock } from "@/lib/vault/digest";
 import { assertKeysFitLock, wipe, type Seeds } from "@/lib/vault/keys";
+import { readUntil } from "@/lib/rpc";
 import { buildProof } from "@/lib/vault/proof";
 import { signedLock, slhOf, type SignedLock } from "@/lib/vault/onchain";
 import { measureArrival } from "@/lib/vault/measure";
@@ -158,7 +159,7 @@ export function ReleasePanel({ id }: { id: string }) {
       const proof = await buildProof(seeds, digest);
       setStatus("Confirm the release in your wallet. The signature works for 30 minutes.");
       const receipt = await send(wallet, unlockCall({ id: fresh.id, to: recipient, amount, deadline, proof, vault }), "Release");
-      const after = await readLock(publicClient, fresh.id, vault);
+      const after = await readUntil(() => readLock(publicClient, fresh.id, vault), (l) => wasReleased(fresh, l, amount));
       if (!wasReleased(fresh, after, amount)) throw new Error("The vault record did not change as expected. Check the transaction.");
       const at = await publicClient.getBlock({ blockNumber: receipt.blockNumber }).then(
         (b) => Number(b.timestamp),

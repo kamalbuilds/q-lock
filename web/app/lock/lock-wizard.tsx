@@ -12,6 +12,7 @@ import { lockDigest } from "@/lib/vault/digest";
 import { sealKeyFile } from "@/lib/vault/keyfile";
 import { createSeeds, publicKeys, wipe, type PublicKeys } from "@/lib/vault/keys";
 import { measureArrival } from "@/lib/vault/measure";
+import { readUntil } from "@/lib/rpc";
 import { buildProof } from "@/lib/vault/proof";
 import { readLock, readLockFee } from "@/lib/vault/read";
 import { percentOfSupply, plainAmount } from "../components/amount";
@@ -322,7 +323,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       setPhase(3);
       const id = parseEventLogs({ abi: vaultAbi, eventName: "Locked", logs: receipt.logs })[0]?.args.id;
       if (id === undefined) throw new Error("The lock went through but its number could not be read. Check the transaction.");
-      const stored = await readLock(publicClient, id, vault);
+      const stored = await readUntil(() => readLock(publicClient, id, vault));
       if (stored.creator !== wallet.account || stored.unlockTime !== unlockTime || stored.released) throw new Error("The vault record does not match what you asked for. Check the transaction.");
       key.drop();
       const tx = receipt.transactionHash;

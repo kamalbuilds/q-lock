@@ -16,6 +16,19 @@ export function answered<T extends readonly Result[]>(results: T): T {
   return results;
 }
 
+/** Reads again, for about five seconds, until ok: the public RPC can be a block behind the receipt it just gave. Then the last answer, or its error. */
+export async function readUntil<T>(read: () => Promise<T>, ok: (t: T) => boolean = () => true, wait = 1000): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      const t = await read();
+      if (ok(t) || i === 5) return t;
+    } catch (e) {
+      if (i === 5) throw e;
+    }
+    await new Promise((done) => setTimeout(done, wait));
+  }
+}
+
 /** The chain did answer: a call in the batch burned all its gas or returned megabytes, which drops every other call with it. */
 const outOfGas = (r: Result | undefined) => {
   for (let e = r?.error as { code?: number; message?: string; cause?: unknown } | undefined; e; e = e.cause as typeof e) if (e.code === -32003 || /out of gas/i.test(e.message ?? "")) return true;
