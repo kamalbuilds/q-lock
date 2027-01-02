@@ -24,3 +24,9 @@ test("the Telegram link carries the page and the text", () => {
   assert.equal(u.searchParams.get("url"), "https://x.y/t/0x1");
   assert.equal(u.searchParams.get("text"), "IMOK & friends");
 });
+
+test("a permanent lock can be shared without formatting its unlock date", () => {
+  const s = shareText({ ...lock, unlockTime: 2n ** 64n - 1n, permanent: true }, { symbol: "WOKB", decimals: 18, percent: 0 });
+  assert.match(s, /locked in Q-Lock for good\.$/m);
+  assert.match(s, /oklink\.com\/x-layer\/tx\/0xabc/);
+});

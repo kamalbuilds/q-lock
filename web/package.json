@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test test/*.test.ts",
+    "test": "node --test test/*.test.ts app/components/*.test.ts",
     "test:vault": "node --test test/vault/*.test.ts"
   },
   "dependencies": {

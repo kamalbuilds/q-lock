@@ -180,6 +180,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
   );
   const counted = proof.locks.filter((l) => !l.skip);
   const others = proof.locks.filter((l) => l.skip);
+  const total = proof.judgement?.counted ?? 0;
   const ask = `Dev of ${tag}: holders cannot see a lock on your supply. Lock it with Q-Lock so everyone can check.`;
   const post = proof.locks.map((v) => lockText(v, scan, now)).find((t) => t !== null) ?? `${tag} on X Layer: ${head.toLowerCase()}. Checked on Q-Lock.`;
   const row = (v: LockView) => <LockRow key={v.key} v={v} scan={scan} now={now} vault={vault} url={url} price={market?.priceUsd ?? null} />;
@@ -245,7 +246,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
 
             {proof.judgement?.nearest != null && locked && (
               <div className="mt-7">
-                <p className="mb-2 text-sm text-ink-2">{counted.length > 1 ? "First unlock in" : "Unlocks in"}</p>
+                <p className="mb-2 text-sm text-ink-2">{total > 1 ? "First unlock in" : "Unlocks in"}</p>
                 <Countdown until={Number(proof.judgement.nearest)} />
               </div>
             )}
@@ -276,7 +277,8 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
           {counted.length > 0 && (
             <section aria-labelledby="locks">
               <h2 id="locks" className="mt-4 mb-3 text-xl font-bold">
-                {counted.length === 1 ? "The lock" : `${counted.length} locks`}
+                {total === 1 ? "The lock" : `${total} locks`}
+                {total > counted.length && <span className="ml-2 text-sm font-normal text-ink-2">newest {counted.length} listed, all counted above</span>}
               </h2>
               <ul className="panel divide-y divide-line">{counted.map(row)}</ul>
             </section>
@@ -295,7 +297,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
           )}
           {others.length > 0 && (
             <details className="panel group">
-              <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-semibold md:px-5">Locks left out of the total ({others.length})</summary>
+              <summary className="min-h-12 cursor-pointer px-4 py-3 text-sm font-semibold md:px-5">Locks left out of the total ({proof.skipped}){proof.skipped > others.length && `, newest ${others.length} listed`}</summary>
               <ul className="divide-y divide-line border-t border-line">{others.map(row)}</ul>
             </details>
           )}

@@ -42,11 +42,11 @@ export async function readV3Pair(tokenId: bigint): Promise<[Side, Side]> {
   return Promise.all([side(p[2]), side(p[3])]);
 }
 
-/** The wallet's newest Uniswap V3 positions that still hold liquidity. V4 keeps no list per owner, so those are entered by number. */
+/** The wallet's Uniswap V3 positions, newest first, that still hold liquidity. V4 keeps no list per owner, so those are entered by number. */
 export async function readV3Positions(account: Address): Promise<Position[]> {
   const nft = { address: NFT_MANAGERS.uniswapV3, abi: v3Abi } as const;
   const count = await publicClient.readContract({ ...nft, functionName: "balanceOf", args: [account] });
-  const n = Number(count > 30n ? 30n : count);
+  const n = Number(count);
   if (!n) return [];
   const ids = await publicClient.multicall({ allowFailure: false, contracts: Array.from({ length: n }, (_, i) => ({ ...nft, functionName: "tokenOfOwnerByIndex", args: [account, count - 1n - BigInt(i)] }) as const) });
   const infos = await publicClient.multicall({ allowFailure: false, contracts: ids.map((id) => ({ ...nft, functionName: "positions", args: [id] }) as const) });

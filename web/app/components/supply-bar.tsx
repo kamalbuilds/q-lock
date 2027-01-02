@@ -1,6 +1,7 @@
 import { fmtPercent } from "./format";
+import { supplyParts } from "./proof";
 
-/** Total supply as one bar: ice opens with a post-quantum key, steel with a wallet key, hatched is free to move. */
+/** Total supply as one bar: ice opens with a post-quantum key, steel with a wallet key, hatched is not counted as locked. */
 export function SupplyBar({ quantum, wallet, tall = false }: { quantum: number; wallet: number; tall?: boolean }) {
   // a sliver that exists must be visible
   const w = (n: number) => `${n > 0 ? Math.max(n, 1) : 0}%`;
@@ -13,21 +14,18 @@ export function SupplyBar({ quantum, wallet, tall = false }: { quantum: number; 
 }
 
 export function SupplyLegend({ quantum, wallet }: { quantum: number; wallet: number }) {
-  const rows: [string, string, number][] = [
-    ["bg-ice", "Post-quantum key", quantum],
-    ["bg-steel", "Wallet key", wallet],
-    ["free", "Free to move", Math.max(0, 100 - quantum - wallet)],
-  ];
+  const tone = ["bg-ice", "bg-steel", "free"];
   return (
     <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-2">
-      {rows
-        .filter(([, , n]) => n > 0)
-        .map(([c, label, n]) => (
-          <li key={label} className="flex items-center gap-2">
-            <span aria-hidden="true" className={`h-3 w-3 rounded-[3px] ${c}`} />
-            {label} <span className="font-semibold text-ink">{fmtPercent(n)}</span>
-          </li>
-        ))}
+      {supplyParts(quantum, wallet).map(
+        ([label, n], i) =>
+          n > 0 && (
+            <li key={label} className="flex items-center gap-2">
+              <span aria-hidden="true" className={`h-3 w-3 rounded-[3px] ${tone[i]}`} />
+              {label} <span className="font-semibold text-ink">{fmtPercent(n)}</span>
+            </li>
+          ),
+      )}
     </ul>
   );
 }

@@ -1,4 +1,5 @@
 import { getAddress, parseAbi, type Address } from "viem";
+import { inSteps } from "../app/components/proof.ts";
 import { client } from "./scan.ts";
 
 /** PinkLock on X Layer: the locker many launches use today. Its locks open with the lock owner's wallet key. */
@@ -73,22 +74,34 @@ export function readPinkSnapshot(): Promise<PinkSnapshot> {
   return cache.snap;
 }
 
-/** One token's records, newest 200 at most, straight from the contract's own index. */
-export async function readPinkToken(token: Address): Promise<{ block: bigint; records: PinkRecord[] }> {
-  const block = await client.getBlockNumber();
-  const total = await client.readContract({ address: PINKLOCK, abi, functionName: "totalLockCountForToken", args: [token], blockNumber: block });
-  if (total === 0n) return { block, records: [] };
-  const start = total > 200n ? total - 200n : 0n;
-  // both ends are inclusive, and the end is clamped by the contract
-  const records = await client.readContract({ address: PINKLOCK, abi, functionName: "getLocksForToken", args: [token, start, total - 1n], blockNumber: block });
-  return { block, records: [...records] };
+/** Every record for one token, read at one block straight from the contract's own index. */
+export async function readPinkToken(token: Address, c: Pick<typeof client, "getBlockNumber" | "readContract"> = client): Promise<{ block: bigint; records: PinkRecord[] }> {
+  const block = await c.getBlockNumber();
+  const total = await c.readContract({ address: PINKLOCK, abi, functionName: "totalLockCountForToken", args: [token], blockNumber: block });
+  const records: PinkRecord[] = [];
+  const size = 200n;
+  for (let group = 0n; group < total; group += size * 6n) {
+    const starts: bigint[] = [];
+    for (let start = group; start < total && start < group + size * 6n; start += size) starts.push(start);
+    const pages = await Promise.all(
+      starts.map(async (start) => {
+        // both ends are inclusive
+        const end = start + size < total ? start + size - 1n : total - 1n;
+        const page = await c.readContract({ address: PINKLOCK, abi, functionName: "getLocksForToken", args: [token, start, end], blockNumber: block });
+        if (BigInt(page.length) !== end - start + 1n) throw new Error("PinkLock returned an incomplete page of lock records.");
+        return [...page];
+      }),
+    );
+    for (const page of pages) records.push(...page);
+  }
+  return { block, records };
 }
 
 /** A plain lock opens all at once on tgeDate. A vesting lock opens tgeBps then cycleBps every cycle. */
 export type PinkSchedule = { opens: bigint; firstBps: number; everySec: number; eachBps: number; fullBy: bigint } | { opens: bigint; firstBps: 10000; fullBy: bigint };
 
 export function schedule(r: Pick<PinkRecord, "tgeDate" | "tgeBps" | "cycle" | "cycleBps">): PinkSchedule {
-  if (r.cycle === 0n || r.cycleBps === 0n || r.tgeBps >= 10_000n) return { opens: r.tgeDate, firstBps: 10_000, fullBy: r.tgeDate };
+  if (!inSteps(r)) return { opens: r.tgeDate, firstBps: 10_000, fullBy: r.tgeDate };
   const cycles = (10_000n - r.tgeBps + r.cycleBps - 1n) / r.cycleBps;
   return { opens: r.tgeDate, firstBps: Number(r.tgeBps), everySec: Number(r.cycle), eachBps: Number(r.cycleBps), fullBy: r.tgeDate + cycles * r.cycle };
 }

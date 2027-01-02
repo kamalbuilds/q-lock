@@ -8,7 +8,7 @@ import { readMarkets } from "@/lib/market";
 import { readPinkSnapshot, readPinkToken, schedule, type PinkSchedule } from "@/lib/pinklock";
 import { shortAddress } from "./address";
 import { fmtAmount } from "./format";
-import { judge, MIN_PERCENT, skipReason, toStatus, type Judgement, type LockLike, type LockStatus } from "./proof";
+import { inSteps, judge, MIN_PERCENT, pinkLike, skipReason, tally, toStatus, type Judgement, type LockLike, type LockStatus } from "./proof";
 
 export type Locker = "Q-Lock" | "PinkLock";
 
@@ -24,6 +24,7 @@ export type LockView = LockLike & {
 
 type Source = { ok: true; block: bigint; locks: LockView[] } | { ok: false; reason: string; quiet: boolean };
 
+/** locks listed per source: the totals always cover all of them */
 const SHOWN = 12;
 const unreadable = (what: string, e: unknown): Source => {
   console.error(what, e);
@@ -56,8 +57,8 @@ async function qlockSource(token: Address, now: bigint): Promise<Source> {
     const locks = [];
     let offset = 0n;
     let block = 0n;
-    for (let page = 0; page < 10; page++) {
-      const p = await readTokenLocks(client, token, { offset, limit: 100n, vault });
+    for (;;) {
+      const p = await readTokenLocks(client, token, { offset, limit: 1000n, vault });
       locks.push(...p.locks);
       block = p.block;
       if (p.nextOffset === null) break;
@@ -81,7 +82,7 @@ async function qlockSource(token: Address, now: bigint): Promise<Source> {
     const shown = views.slice(0, SHOWN);
     const txs = await Promise.allSettled(shown.map((v) => findLockTx(client, { id: v.pq!.id, lockedAtBlock: v.pq!.at }, vault)));
     shown.forEach((v, i) => (v.tx = txs[i].status === "fulfilled" ? txs[i].value : null));
-    return { ok: true, block, locks: shown };
+    return { ok: true, block, locks: views };
   } catch (e) {
     return unreadable("The Q-Lock vault", e);
   }
@@ -92,12 +93,11 @@ async function pinkSource(token: Address, now: bigint): Promise<Source> {
     const snap = await readPinkToken(token);
     const locks: LockView[] = snap.records
       .map((r) => {
-        const left = r.amount - r.unlockedAmount;
-        const like: LockLike = { amount: left, unlockTime: r.tgeDate, permanent: false, released: left <= 0n, counted: true };
+        const like = pinkLike(r, now);
         return { ...like, key: `p${r.id}`, locker: "PinkLock" as const, skip: skipReason(like, now), tx: null, pink: { id: r.id, owner: r.owner, schedule: schedule(r) } };
       })
       .sort((a, b) => Number(a.skip !== null) - Number(b.skip !== null) || Number(b.pink!.id - a.pink!.id));
-    return { ok: true, block: snap.block, locks: locks.slice(0, SHOWN) };
+    return { ok: true, block: snap.block, locks };
   } catch (e) {
     return unreadable("PinkLock", e);
   }
@@ -108,7 +108,10 @@ export type Proof = {
   judgement: Judgement | null;
   /** share of supply in counted Q-Lock locks: the part a wallet key cannot open */
   quantumPercent: number;
+  /** at most SHOWN from each source */
   locks: LockView[];
+  /** locks left out of the totals, listed or not */
+  skipped: number;
   /** blocks the lock records were read at */
   blocks: { qlock?: bigint; pink?: bigint };
   notes: string[];
@@ -118,13 +121,11 @@ export type Proof = {
 export async function readProof(scan: TokenScan, now: bigint): Promise<Proof> {
   const [q, p] = await Promise.all([qlockSource(scan.address, now), pinkSource(scan.address, now)]);
   const ok = [q, p].filter((s) => s.ok);
-  if (!ok.length) return { status: { state: "unavailable", reason: "Lock records cannot be read right now." }, judgement: null, quantumPercent: 0, locks: [], blocks: {}, notes: [] };
-  const locks = [q, p].flatMap((s) => (s.ok ? s.locks : []));
+  if (!ok.length) return { status: { state: "unavailable", reason: "Lock records cannot be read right now." }, judgement: null, quantumPercent: 0, locks: [], skipped: 0, blocks: {}, notes: [] };
   const supply = BigInt(scan.totalSupply.value?.raw ?? 0);
-  const judgement = judge(locks, supply, now);
+  const t = tally(ok.map((s) => s.locks), supply, now, SHOWN);
   const notes = [q, p].flatMap((s) => (!s.ok && !s.quiet ? [s.reason] : []));
-  const quantumPercent = judge(locks.filter((l) => l.pq), supply, now).percent;
-  return { status: toStatus(judgement), judgement, quantumPercent, locks, blocks: { qlock: q.ok ? q.block : undefined, pink: p.ok ? p.block : undefined }, notes };
+  return { ...t, status: toStatus(t.judgement), blocks: { qlock: q.ok ? q.block : undefined, pink: p.ok ? p.block : undefined }, notes };
 }
 
 const pairAbi = parseAbi([
@@ -209,35 +210,38 @@ async function vaultRows(vault: Address, locks: LockInfo[]): Promise<VaultRow[]>
   });
 }
 
-/** Locked Uniswap positions that still count, newest first, with the two tokens of each pool. */
-async function positionRows(vault: Address, locks: LockInfo[], now: bigint): Promise<PositionRow[]> {
+/** The newest 20 locked Uniswap positions that still count, for one token or for all, with the two tokens of each pool. */
+async function positionRows(vault: Address, locks: LockInfo[], now: bigint, token?: Address): Promise<PositionRow[]> {
   const nfts = locks
     .flatMap((l) => (l.isNFT && POSITION_KIND.has(l.token) && skipReason({ amount: 0n, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted }, now) === null ? [l] : []))
-    .slice(-20)
     .reverse();
   if (!nfts.length) return [];
-  const [pools, txs] = await Promise.all([
-    Promise.allSettled(
-      nfts.map(async (l): Promise<[Address, Address]> => {
-        if (l.token === NFT_MANAGERS.uniswapV3) {
-          const p = await client.readContract({ address: l.token, abi: pairAbi, functionName: "positions", args: [l.tokenId] });
-          return [p[2], p[3]];
-        }
-        const [key] = await client.readContract({ address: l.token, abi: pairAbi, functionName: "getPoolAndPositionInfo", args: [l.tokenId] });
-        return [key.currency0, key.currency1];
-      }),
-    ),
-    Promise.allSettled(nfts.map((l) => findLockTx(client, l, vault))),
-  ]);
-  const tokens = [...new Set(pools.flatMap((p) => (p.status === "fulfilled" ? p.value : [])))];
+  // every position is looked at before the limit when a token is given, so other tokens' newer ones cannot push it out
+  const asked = token ? nfts : nfts.slice(0, 20);
+  const pools = await Promise.allSettled(
+    asked.map(async (l): Promise<[Address, Address]> => {
+      if (l.token === NFT_MANAGERS.uniswapV3) {
+        const p = await client.readContract({ address: l.token, abi: pairAbi, functionName: "positions", args: [l.tokenId] });
+        return [p[2], p[3]];
+      }
+      const [key] = await client.readContract({ address: l.token, abi: pairAbi, functionName: "getPoolAndPositionInfo", args: [l.tokenId] });
+      return [key.currency0, key.currency1];
+    }),
+  );
+  const held = asked
+    .map((lock, i) => ({ lock, pool: pools[i].status === "fulfilled" ? pools[i].value : null }))
+    .filter((r) => !token || r.pool?.includes(token))
+    .slice(0, 20);
+  const txs = await Promise.allSettled(held.map((r) => findLockTx(client, r.lock, vault)));
+  const tokens = [...new Set(held.flatMap((r) => r.pool ?? []))];
   const symbols = await client.multicall({ allowFailure: true, contracts: tokens.map((address) => ({ address, abi: erc20Abi, functionName: "symbol" }) as const) });
   const side = (address: Address): Side => {
     const s = symbols[tokens.indexOf(address)];
     return { address, symbol: /^0x0{40}$/.test(address) ? "OKB" : s?.status === "success" ? s.result : shortAddress(address) };
   };
-  return nfts.map((l, i) => {
-    const [pool, tx] = [pools[i], txs[i]];
-    return { key: `n${l.id}`, id: l.id, kind: POSITION_KIND.get(l.token)!, tokenId: l.tokenId, pair: pool.status === "fulfilled" ? [side(pool.value[0]), side(pool.value[1])] : null, unlockTime: l.unlockTime, permanent: l.permanent, tx: tx.status === "fulfilled" ? tx.value : null };
+  return held.map(({ lock: l, pool }, i) => {
+    const tx = txs[i];
+    return { key: `n${l.id}`, id: l.id, kind: POSITION_KIND.get(l.token)!, tokenId: l.tokenId, pair: pool && [side(pool[0]), side(pool[1])], unlockTime: l.unlockTime, permanent: l.permanent, tx: tx.status === "fulfilled" ? tx.value : null };
   });
 }
 
@@ -246,7 +250,7 @@ export async function readTokenPositions(token: Address, now: bigint): Promise<P
   const vault = vaultOrNull();
   if (!vault) return [];
   try {
-    return (await positionRows(vault, (await vaultLocks(vault)).locks, now)).filter((p) => p.pair?.some((s) => s.address === token));
+    return await positionRows(vault, (await vaultLocks(vault)).locks, now, token);
   } catch (e) {
     console.error("locked positions", e);
     return [];
@@ -275,6 +279,9 @@ async function buildBoard(): Promise<Board> {
   if (snap.status === "rejected") {
     console.error("PinkLock", snap.reason);
     complete = false;
+  } else if (snap.value.failed) {
+    console.error("PinkLock", snap.value.failed, "records did not answer");
+    complete = false;
   }
 
   if (q.status === "fulfilled" && q.value) {
@@ -286,9 +293,8 @@ async function buildBoard(): Promise<Board> {
   }
   if (snap.status === "fulfilled") {
     for (const r of snap.value.records) {
-      const left = r.amount - r.unlockedAmount;
-      const like: LockLike = { amount: left, unlockTime: r.tgeDate, permanent: false, released: left <= 0n, counted: true };
-      if (skipReason(like, now) === null) add(r.token, "PinkLock", like, r.cycle > 0n && r.cycleBps > 0n && r.tgeBps < 10_000n);
+      const like = pinkLike(r, now);
+      if (skipReason(like, now) === null) add(r.token, "PinkLock", like, inSteps(r));
     }
   }
 
@@ -326,9 +332,9 @@ async function buildBoard(): Promise<Board> {
     return [{ row, amount: decimals.status === "success" ? Number(formatUnits(j.locked, decimals.result as number)) : null }];
   });
   ranked.sort((a, b) => b.row.percent - a.row.percent);
-  const shown = ranked.slice(0, 50);
-  const markets = await readMarkets(shown.map((r) => r.row.token));
-  const rows = shown.map(({ row, amount }): BoardRow => {
+  // no cut here: the totals and the liquidity order need every token that counts
+  const markets = await readMarkets(ranked.map((r) => r.row.token));
+  const rows = ranked.map(({ row, amount }): BoardRow => {
     const m = markets.get(row.token);
     return { ...row, value: m?.priceUsd && amount !== null ? m.priceUsd * amount : null, liquidity: m?.liquidityUsd ?? null, change24h: m?.change24h ?? null };
   });

@@ -10,9 +10,12 @@ type Shared = { locker: "Q-Lock" | "PinkLock"; amount: bigint; unlockTime: bigin
 
 /** The proof as a post: token, amount, unlock time, transaction. */
 export function shareText(l: Shared, t: { symbol: string; decimals: number; percent: number }): string {
-  const at = isoOf(l.unlockTime);
-  const when = `${fmtDate(at)} ${at.slice(11, 16)} UTC`;
-  const until = l.permanent ? "for good" : l.steps ? `in steps, first opening ${when}` : `until ${when}`;
+  let until = "for good";
+  if (!l.permanent) {
+    const at = isoOf(l.unlockTime);
+    const when = `${fmtDate(at)} ${at.slice(11, 16)} UTC`;
+    until = l.steps ? `in steps, next opening ${when}` : `until ${when}`;
+  }
   const share = t.percent >= 0.01 ? ` (${fmtPercent(t.percent)} of supply)` : "";
   return [
     `${fmtAmount(l.amount, t.decimals)} $${t.symbol}${share} locked in ${l.locker} ${until}.`,
