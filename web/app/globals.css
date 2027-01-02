@@ -141,7 +141,7 @@ dialog::backdrop { background: rgb(5 6 8 / 0.72); }
 
   /* words above a list, the open one white with a line under it */
   .tabs { display: flex; gap: 24px; overflow-x: auto; scrollbar-width: none; }
-  .tabs button { position: relative; min-width: 44px; min-height: 48px; color: var(--color-ink-3); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color 120ms; }
+  .tabs button { position: relative; flex-shrink: 0; min-width: 44px; min-height: 48px; color: var(--color-ink-3); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color 120ms; }
   .tabs button:hover { color: var(--color-ink); }
   .tabs button:is([aria-selected="true"], [aria-pressed="true"], [aria-current="step"]) { color: var(--color-ink); }
   .tabs button:is([aria-selected="true"], [aria-pressed="true"], [aria-current="step"])::after { content: ""; position: absolute; inset: auto 0 0; height: 2px; background: var(--color-ink); }

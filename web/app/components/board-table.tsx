@@ -154,6 +154,7 @@ export function BoardTable({ rows, hot, readAt }: { rows: BoardRow[]; hot: Board
   // the trades column has one source, and a column of dashes helps nobody
   const trades = shown.some((r) => tradesOf(r.market) !== null);
   const sources = [...new Set(shown.flatMap((r) => (r.market ? [r.market.source] : [])))].join(" and ");
+  const scope = `Locks: Q-Lock and PinkLock${sources && `. Prices: ${sources}`}`;
   const by = sort ?? FIRST[tab];
   const head = (key: SortKey, label: string, cls = "") => {
     const on = by.key === key;
@@ -186,9 +187,7 @@ export function BoardTable({ rows, hot, readAt }: { rows: BoardRow[]; hot: Board
             </button>
           ))}
         </div>
-        <p className="shrink-0 text-xs text-ink-3 max-lg:hidden">
-          Locks: Q-Lock and PinkLock{sources && `. Prices: ${sources}`}
-        </p>
+        <p className="shrink-0 text-xs text-ink-3 max-lg:hidden">{scope}</p>
       </div>
       {shown.length ? (
         <div role="table" aria-label={TABS.find((t) => t.id === tab)!.label}>
@@ -225,6 +224,7 @@ export function BoardTable({ rows, hot, readAt }: { rows: BoardRow[]; hot: Board
           )}
         </div>
       )}
+      {shown.length > 0 && <p className="gut border-b border-line py-3 text-xs text-ink-3 lg:hidden">{scope}</p>}
     </>
   );
 }

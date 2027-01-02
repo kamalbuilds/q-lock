@@ -98,6 +98,7 @@ test("supply in a lock that opens this week is never called free to move", () =>
   assert.equal(j.percent, 0);
   const rest = supplyParts(0, j.percent).at(-1)!;
   assert.equal(rest[1], 100);
+  assert.equal(supplyParts(11.25, 20).at(-1)![1].toFixed(1), "68.7");
   assert.doesNotMatch(rest[0], /free|unlocked|move/i);
 });
 

@@ -88,11 +88,14 @@ export function tally<T extends LockLike & { pq?: unknown }>(sources: T[][], sup
   };
 }
 
-/** The supply bar in words. The last part is not "free": locks about to open are left out of the count but still shut. */
+/** As printed: two decimals under 10%, one from there. */
+const printed = (n: number) => Number(n.toFixed(n < 10 ? 2 : 1));
+
+/** The supply bar in words, adding up to 100 as printed. The last part is not "free": locks about to open are left out of the count but still shut. */
 export const supplyParts = (quantum: number, wallet: number): [string, number][] => [
   ["Post-quantum key", quantum],
   ["Wallet key", wallet],
-  ["Not counted as locked", Math.max(0, 100 - quantum - wallet)],
+  ["Not counted as locked", Math.max(0, 100 - printed(quantum) - printed(wallet))],
 ];
 
 /** The shackle's position for a share of supply. */
