@@ -196,7 +196,7 @@ export function Busiest({ coins }: { coins: Busy[] }) {
   const held = coins.filter((c) => c.percent >= MIN_PERCENT).length;
   const pooled = coins.filter((c) => c.pooled).length;
   return (
-    <section aria-labelledby="busy" className="mb-6 md:mb-8">
+    <section aria-labelledby="busy" className="mb-6">
       <div className="grid grid-cols-2 gap-x-4 gap-y-2 md:flex md:gap-x-16">
         <h2 id="busy">
           <span className={BIG}>
