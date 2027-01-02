@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   const locked = new Map(board.rows.map((r) => [r.token, r]));
   // one source for the order wherever it answered: two count a pool differently
   const depth = new Map(traded?.map((t) => [t.address, t.liquidityUsd]));
-  const soon = new Map(board.soon.map((s) => [s.token, `${fmtPercent(s.soon.percent)} on ${s.soon.on} opens ${fmtDate(isoOf(s.soon.at))}`]));
+  const soon = new Map(board.soon.map((s) => [s.token, `${fmtPercent(s.soon.percent)} ${s.soon.on === "PinkLock" ? "on" : "in"} ${s.soon.on} opens ${fmtDate(isoOf(s.soon.at))}`]));
   const own = board.rows
     .filter((r) => r.symbol?.toLowerCase().includes(needle) || r.name?.toLowerCase().includes(needle))
     .map((r) => ({ address: r.token, symbol: r.symbol ?? "", name: r.name ?? "", liquidityUsd: depth.get(r.token) ?? r.market?.liquidityUsd ?? null, lockedPercent: r.percent, lock: where(r) }));

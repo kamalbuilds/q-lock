@@ -30,12 +30,14 @@ const whoOpens = (l: Pick<Shared, "locker" | "permanent">) =>
 export const positionText = (p: { what: string; unlockTime: bigint; permanent: boolean; tx: string | null }) =>
   [`${p.what} locked in Q-Lock ${p.permanent ? "for good" : `until ${dateTime(p.unlockTime)}`}.`, whoOpens({ locker: "Q-Lock", permanent: p.permanent }), p.tx && `Tx: ${txUrl(p.tx)}`, TAGS].filter(Boolean).join("\n");
 
+const place = (on: string) => `${on === "PinkLock" ? "on" : "in"} ${on}`;
+
 /** A pool's locked share. nearest is null when it never opens, several when parts of it open on different days. */
 export type PoolShare = { pair: readonly [{ symbol: string }, { symbol: string }]; percent: number; nearest: bigint | null; several: boolean; on: string };
 export const poolLine = (p: PoolShare) =>
-  `${fmtPercent(p.percent)} of the ${p.pair.map((s) => s.symbol.slice(0, 14)).join("/")} pool is locked ${p.on === "PinkLock" ? "on" : "in"} ${p.on} ${p.nearest === null ? "for good" : `until ${fmtDate(isoOf(p.nearest))}${p.several ? " at the earliest" : ""}`}.`;
+  `${fmtPercent(p.percent)} of the ${p.pair.map((s) => s.symbol.slice(0, 14)).join("/")} pool is locked ${place(p.on)} ${p.nearest === null ? "for good" : `until ${fmtDate(isoOf(p.nearest))}${p.several ? " at the earliest" : ""}`}.`;
 
-export const soonLine = (s: Soon) => `${fmtPercent(s.percent)} of supply on ${s.on} opens ${fmtDate(isoOf(s.at))}, too soon to count.`;
+export const soonLine = (s: Soon) => `${fmtPercent(s.percent)} of supply ${place(s.on)} opens ${fmtDate(isoOf(s.at))}, too soon to count.`;
 
 /** What a coin without a counted lock is called, on its page, its card and its posts. */
 export const noLockTitle = (s: LockStatus & { state: "not_locked" }) => (s.soon ? `Lock opens ${fmtDate(isoOf(s.soon.at))}` : s.note ? "Under 1% locked" : "No supply lock found");

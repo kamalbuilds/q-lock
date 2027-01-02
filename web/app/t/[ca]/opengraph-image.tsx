@@ -3,7 +3,7 @@ import { ScanError, scanToken } from "@/lib/scan";
 import { diagnoseAddress, shortAddress } from "../../components/address";
 import { fmtDate, fmtPercent } from "../../components/format";
 import { type Figure, INK, logoData, MUTED, OG, OgBar, OgClaim, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
-import { isLoose, isoOf, kindOf, lockingWallets, lookedFor, nowSec } from "../../components/proof";
+import { isLoose, isoOf, kindOf, lockingWallets, lookedFor, nowSec, soonLook } from "../../components/proof";
 import { noLockTitle, poolLine, soonLine } from "../../components/share";
 import { LOOSE, TONE } from "../../components/token-icon";
 import { after, byLaunch, readDev, readProof } from "../../components/vault-data";
@@ -59,8 +59,7 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
     return ogImage(
       <OgProof
         {...coin}
-        kind="none"
-        state="not_locked"
+        {...soonLook(status.soon)}
         beside={
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ display: "flex", fontSize: sells ? 64 : 84, fontWeight: 800, letterSpacing: sells ? -2 : -3, lineHeight: 1.1 }}>{noLockTitle(status)}</div>

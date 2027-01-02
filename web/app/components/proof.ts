@@ -139,6 +139,9 @@ export const stateOf = (percent: number): Judgement["state"] => (percent >= FULL
 /** Which key guards most of what is locked. */
 export const kindOf = (percent: number, quantum: number): "quantum" | "wallet" | "none" => (percent < MIN_PERCENT ? "none" : quantum * 2 >= percent ? "quantum" : "wallet");
 
+/** The padlock of a coin whose lock opens within days: still shut, and in the colour of the key that opens it. */
+export const soonLook = (s: Soon | undefined) => (s ? { kind: s.on === "Q-Lock" ? ("quantum" as const) : ("wallet" as const), state: "locked" as const } : { kind: "none" as const, state: "not_locked" as const });
+
 /** The last second a Date can hold. PinkLock takes any number as a date, and a date past this one would throw. */
 const LAST_SEC = 8_640_000_000_000;
 export const isoOf = (sec: bigint) => new Date(Math.min(Number(sec), LAST_SEC) * 1000).toISOString();

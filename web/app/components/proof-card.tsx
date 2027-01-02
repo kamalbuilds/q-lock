@@ -12,7 +12,7 @@ import { TimeLeft } from "./countdown";
 import { fmtAmount, fmtDate, fmtLeft, fmtPercent, fmtTime, fmtUsd, NONE } from "./format";
 import { KeyCompare } from "./key-compare";
 import { bytesOf } from "./key-plate";
-import { isLoose, isoOf, kindOf, launchLocked, lockingWallets, lookedFor, percentOf } from "./proof";
+import { isLoose, isoOf, kindOf, launchLocked, lockingWallets, lookedFor, percentOf, soonLook, type LockState } from "./proof";
 import { mixedText, noLockTitle, postUrl, shareText, soonLine } from "./share";
 import { ShareButton } from "./share-button";
 import { SharePanel } from "./share-panel";
@@ -334,7 +334,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
   const supply = BigInt(scan.totalSupply.value?.raw ?? 0);
   const percent = proof.judgement?.percent ?? 0;
   const quantum = proof.quantumPercent;
-  const kind: LockKind = status.state === "unavailable" ? "unknown" : kindOf(percent, quantum);
+  const { kind, state }: { kind: LockKind; state: LockState } = status.state === "not_locked" ? soonLook(status.soon) : { kind: status.state === "unavailable" ? "unknown" : kindOf(percent, quantum), state: status.state };
   const locked = status.state === "locked" || status.state === "partly_locked";
   const noLock = status.state === "not_locked";
   const hasQuantum = quantum > 0;
@@ -385,10 +385,10 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
         <div className="grid grid-cols-[auto_minmax(0,1fr)] content-start items-center gap-x-4 md:gap-x-8">
           <div className="md:row-span-2 md:self-start">
             <span className="md:hidden">
-              <LockedToken address={address} symbol={symbol} kind={kind} state={status.state} size={64} parts={parts} />
+              <LockedToken address={address} symbol={symbol} kind={kind} state={state} size={64} parts={parts} />
             </span>
             <span className="max-md:hidden">
-              <LockedToken address={address} symbol={symbol} kind={kind} state={status.state} size={152} parts={parts} />
+              <LockedToken address={address} symbol={symbol} kind={kind} state={state} size={152} parts={parts} />
             </span>
           </div>
           <div className="min-w-0 md:self-end">
