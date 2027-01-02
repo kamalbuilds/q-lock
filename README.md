@@ -18,13 +18,13 @@ On an ordinary locker the answer to the second question is a wallet key. Whoever
 2. **Prove.** Every token gets a public page with the amount, the share of supply, the unlock date and what opens the lock. It comes with an image made for sharing.
 3. **Release.** After the date, the tokens move only with an ML-DSA-65 signature from that key file. The wallet that made the lock cannot release them by itself.
 
-The leaderboard also reads PinkLock, so traders see locks from both in one ranking, each labelled with what opens it.
+The leaderboard also reads PinkLock, so traders see current locks from both in one ranking, each labelled with what opens it.
 
 ## Why it is hard to copy
 
 - **The signature check is the lock.** `unlock` has no owner test. It asks X Layer's ML-DSA-65 precompile whether the key file signed this exact release, and moves tokens only on a yes. This is a different release path, not a badge on a wallet-key one.
 - **The whole path is built.** Key creation, an encrypted key file that is reopened before any token moves, in-browser signing for two post-quantum schemes, and release from any wallet.
-- **Every lock is comparable.** Q-Lock and PinkLock locks sit in one ranking, each labelled with what opens it, so the difference shows at the moment a buyer looks.
+- **Locks are comparable.** Q-Lock and PinkLock locks holding at least 1% of supply, and not yet due, sit in one ranking, each labelled with what opens it, so the difference shows at the moment a buyer looks.
 
 ## How it fits together
 
