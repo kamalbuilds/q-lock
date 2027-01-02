@@ -80,9 +80,12 @@ export function judge(locks: LockLike[], supply: bigint, now: bigint): Judgement
   const live = locks.filter((l) => skipReason(l, now) === null);
   const locked = live.reduce((a, l) => a + l.amount, 0n);
   const percent = percentOf(locked, supply);
-  const dated = live.filter((l) => !l.permanent).map((l) => l.unlockTime);
+  // a lock that prints as 0.00% of supply sets no date: anyone can add one beside the lock people came to read about
+  const seen = live.filter((l) => l.amount * 10_000n >= supply);
+  const dates = seen.length ? seen : live;
+  const dated = dates.filter((l) => !l.permanent).map((l) => l.unlockTime);
   const nearest = dated.length ? dated.reduce((a, b) => (b < a ? b : a)) : null;
-  return { state: stateOf(percent), percent, locked, nearest, parts: live.some((l) => l.steps) || new Set(live.map((l) => (l.permanent ? null : l.unlockTime))).size > 1, counted: live.length };
+  return { state: stateOf(percent), percent, locked, nearest, parts: dates.some((l) => l.steps) || new Set(dates.map((l) => (l.permanent ? null : l.unlockTime))).size > 1, counted: live.length };
 }
 
 type PinkTerms = Pick<PinkRecord, "amount" | "unlockedAmount" | "tgeDate" | "tgeBps" | "cycle" | "cycleBps">;

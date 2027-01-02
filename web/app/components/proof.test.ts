@@ -192,3 +192,10 @@ test("one lock that opens in steps is in parts, like several locks on several da
   assert.equal(judge([lock(), lock()], SUPPLY, NOW).parts, false, "two locks on one day open at once");
   assert.equal(judge([lock(), lock({ permanent: true })], SUPPLY, NOW).parts, true);
 });
+
+test("a unit somebody else locked sets no date for the coin", () => {
+  const supply = 10n ** 27n, big = lock({ amount: supply / 10n, unlockTime: NOW + 90n * DAY });
+  const j = judge([big, lock({ amount: 1n })], supply, NOW);
+  assert.deepEqual([j.nearest, j.parts, j.counted], [NOW + 90n * DAY, false, 2]);
+  assert.equal(judge([lock({ amount: 1n })], supply, NOW).nearest, NOW + 30n * DAY, "alone it is all there is to say");
+});
