@@ -190,8 +190,8 @@ export function ReleasePanel({ id }: { id: string }) {
         </div>
   );
   return (
-    <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_400px]">
-      <section aria-labelledby="lock-title" className="min-w-0">
+    <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-[auto_1fr]">
+      <section aria-labelledby="lock-title" className="min-w-0 lg:col-start-1">
         <div className="flex items-center gap-5 md:gap-8">
           <span className="md:hidden">
             <LockedToken address={lock.isNFT ? (pair?.[0].address ?? null) : lock.token} symbol={meta?.symbol ?? pair?.[0].symbol} kind="quantum" state={lock.released || canOpen ? "not_locked" : "locked"} size={84} />
@@ -213,44 +213,9 @@ export function ReleasePanel({ id }: { id: string }) {
             <Countdown until={Number(lock.unlockTime)} />
           </div>
         )}
-        <section aria-labelledby="key" className="mt-8 rounded-panel bg-ice-panel p-4 md:p-6">
-          <h2 id="key" className="text-xl font-bold text-ice">
-            {lock.released ? "The key that opened it" : lock.permanent ? "Not even this key opens it" : "Only this key opens it"}
-          </h2>
-          {origin?.key && <KeyPlate hex={origin.key} tone="quantum" label="The lock's ML-DSA-65 public key, 1,952 bytes drawn as 1,952 cells" className="mt-4" />}
-          <p className="mt-3 flex items-center gap-1 text-xs text-ink-3">
-            Fingerprint <span className="min-w-0 truncate font-mono text-ink-2">{lock.mlDsaPkHash}</span> <CopyButton text={lock.mlDsaPkHash} what="Key fingerprint" />
-          </p>
-        </section>
-        <dl className="mt-6 divide-y divide-line border-y border-line">
-          {(
-            [
-              [lock.isNFT ? `Position ${lock.tokenId}` : "Token", <AddressOut key="t" a={lock.token} />],
-              ["Locked by", <AddressOut key="c" a={lock.creator} />],
-              ["Signatures needed", lock.dual ? "ML-DSA-65 and SLH-DSA" : "ML-DSA-65"],
-              ...(origin
-                ? [
-                    [
-                      "Made in",
-                      <a key="x" className="link hit font-mono text-xs" href={txUrl(origin.tx)} target="_blank" rel="noopener noreferrer">
-                        {shortAddress(origin.tx)}
-                        <span className="sr-only"> (the transaction, opens in a new tab)</span>
-                      </a>,
-                    ] as const,
-                  ]
-                : []),
-            ] as const
-          ).map(([k, v]) => (
-            <div key={k} className="flex min-h-12 items-center justify-between gap-4">
-              <dt className="text-ink-3">{k}</dt>
-              <dd>{v}</dd>
-            </div>
-          ))}
-        </dl>
-        {(canOpen || result) && actions}
       </section>
 
-      <aside aria-label="Release" className={`min-w-0 rounded-panel bg-panel lg:sticky lg:top-24 lg:self-start ${canOpen || result ? "max-lg:order-first" : ""}`}>
+      <aside aria-label="Release" className="min-w-0 rounded-panel bg-panel lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
       {result ? (
         <section className="p-4 md:p-6" role="status">
           <h2 className="flex items-center gap-2 text-base font-semibold">
@@ -337,6 +302,44 @@ export function ReleasePanel({ id }: { id: string }) {
         </div>
       )}
       </aside>
+
+      <div className="min-w-0 lg:col-start-1">
+        <section aria-labelledby="key" className="rounded-panel bg-ice-panel p-4 md:p-6">
+          <h2 id="key" className="text-xl font-bold text-ice">
+            {lock.released ? "The key that opened it" : lock.permanent ? "Not even this key opens it" : "Only this key opens it"}
+          </h2>
+          {origin?.key && <KeyPlate hex={origin.key} tone="quantum" label="The lock's ML-DSA-65 public key, 1,952 bytes drawn as 1,952 cells" className="mt-4" />}
+          <p className="mt-3 flex items-center gap-1 text-xs text-ink-3">
+            Fingerprint <span className="min-w-0 truncate font-mono text-ink-2">{lock.mlDsaPkHash}</span> <CopyButton text={lock.mlDsaPkHash} what="Key fingerprint" />
+          </p>
+        </section>
+        <dl className="mt-6 divide-y divide-line border-y border-line">
+          {(
+            [
+              [lock.isNFT ? `Position ${lock.tokenId}` : "Token", <AddressOut key="t" a={lock.token} />],
+              ["Locked by", <AddressOut key="c" a={lock.creator} />],
+              ["Signatures needed", lock.dual ? "ML-DSA-65 and SLH-DSA" : "ML-DSA-65"],
+              ...(origin
+                ? [
+                    [
+                      "Made in",
+                      <a key="x" className="link hit font-mono text-xs" href={txUrl(origin.tx)} target="_blank" rel="noopener noreferrer">
+                        {shortAddress(origin.tx)}
+                        <span className="sr-only"> (the transaction, opens in a new tab)</span>
+                      </a>,
+                    ] as const,
+                  ]
+                : []),
+            ] as const
+          ).map(([k, v]) => (
+            <div key={k} className="flex min-h-12 items-center justify-between gap-4">
+              <dt className="text-ink-3">{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {(canOpen || result) && actions}
+      </div>
     </div>
   );
 }

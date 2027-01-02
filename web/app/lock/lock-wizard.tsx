@@ -509,7 +509,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
         </section>
       </div>
 
-      <aside aria-label="Your lock" className={`min-w-0 lg:sticky lg:top-24 lg:self-start ${at === 2 ? "max-lg:order-first" : ""}`}>
+      <aside aria-label="Your lock" className="min-w-0 lg:sticky lg:top-24 lg:self-start">
         <h2 className="mb-3 font-semibold">How it will look on the board</h2>
         <div className="rounded-panel bg-ice-panel p-5">
           <div className="flex items-center gap-5">

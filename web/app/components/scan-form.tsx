@@ -122,7 +122,7 @@ export function ScanForm() {
           aria-controls={`${id}-list`}
           aria-autocomplete="list"
           aria-activedescendant={list && active >= 0 ? `${id}-${active}` : undefined}
-          placeholder="Ticker or address"
+          placeholder="Ticker or 0x..."
           autoComplete="off"
           autoCapitalize="off"
           autoCorrect="off"
