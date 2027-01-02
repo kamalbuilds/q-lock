@@ -1,7 +1,7 @@
 import { searchTokens } from "../../../lib/market.ts";
 import { readBoard } from "../../components/vault-data";
 
-/** Tokens by ticker or name: everything on the board first, then what trades on X Layer. */
+/** Tokens by ticker or name: an exact ticker first, then the board, then what trades on X Layer. */
 export async function GET(req: Request) {
   const q = (new URL(req.url).searchParams.get("q") ?? "").trim().slice(0, 40);
   if (!q) return Response.json({ tokens: [] });
@@ -13,5 +13,7 @@ export async function GET(req: Request) {
     .map((r) => ({ address: r.token, symbol: r.symbol ?? "", name: r.name ?? "", liquidityUsd: r.market?.liquidityUsd ?? null, lockedPercent: r.percent }));
   const seen = new Set(own.map((t) => t.address));
   const rest = traded.filter((t) => !seen.has(t.address)).map((t) => ({ address: t.address, symbol: t.symbol, name: t.name, liquidityUsd: t.liquidityUsd, lockedPercent: locked.get(t.address)?.percent ?? null }));
-  return Response.json({ tokens: [...own, ...rest].slice(0, 8) }, { headers: { "cache-control": "public, max-age=30, s-maxage=60" } });
+  // Enter opens the first result, so the coin whose ticker was typed in full comes before ones that only contain it
+  const exact = (t: { symbol: string }) => Number(t.symbol.toLowerCase() === needle);
+  return Response.json({ tokens: [...own, ...rest].sort((a, b) => exact(b) - exact(a)).slice(0, 8) }, { headers: { "cache-control": "public, max-age=30, s-maxage=60" } });
 }
