@@ -1,10 +1,10 @@
 # Q-Lock
 
-**Lock a token so that only a post-quantum key can ever release it, and let anyone check the lock in seconds.**
+**An anti-rug lock for memecoins on X Layer: the creator's wallet alone can never open it, and anyone can check it in seconds.**
 
 Live app: https://qlock-xlayer.vercel.app
 
-![Leaderboard of locked supply on X Layer](docs/img/leaderboard.png)
+![Proof page for a token with 20% of supply locked](docs/img/proof.png)
 
 ## The problem
 
@@ -14,13 +14,17 @@ On an ordinary locker the answer to the second question is a wallet key. Whoever
 
 ## What Q-Lock does
 
-1. **Lock.** Pick an ERC-20 amount or a Uniswap V3 or V4 position, choose a date, and create a post-quantum key file in the browser.
+1. **Lock.** Pick an ERC-20 amount or a Uniswap V3 or V4 position, from any launchpad, choose a date, and create a post-quantum key file in the browser.
 2. **Prove.** Every token gets a public page with the amount, the share of supply, the unlock date and what opens the lock. It comes with an image made for sharing.
 3. **Release.** After the date, the tokens move only with an ML-DSA-65 signature from that key file. The wallet that made the lock cannot release them by itself.
 
-The leaderboard also reads PinkLock, so traders see locks from both in one ranking, each labelled with what opens it.
+The leaderboard also reads PinkLock, so traders see current locks from both in one ranking, each labelled with what opens it.
 
-![Proof page for a token with 20% of supply locked](docs/img/proof.png)
+## Why it is hard to copy
+
+- **The signature check is the lock.** `unlock` has no owner test. It asks X Layer's ML-DSA-65 precompile whether the key file signed this exact release, and moves tokens only on a yes. This is a different release path, not a badge on a wallet-key one.
+- **The whole path is built.** Key creation, an encrypted key file that is reopened before any token moves, in-browser signing for two post-quantum schemes, and release from any wallet.
+- **Locks are comparable.** Q-Lock and PinkLock locks holding at least 1% of supply, and not yet due, sit in one ranking, each labelled with what opens it, so the difference shows at the moment a buyer looks.
 
 ## How it fits together
 
@@ -114,6 +118,6 @@ npm run dev
 | `scripts/` | Precompile check, deployment, mainnet run, PinkLock survey |
 | `web/lib/vault/` | Keys, key file, signing and vault reads in the browser |
 | `web/app/` | Leaderboard, proof page, lock wizard, release page |
-| `DEPLOYMENTS.md` | Addresses, transactions and the OKX DEX fee findings |
+| `DEPLOYMENTS.md` | Network, addresses, transactions and precompile checks |
 
 Built with [okx/xlayer-sdk](https://github.com/okx/xlayer-sdk), OpenZeppelin, Foundry, viem and Next.js.
