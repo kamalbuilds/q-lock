@@ -20,7 +20,7 @@ export const isLiquidity = (p: Position | null, token?: Address): p is Position 
 
 const int24 = (n: bigint) => Number(BigInt.asIntN(24, n));
 
-/** What liquidity between two ticks is worth in each token at this price. Doubles are exact to about fifteen digits, far more than is shown. */
+/** What liquidity between two ticks is worth in each token at this price. Worked out in doubles: near the edge of the range that costs some digits, and still leaves more than are shown. */
 export function amountsOf(liquidity: bigint, sqrtPriceX96: bigint, tickLower: number, tickUpper: number): [bigint, bigint] {
   const [lo, hi] = [1.0001 ** (tickLower / 2), 1.0001 ** (tickUpper / 2)];
   const at = Math.min(Math.max(Number(sqrtPriceX96) / 2 ** 96, lo), hi);

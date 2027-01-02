@@ -45,7 +45,8 @@ test("the amounts are what Uniswap itself would pay out", async () => {
     const [p] = await readPositions(then, [{ manager: V3, tokenId }]);
     p!.pair.forEach((s, k) => {
       const off = s.amount! > result[k] ? s.amount! - result[k] : result[k] - s.amount!;
-      assert.ok(off * 1_000_000_000n <= result[k] + 2_000_000_000n, `position ${tokenId} side ${k}: ${s.amount} against ${result[k]}`);
+      // one part in a million: the page shows four digits
+      assert.ok(off * 1_000_000n <= result[k] + 2_000_000n, `position ${tokenId} side ${k}: ${s.amount} against ${result[k]}`);
     });
     seen++;
   }
