@@ -170,6 +170,8 @@ export type BoardRow = {
   percent: number;
   /** the part of percent that only a post-quantum key opens */
   quantum: number;
+  /** when that part first opens, null when it never does */
+  quantumNearest: bigint | null;
   lockers: Locker[];
   /** earliest opening, null when every counted lock is permanent */
   nearest: bigint | null;
@@ -353,13 +355,15 @@ async function buildBoard(): Promise<Board> {
     const c = byToken.get(token)!;
     const total = supply.result as bigint;
     const j = judge(c.locks, total, now);
+    const pq = judge(c.locks.filter((l) => l.locker === "Q-Lock"), total, now);
     drafts.set(token, {
       row: {
         token,
         name: name.status === "success" ? (name.result as string) : null,
         symbol: symbol.status === "success" ? (symbol.result as string) : null,
         percent: j.percent,
-        quantum: judge(c.locks.filter((l) => l.locker === "Q-Lock"), total, now).percent,
+        quantum: pq.percent,
+        quantumNearest: pq.nearest,
         lockers: [...new Set(c.locks.map((l) => l.locker))],
         nearest: j.nearest,
         locks: j.counted,

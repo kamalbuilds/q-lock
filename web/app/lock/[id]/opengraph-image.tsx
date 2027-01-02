@@ -29,9 +29,11 @@ export default async function Image({ params }: { params: Promise<{ id: string }
     lock.isNFT ? null : read(client.readContract({ address: lock.token, abi: erc20Abi, functionName: "totalSupply" })),
   ]);
   const name = lock.isNFT ? (positionKind(lock.token) ?? "NFT") : (symbol ?? shortAddress(lock.token));
-  const head = lock.isNFT ? `#${lock.tokenId}` : decimals === null ? "Locked" : fmtAmount(lock.amount, decimals);
-  const percent = supply ? percentOf(lock.isNFT ? 0n : lock.amount, supply) : 0;
-  const share = percent >= 0.01 ? `locked, ${fmtPercent(percent)} of supply` : "locked";
+    const percent = supply ? percentOf(lock.isNFT ? 0n : lock.amount, supply) : 0;
+  const amount = lock.isNFT || decimals === null ? null : fmtAmount(lock.amount, decimals);
+  // the share is what a holder asks about; the amount stands in for it when it rounds to nothing
+  const head = lock.isNFT ? `#${lock.tokenId}` : percent >= 0.01 ? fmtPercent(percent) : (amount ?? "Locked");
+  const share = percent >= 0.01 && amount ? `locked, ${amount}` : "locked";
   return ogImage(
     <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: 32 }}>
       <div style={{ display: "flex", width: "100%", alignItems: "center", gap: 56 }}>
@@ -45,7 +47,8 @@ export default async function Image({ params }: { params: Promise<{ id: string }
           <OgFacts
             facts={[
               ["Opens", lock.released ? "Done" : lock.permanent ? "Never" : fmtDate(isoOf(lock.unlockTime))],
-              ["Opens with", lock.permanent ? "Nothing" : "Post-quantum key only"],
+              ["Opens with", lock.permanent ? "Nothing" : "Post-quantum key"],
+              ["Contract", shortAddress(lock.token)],
             ]}
           />
         </div>

@@ -42,7 +42,7 @@ function Lead({ board }: { board: BoardData }) {
         </span>
         <div className="min-w-0">
           <h3 className="text-xl leading-6 font-bold text-ice md:text-[32px] md:leading-9 md:tracking-[-0.02em]">{!open ? "Lock yours with a post-quantum key" : live ? "The first post-quantum spot is open" : "Be the first post-quantum lock"}</h3>
-          <p className="mt-2 text-ink-2 md:text-base md:leading-6">Steal the dev&apos;s wallet and an ordinary lock is yours on the day it opens. A Q-Lock needs a second key, of a kind made to withstand quantum computers.</p>
+          <p className="mt-2 text-ink-2 md:text-base md:leading-6">Steal the dev&apos;s wallet and an ordinary lock is yours on the day it opens. A Q-Lock opens only with the dev&apos;s key file, and that kind of key is made to withstand quantum computers.</p>
         </div>
       </div>
       <div className="my-auto grid gap-4 py-6 max-md:hidden">
@@ -201,11 +201,11 @@ export function BoardSkeleton() {
       <div className="mb-4 flex h-11 items-center">
         <div className="skeleton h-5 w-48" />
       </div>
-      <div className="grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4">
-        <div className="skeleton col-span-2 min-h-96 !rounded-panel lg:row-span-2" />
-        <div className="skeleton col-span-2 h-60 !rounded-panel" />
+      <div className="grid gap-2 md:grid-cols-2 md:gap-3 lg:grid-cols-4">
+        <div className="skeleton min-h-44 !rounded-panel md:col-span-2 md:min-h-96 lg:row-span-2" />
+        <div className="skeleton h-22 md:col-span-2 md:h-60 !rounded-panel" />
         {[0, 1].map((i) => (
-          <div key={i} className="skeleton h-60 !rounded-panel" />
+          <div key={i} className="skeleton h-22 !rounded-panel md:h-60" />
         ))}
       </div>
     </div>

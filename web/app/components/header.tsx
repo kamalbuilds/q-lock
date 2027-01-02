@@ -36,7 +36,7 @@ async function ReadAt() {
   return (
     <span className="flex items-center gap-2">
       <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${complete ? "bg-up" : "bg-warn"}`} />
-      {block === null ? "Lock records did not answer" : `X Layer, block ${block.toLocaleString("en-US")}`}
+      {block === null ? "Lock records did not answer" : `Board read at block ${block.toLocaleString("en-US")}`}
     </span>
   );
 }

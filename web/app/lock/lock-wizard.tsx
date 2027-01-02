@@ -539,7 +539,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
               <span className="font-semibold text-ice">{preset === "permanent" ? "Nothing opens it" : "Your key"}</span>
               <span className="text-ink-2">{verified ? "Saved and tested" : keys ? "Not tested yet" : "Not made yet"}</span>
             </p>
-            {keys ? <KeyPlate hex={keys.mlDsa} tone="quantum" label="Your ML-DSA-65 public key, 1,952 bytes drawn as 1,952 cells" className="fade" /> : <div aria-hidden="true" className="free aspect-[92/22] rounded-chip" />}
+            {keys ? <KeyPlate hex={keys.mlDsa} tone="quantum" label="Your ML-DSA-65 public key, 1,952 bytes drawn as 1,952 cells" className="fade" /> : <p className="grid aspect-[92/22] place-items-center rounded-control border border-dashed border-line-strong text-sm text-ink-3">You make it in step 2</p>}
           </div>
         </div>
       </aside>

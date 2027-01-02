@@ -41,9 +41,9 @@ Buy is the one green button, and only on a proof page. On the board it is neutra
 ## Layout
 
 - Header 56px, sticky: mark, tabs, search with `/`, wallet. Status bar 32px from 1024px: block the board was read at, price sources.
-- Board: four columns of padlock tiles, two on phones. The first tile is the argument and takes two columns and two rows. On phones it is a title, one sentence and the button. Beside it sit the post-quantum locks once there are any, and the wallet-key ranking until then. Every tile answers the page's two questions: the dev, until when, and a hacker with the dev's wallet.
+- Board: four columns of padlock tiles on a desktop, one padlock per row on phones. The first tile is the argument and takes two columns and two rows. On phones it is a title, one sentence and the button. Beside it sit the post-quantum locks once there are any, and the wallet-key ranking until then. Every tile answers the page's two questions, and only for the share it shows: what the dev cannot sell and until when, and what a hacker would need.
 - Order: strictly by share inside each group. Post-quantum locks, then wallet-key locks, then coins with under $1,000 to trade against, unranked. What is left of the last row says what it means when a coin is missing.
-- Proof page: padlock, share, one sentence, supply bar, countdown, then the key. Share image, Buy and facts in a 368px rail.
+- Proof page: padlock, share, one sentence, supply bar, countdown, then the chain's own answer about the signature, then the key. Share image, Buy and facts in a 368px rail.
 - Wizard: amount and date, key, lock. The rail shows the tile the lock will become. The lock button is off until the saved key has been opened again.
 - Release page: what the lock holds, then the form, then the key. On a desktop the form is a 400px rail.
 

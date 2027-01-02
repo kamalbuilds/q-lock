@@ -3,6 +3,7 @@ import { groups } from "./components/arrange";
 import { fmtPercent } from "./components/format";
 import { logoData, MUTED, OG, OgLock, ogImage, SITE } from "./components/og";
 import { kindOf, stateOf } from "./components/proof";
+import { TONE } from "./components/token-icon";
 import { readBoard } from "./components/vault-data";
 
 export const alt = "Q-Lock: can the dev dump?";
@@ -17,7 +18,8 @@ export default async function Image() {
   return ogImage(
     <div style={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "space-between" }}>
       <div style={{ display: "flex", flexDirection: "column", width: 600 }}>
-        <div style={{ display: "flex", fontSize: 128, fontWeight: 800, letterSpacing: -5, lineHeight: 1 }}>Can the dev dump?</div>
+        <div style={{ display: "flex", fontSize: 96, fontWeight: 800, letterSpacing: -4, lineHeight: 1.05 }}>Can the dev dump?</div>
+        <div style={{ display: "flex", fontSize: 96, fontWeight: 800, letterSpacing: -4, lineHeight: 1.05, color: TONE.quantum }}>Can a hacker?</div>
         <div style={{ display: "flex", fontSize: 32, color: MUTED, marginTop: 24, lineHeight: 1.35 }}>Who locked how much on X Layer, until when, and who holds the key.</div>
       </div>
       <div style={{ display: "flex", gap: 32 }}>

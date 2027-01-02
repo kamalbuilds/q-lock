@@ -167,7 +167,7 @@ function TheKey({ lock, token, symbol, part }: { lock: LockView; token: string; 
         </div>
         <div className="mt-6 rounded-control bg-ice-panel p-4 md:flex md:items-center md:justify-between md:gap-6">
           <p className="text-ink-2">
-            <strong className="block font-semibold text-ice">Are you the dev?</strong>A Q-Lock on {symbol} needs a separate post-quantum key instead. Whoever steals the wallet still cannot open it.
+            <strong className="block font-semibold text-ice">Are you the dev?</strong>A Q-Lock on {symbol} opens only with your key file. Whoever steals the wallet still cannot open it.
           </p>
           <a className="btn btn-primary max-md:mt-3 max-md:w-full" href={`/lock?token=${token}`}>
             <ShieldCheck size={16} weight="fill" aria-hidden="true" /> Lock with Q-Lock
@@ -183,17 +183,25 @@ function TheKey({ lock, token, symbol, part }: { lock: LockView; token: string; 
         <h2 id="key" className="text-xl font-bold text-ice">
           {lock.permanent ? `Nobody can open ${part ?? "this lock"}` : `A stolen wallet cannot open ${part ?? "this lock"}`}
         </h2>
-        {signed && <p className="text-ink-2">Public key, ML-DSA-65, {bytesOf(signed.publicKey)} bytes</p>}
       </div>
       <p className="mt-1 max-w-xl text-ink-2">
-        {lock.permanent ? "This lock is permanent, so the vault refuses every release." : `Releasing it takes the secret half of a post-quantum key, which sits in the dev's key file. ${dual ? "A second key of a different kind (SLH-DSA) has to sign too. " : ""}Below is the public half, so anyone can check.`}
+        {lock.permanent ? "This lock is permanent, so the vault refuses every release." : `It opens only with the dev's key file, and that kind of key is made to withstand quantum computers.${dual ? " The file holds two such keys, built on different mathematics, and both have to sign." : ""}`}
       </p>
       {signed && (
         <div className="mt-5">
+          <AskChain signed={signed} />
+        </div>
+      )}
+      {signed && (
+        <div className="mt-6">
+          <p className="mb-2 flex flex-wrap justify-between gap-x-4 text-ink-2">
+            <span>The public half of the key. The secret half stays in the file.</span>
+            <span>ML-DSA-65, {bytesOf(signed.publicKey)} bytes</span>
+          </p>
           <KeyPlate hex={signed.publicKey} tone="quantum" label="The lock's ML-DSA-65 public key, 1,952 bytes drawn as 1,952 cells" />
         </div>
       )}
-      <div className="mt-5 grid gap-5 md:grid-cols-2 md:gap-8">
+      <div className="mt-5">
         <div className="min-w-0">
           <h3 className="font-semibold">Fingerprint</h3>
           <p className="mt-1 font-mono text-xs leading-5 break-all text-ink-2">{hash}</p>
@@ -208,12 +216,6 @@ function TheKey({ lock, token, symbol, part }: { lock: LockView; token: string; 
             )}
           </p>
         </div>
-        {signed && (
-          <div>
-            <h3 className="mb-1 font-semibold">Do not take our word for it</h3>
-            <AskChain signed={signed} />
-          </div>
-        )}
       </div>
     </section>
   );
@@ -279,7 +281,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
             <p className={`mt-2 font-bold tracking-[-0.02em] ${locked ? "text-[40px] leading-11 md:text-[64px] md:leading-16" : "text-[28px] leading-8 md:text-[40px] md:leading-11"} ${kind === "quantum" ? "text-ice" : kind === "none" ? "text-down" : ""}`}>{head}</p>
             {locked && (
               <p className="mt-3 flex flex-wrap gap-1">
-                {[true, false].map((q) => (q ? proof.quantumPercent > 0 : percent > proof.quantumPercent) && <KeyChip key={String(q)} quantum={q} />)}
+                {[true, false].map((q) => (q ? proof.quantumPercent > 0 : percent > proof.quantumPercent) && <KeyChip key={String(q)} quantum={q} share={proof.quantumPercent > 0 && percent > proof.quantumPercent ? (q ? proof.quantumPercent : percent - proof.quantumPercent) : undefined} />)}
               </p>
             )}
           </div>
