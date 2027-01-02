@@ -7,6 +7,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
 import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, getAddress, keccak256, parseAbi, toHex } from "viem";
 
 const PORT = Number(process.argv[2] ?? 8591);
@@ -22,7 +23,9 @@ const DEALT = 50_000_000n * 10n ** 18n;
 /** nobody's wallet: the last 20 bytes of keccak256("qlock fork test wallet") */
 const WALLET = getAddress(`0x${keccak256(toHex("qlock fork test wallet")).slice(26)}`);
 
-const artifact = (p) => JSON.parse(readFileSync(new URL(`../../../out/${p}`, import.meta.url), "utf8"));
+/** QLOCK_OUT points at another build of the contracts, to walk the app against a vault that is not on this branch yet. */
+const OUT = process.env.QLOCK_OUT ?? fileURLToPath(new URL("../../../out", import.meta.url));
+const artifact = (p) => JSON.parse(readFileSync(`${OUT}/${p}`, "utf8"));
 const VAULT = artifact("PQLockVault.sol/PQLockVault.json");
 const TAX = artifact("PQLockVault.t.sol/TaxToken.json");
 
@@ -142,7 +145,11 @@ async function answer(q) {
       }
       if (to === vault.toLowerCase()) await settle(tx);
     }
-    return { ...(await ask(ANVIL, method, params)), id };
+    const reply = await ask(ANVIL, method, params);
+    // a contract made on the copy is unknown to mainnet
+    const made = method === "eth_getTransactionReceipt" && reply.result?.contractAddress?.slice(2).toLowerCase();
+    if (made && !local.includes(made)) local.push(made);
+    return { ...reply, id };
   } catch (e) {
     return { jsonrpc: "2.0", id, error: { code: -32000, message: String(e.message ?? e) } };
   }

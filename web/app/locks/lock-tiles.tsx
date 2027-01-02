@@ -1,6 +1,7 @@
 import { LockKeyOpen } from "@phosphor-icons/react";
 import Link from "next/link";
 import { erc20Abi } from "viem";
+import { askEach } from "@/lib/rpc";
 import { positionKind } from "@/lib/vault/config";
 import type { LockInfo } from "@/lib/vault/read";
 import { TimeLeft, useNow, When } from "../components/countdown";
@@ -15,8 +16,8 @@ export type Tile = { lock: LockInfo; symbol: string | null; what: string; /** of
 /** Names the coin behind each lock. */
 export async function describeLocks(locks: LockInfo[]): Promise<Tile[]> {
   const tokens = [...new Set(locks.filter((l) => !l.isNFT).map((l) => l.token))];
-  const meta = await publicClient.multicall({
-    allowFailure: true,
+  const meta = await askEach(publicClient, {
+    per: 3,
     contracts: tokens.flatMap((address) => [{ address, abi: erc20Abi, functionName: "symbol" } as const, { address, abi: erc20Abi, functionName: "decimals" } as const, { address, abi: erc20Abi, functionName: "totalSupply" } as const]),
   });
   return locks.map((lock) => {

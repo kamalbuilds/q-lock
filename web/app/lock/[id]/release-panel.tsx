@@ -11,7 +11,7 @@ import { assertKeysFitLock, wipe, type Seeds } from "@/lib/vault/keys";
 import { buildProof } from "@/lib/vault/proof";
 import { signedLock, slhOf, type SignedLock } from "@/lib/vault/onchain";
 import { measureArrival } from "@/lib/vault/measure";
-import { findLockTx, readLock, type LockInfo } from "@/lib/vault/read";
+import { findLockTx, readLock, wasReleased, type LockInfo } from "@/lib/vault/read";
 import { AskChain } from "../../components/ask-chain";
 import { explorerUrl, shortAddress, txUrl } from "../../components/address";
 import { ConnectButton } from "../../components/connect";
@@ -152,8 +152,7 @@ export function ReleasePanel({ id }: { id: string }) {
       setStatus("Confirm the release in your wallet...");
       const receipt = await send(wallet, unlockCall({ id: fresh.id, to: recipient, amount, proof, vault }), "Release");
       const after = await readLock(publicClient, fresh.id, vault);
-      const reduced = after.released || (!after.isNFT && !fresh.isNFT && after.amount === fresh.amount - amount);
-      if (!reduced) throw new Error("The vault record did not change as expected. Check the transaction.");
+      if (!wasReleased(fresh, after, amount)) throw new Error("The vault record did not change as expected. Check the transaction.");
       const at = await publicClient.getBlock({ blockNumber: receipt.blockNumber }).then(
         (b) => Number(b.timestamp),
         () => null,

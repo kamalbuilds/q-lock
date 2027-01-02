@@ -1,5 +1,5 @@
 import { getAddress, type Address, type Hex, type PublicClient } from "viem";
-import { answered } from "../rpc.ts";
+import { answered, askEach } from "../rpc.ts";
 import { erc721Abi, vaultAbi } from "./abi.ts";
 import { isAllowedNft, NftNotAllowedError, NO_SLH, PERMANENT, vaultAddress } from "./config.ts";
 
@@ -61,7 +61,7 @@ async function describe(client: PublicClient, vault: Address, ids: bigint[], raw
   const nfts = [...new Map(raws.filter((r) => r.isNFT).map((r) => [nftKey(r.token, r.amount), r])).values()];
   for (let i = 0; i < nfts.length; i += CHUNK) {
     const part = nfts.slice(i, i + CHUNK);
-    const owners = answered(await client.multicall({ contracts: part.map((r) => ({ address: r.token, abi: erc721Abi, functionName: "ownerOf", args: [r.amount] }) as const), allowFailure: true, blockNumber: block }));
+    const owners = answered(await askEach(client, { contracts: part.map((r) => ({ address: r.token, abi: erc721Abi, functionName: "ownerOf", args: [r.amount] }) as const), blockNumber: block }));
     part.forEach((r, j) => owned.set(nftKey(r.token, r.amount), owners[j].status === "success" && owners[j].result.toLowerCase() === vault.toLowerCase())); // a burned id reverts
   }
   return raws.map((r, i): LockInfo => {
@@ -147,6 +147,9 @@ export async function readAllLocks(client: PublicClient, o: { vault?: Address } 
   raws.forEach((r, i) => r.isNFT && newest.set(nftKey(r.token, r.amount), ids[i]));
   return { block, total, locks: await describe(client, vault, ids, raws, newest, block) };
 }
+
+/** Whether a release took its amount out of the lock. A token that charges the sender on top takes more out than was asked for. */
+export const wasReleased = (before: LockInfo, after: LockInfo, amount: bigint) => after.released || (!after.isNFT && !before.isNFT && after.amount <= before.amount - amount);
 
 /** The vault's current fee for a new lock, in OKB wei. Read it right before building the lock call: lock() reverts unless msg.value equals it. */
 export const readLockFee = (client: PublicClient, vault: Address = vaultAddress()) =>

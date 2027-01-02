@@ -11,7 +11,7 @@ const VAULT_ERRORS: Record<string, string> = {
   BadMlDsaSignature: "The signature did not verify. Check that you are using the right key file.",
   BadSlhDsaSignature: "The second signature did not verify. Check that you are using the right key file.",
   SlhDsaRequired: "A permanent lock needs both keys.",
-  BadAmount: "That amount is more than what is left in the lock.",
+  BadAmount: "That takes more out than the lock holds. Some tokens charge the sender on top, so try a smaller amount.",
   BadRecipient: "That recipient is not allowed.",
   NotAllowed: "You do not own that position, or it was not approved to the vault.",
 };
@@ -31,7 +31,7 @@ export const noAnswer = (e: unknown) => e instanceof NoAnswerError || (e instanc
 /** A sentence a person can act on, from anything a wallet or the chain throws. */
 export function plainError(e: unknown): string {
   const all = layers(e);
-  if (all.some((x) => x.code === 4001 || x.name === "UserRejectedRequestError")) return "You declined the request in your wallet. Nothing was sent.";
+  if (all.some((x) => x.code === 4001 || x.name === "UserRejectedRequestError")) return "You declined the request in your wallet. No transaction was sent.";
   if (all.some((x) => x.code === -32002)) return "Your wallet already has a request open. Finish it there, then try again.";
   const name = all.find((x) => x.data?.errorName)?.data?.errorName;
   if (name && VAULT_ERRORS[name]) return VAULT_ERRORS[name];

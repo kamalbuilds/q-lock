@@ -100,8 +100,8 @@ export const OgKeys = ({ hex, name }: { hex: Hex; name: string }) => (
 export type Figure = { n: string; label: string; sub?: string; color: string };
 
 /** Shares side by side, all at one size, each with what it is under it. */
-export const OgFigures = ({ figures }: { figures: Figure[] }) => {
-  const size = figures.length > 2 ? 96 : 128;
+export const OgFigures = ({ figures, tight = false }: { figures: Figure[]; /** a key is drawn under them */ tight?: boolean }) => {
+  const size = figures.length > 2 ? 96 : tight ? 112 : 128;
   return (
     <div style={{ display: "flex", gap: figures.length > 2 ? 48 : 64 }}>
       {figures.map((f) => (
@@ -130,12 +130,12 @@ export const OgBar = ({ quantum, wallet, free }: { quantum: number; wallet: numb
 
 /** A coin's card: the coin in its padlock, its name, then what is beside it and what is under both. */
 export const OgProof = ({ logo, letters, symbol, contract, kind, state, beside, children }: { logo: string | null; letters: string; symbol: string; contract: string; kind: LockKind; state: LockState; beside: ReactNode; children?: ReactNode }) => (
-  <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: 16 }}>
+  <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: 16, paddingTop: 24 }}>
     <div style={{ display: "flex", width: "100%", alignItems: "flex-end", gap: 48 }}>
       <OgLock logo={logo} letters={letters} kind={kind} state={state} size={150} />
       <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 20 }}>
-          <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>{symbol}</div>
+          <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8, lineHeight: 1.1 }}>{symbol}</div>
           <div style={{ display: "flex", fontSize: 24, color: MUTED }}>{contract}</div>
         </div>
         {beside}

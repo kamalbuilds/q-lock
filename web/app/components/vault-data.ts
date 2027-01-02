@@ -8,7 +8,7 @@ import { signedLock, type SignedLock } from "@/lib/vault/onchain";
 import { findLockEvent, findLockTx, readAllLocks, readTokenLocks, type AllLocks, type LockInfo } from "@/lib/vault/read";
 import { busiestCoins, readListed, type Market } from "@/lib/market";
 import { readPinkSnapshot, readPinkToken, RETRY_MS, schedule, type PinkSchedule } from "@/lib/pinklock";
-import { unanswered } from "@/lib/rpc";
+import { answered, askEach, unanswered } from "@/lib/rpc";
 import { shortAddress } from "./address";
 import { fmtAmount } from "./format";
 import { inSteps, judge, MIN_PERCENT, percentOf, pinkLike, skipReason, tally, toStatus, walletsBehind, type Held, type Judgement, type LockLike, type LockStatus } from "./proof";
@@ -188,12 +188,12 @@ export async function readDev(token: Address, supply: bigint): Promise<Dev | nul
   }
 }
 
-/** Share of supply each wallet holds of a token right now. All null when any of it was not answered: a part would read as the whole. */
+/** Share of supply each wallet holds of a token right now. All null when X Layer did not answer some of it; null for a token that refuses to say. */
 async function heldBy(asked: { token: Address; wallet: Address; supply: bigint }[]): Promise<(number | null)[]> {
   if (!asked.length) return [];
   try {
-    const res = await client.multicall({ allowFailure: false, contracts: asked.map(({ token, wallet }) => ({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [wallet] }) as const) });
-    return asked.map(({ supply }, i) => percentOf(res[i], supply));
+    const res = answered(await askEach(client, { contracts: asked.map(({ token, wallet }) => ({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [wallet] }) as const) }));
+    return asked.map(({ supply }, i) => (res[i].status === "success" ? percentOf(res[i].result as bigint, supply) : null));
   } catch (e) {
     console.error("balances of the locking wallets", e);
     return asked.map(() => null);
@@ -272,8 +272,8 @@ async function vaultRows(vault: Address, locks: LockInfo[]): Promise<VaultRow[]>
   const [admin, events, meta] = await Promise.all([
     vaultAdmin(vault),
     Promise.allSettled(newest.map((l) => findLockEvent(client, l, vault))),
-    client.multicall({
-      allowFailure: true,
+    askEach(client, {
+      per: 2,
       contracts: newest.flatMap((l) => [
         { address: l.token, abi: erc20Abi, functionName: "symbol" } as const,
         { address: l.token, abi: erc20Abi, functionName: "decimals" } as const,
@@ -318,7 +318,7 @@ async function positionRows(vault: Address, locks: LockInfo[], now: bigint, toke
     .slice(0, 20);
   const txs = await Promise.allSettled(held.map((r) => findLockTx(client, r.lock, vault)));
   const tokens = [...new Set(held.flatMap((r) => r.pool ?? []))];
-  const symbols = await client.multicall({ allowFailure: true, contracts: tokens.map((address) => ({ address, abi: erc20Abi, functionName: "symbol" }) as const) });
+  const symbols = await askEach(client, { contracts: tokens.map((address) => ({ address, abi: erc20Abi, functionName: "symbol" }) as const) });
   const side = (address: Address): Side => {
     const s = symbols[tokens.indexOf(address)];
     return { address, symbol: /^0x0{40}$/.test(address) ? "OKB" : s?.status === "success" ? s.result : shortAddress(address) };
@@ -349,7 +349,7 @@ const BUSIEST = 10;
 const LAUNCH_MS = 25_000;
 
 async function busyRows(coins: { address: Address; symbol: string; volumeUsd: number }[], rows: BoardRow[]): Promise<Busy[]> {
-  const supplies = await client.multicall({ allowFailure: true, contracts: coins.map(({ address }) => ({ address, abi: erc20Abi, functionName: "totalSupply" }) as const) });
+  const supplies = await askEach(client, { contracts: coins.map(({ address }) => ({ address, abi: erc20Abi, functionName: "totalSupply" }) as const) });
   const late = new Promise<null>((done) => setTimeout(done, LAUNCH_MS, null));
   // three at a time: each launch not seen before takes about thirty reads
   const queue = coins.map((_, i) => i);
@@ -405,8 +405,8 @@ async function buildBoard(): Promise<Board> {
   }
 
   const tokens = [...byToken.keys()];
-  const info = await client.multicall({
-    allowFailure: true,
+  const info = await askEach(client, {
+    per: 5,
     contracts: tokens.flatMap((address) => [
       { address, abi: erc20Abi, functionName: "totalSupply" } as const,
       { address, abi: erc20Abi, functionName: "symbol" } as const,

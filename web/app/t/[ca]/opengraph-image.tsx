@@ -94,7 +94,7 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
   const key = !mixed && quantum > 0 ? proof.locks.find((l) => l.pq?.signed && !l.skip)?.pq?.signed?.publicKey : undefined;
 
   return ogImage(
-    <OgProof {...coin} kind={kindOf(percent, quantum)} state={status.state} beside={<OgFigures figures={figures} />}>
+    <OgProof {...coin} kind={kindOf(percent, quantum)} state={status.state} beside={<OgFigures figures={figures} tight={!!key} />}>
       <OgBar quantum={quantum} wallet={pink} free={free ?? 0} />
       {!mixed && quantum > 0 && (
         <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>{proof.opens.quantum === null ? "Nobody can open this. Not even the dev." : "Steal the dev's wallet. This still won't open."}</div>

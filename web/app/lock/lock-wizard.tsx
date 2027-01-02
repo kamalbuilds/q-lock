@@ -619,7 +619,10 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
               </dl>
               <p className="mt-4 text-sm leading-5">{preset === "permanent" ? `${TWO_KEYS} Nothing releases a permanent lock.` : BOTH_SIGN}</p>
               <p className="mt-3 text-sm leading-5 text-ink-2">
-                Two wallet prompts: approve, then lock. Once locked, nobody can undo it before the date.{kind === "position" && " Trading fees the position earns stay in it until release."}
+                Two wallet prompts: approve, then lock. Once locked, nobody can undo it before the date.{kind === "position" && (preset === "permanent" ? " Trading fees this position earns can never be collected." : " Trading fees the position earns stay in it until release.")}
+              </p>
+              <p className="mt-3 text-sm leading-5 text-ink-2">
+                {kind === "token" && preset !== "permanent" && "A release pays back what was locked. If the token adds to balances by itself, what it adds stays in the vault for good. "}Never send anything straight to the vault&apos;s address: it cannot be taken out.
               </p>
               <p className="mt-3 text-sm leading-5 font-semibold text-warn">
                 {preset === "permanent" ? "These tokens never come back, whatever key anyone holds." : "Lose the key file or its passphrase and these tokens never come back. Nobody can recover them for you."}

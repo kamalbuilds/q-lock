@@ -10,8 +10,8 @@ import { PositionLine } from "./board";
 import { CopyButton } from "./copy";
 import { TimeLeft } from "./countdown";
 import { fmtAmount, fmtDate, fmtLeft, fmtPercent, fmtTime, fmtUsd, NONE } from "./format";
-import { WALLET_KEY } from "./key-compare";
-import { bytesOf, KeyPlate } from "./key-plate";
+import { KeyCompare } from "./key-compare";
+import { bytesOf } from "./key-plate";
 import { isoOf, kindOf, MIN_DAYS, MIN_PERCENT, percentOf } from "./proof";
 import { mixedText, postUrl, shareText } from "./share";
 import { ShareButton } from "./share-button";
@@ -122,9 +122,10 @@ function LockRow({ v, scan, now, url, price, free }: { v: LockView; scan: TokenS
   );
 }
 
-const Figure = ({ n, label, tone }: { n: string; label: string; tone: string }) => (
+/** small: three of them share one row. */
+const Figure = ({ n, label, tone, small = false }: { n: string; label: string; tone: string; small?: boolean }) => (
   <p className={`min-w-0 ${tone}`}>
-    <span className="block text-[40px] leading-11 font-bold tracking-[-0.02em] md:text-[56px] md:leading-14">{n}</span>
+    <span className={`block font-bold tracking-[-0.02em] ${small ? "text-[28px] leading-8 md:text-[40px] md:leading-11" : "text-[40px] leading-11 md:text-[56px] md:leading-14"}`}>{n}</span>
     <span className="block text-sm leading-5 font-semibold md:text-base">{label}</span>
   </p>
 );
@@ -196,20 +197,14 @@ export const DevPending = () => (
 
 /** The lock's own key over a wallet's, cell for cell. Fewer columns on a phone, so a cell stays large enough to see. */
 const KeyStrip = ({ publicKey }: { publicKey: `0x${string}` }) => (
-  <figure className="mt-4">
-    {[
-      [88, "md:hidden"],
-      [176, "max-md:hidden"],
-    ].map(([cols, shown]) => (
-      <div key={cols} className={`grid gap-2 ${shown}`}>
-        <KeyPlate hex={WALLET_KEY} tone="wallet" cols={cols as number} label="A wallet key, 33 bytes" />
-        <KeyPlate hex={publicKey} tone="quantum" cols={cols as number} label={`This lock's key, ${bytesOf(publicKey)} bytes`} />
-      </div>
-    ))}
-    <figcaption className="mt-2 text-sm leading-5 text-ink-2">
-      The short line is a <Nw>33 byte</Nw> wallet key, which quantum computers are expected to break, and the block under it is this lock&apos;s <Nw>{bytesOf(publicKey)} byte</Nw> <Nw>ML-DSA-65</Nw> key, designed to hold against them.
-    </figcaption>
-  </figure>
+  <div className="mt-6">
+    <div className="md:hidden">
+      <KeyCompare publicKey={publicKey} name="This lock's key" cols={88} />
+    </div>
+    <div className="max-md:hidden">
+      <KeyCompare publicKey={publicKey} name="This lock's key" cols={176} />
+    </div>
+  </div>
 );
 
 /** The chain's own answer about the signature, and the key that gave it. */
@@ -306,10 +301,16 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
   const bySize = [...counted].sort((a, b) => (a.amount === b.amount ? 0 : a.amount > b.amount ? -1 : 1));
 
   const free = proof.held?.percent ?? null;
-  const lockedFigure = <Figure key="locked" n={fmtPercent(percent)} label={!hasPink ? "locked in Q-Lock" : hasQuantum ? "locked" : "locked on PinkLock"} tone={kind === "quantum" ? "text-ice" : "text-steel"} />;
-  const freeFigure = free !== null && (free >= 0.01 ? <Figure key="free" n={fmtPercent(free)} label="free to sell" tone="text-down" /> : <Figure key="free" n="0%" label="more in that wallet" tone="text-ink-2" />);
-  // the larger share leads
-  const figures = free !== null && free > percent ? [freeFigure, lockedFigure] : [lockedFigure, freeFigure];
+  const mixed = hasQuantum && hasPink;
+  const fig = (n: string, label: string, tone: string) => <Figure key={label} n={n} label={label} tone={tone} small={mixed} />;
+  const freeFigure = free !== null && (free >= 0.01 ? fig(fmtPercent(free), "free to sell", "text-down") : fig("0%", "more in that wallet", "text-ink-2"));
+  const lockedFigure = fig(fmtPercent(percent), hasQuantum ? "locked in Q-Lock" : "locked on PinkLock", hasQuantum ? "text-ice" : "text-steel");
+  // the larger share leads, except that a coin in both lockers always starts with ours
+  const figures = mixed
+    ? [fig(fmtPercent(quantum), "in Q-Lock", "text-ice"), fig(fmtPercent(percent - quantum), "on PinkLock", "text-steel"), freeFigure]
+    : free !== null && free > percent
+      ? [freeFigure, lockedFigure]
+      : [lockedFigure, freeFigure];
   const wallets = (proof.held?.wallets ?? 1) > 1 ? `the ${proof.held!.wallets} wallets behind these locks` : hasPink && !hasQuantum ? "the wallet that owns the lock" : hasPink ? "the wallet behind these locks" : "the wallet that made the lock";
 
   const askButton = (size: string) => (
@@ -347,7 +348,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
           </div>
           <div className="col-span-2 mt-3 min-w-0 md:col-span-1 md:self-start">
             {locked ? (
-              <div className="grid grid-cols-2 gap-x-4 md:flex md:gap-x-12">{figures}</div>
+              <div className={`grid gap-x-4 md:flex ${mixed ? "grid-cols-3 md:gap-x-10" : "grid-cols-2 md:gap-x-12"}`}>{figures}</div>
             ) : (
               <p className={`text-[28px] leading-8 font-bold tracking-[-0.02em] md:text-[40px] md:leading-11 ${noLock ? "text-down" : ""}`}>
                 {noLock ? (status.note ? `Under ${MIN_PERCENT}% locked` : "No lock found") : "Could not read the locks"}
