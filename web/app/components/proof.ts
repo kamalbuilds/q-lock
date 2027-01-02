@@ -15,6 +15,10 @@ export const FULL_PERCENT = 50;
 /** A lock this close to opening is not a commitment either. */
 export const MIN_DAYS = 7;
 
+/** Every "no supply lock found" comes with what was looked for, and with what was not. */
+export const LOOKED_FOR = `We looked for ${MIN_PERCENT}% of supply or more, locked for ${MIN_DAYS} days or longer, on PinkLock and Q-Lock.`;
+export const NOT_READ = "Liquidity locks on PinkLock are not read yet.";
+
 export const nowSec = () => BigInt(Math.floor(Date.now() / 1000));
 
 export type LockLike = { amount: bigint; unlockTime: bigint; permanent: boolean; released: boolean; counted: boolean };

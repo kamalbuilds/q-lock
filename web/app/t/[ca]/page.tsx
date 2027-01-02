@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     const { status, notes } = await proofOnce(scan, now);
     const tag = scan.symbol.value ? `$${scan.symbol.value}` : shortAddress(d.address);
     const title =
-      status.state === "locked" || status.state === "partly_locked" ? `${tag}: ${notes.length ? "at least " : ""}${fmtPercent(status.lockedPercent)} of supply locked ${status.unlocksAt === null ? "for good" : `until ${fmtDate(status.unlocksAt)}`}` : status.state === "not_locked" ? `${tag}: ${status.note ? "under 1% of supply locked" : "no lock found"}` : tag;
+      status.state === "locked" || status.state === "partly_locked" ? `${tag}: ${notes.length ? "at least " : ""}${fmtPercent(status.lockedPercent)} of supply locked ${status.unlocksAt === null ? "for good" : `until ${fmtDate(status.unlocksAt)}`}` : status.state === "not_locked" ? `${tag}: ${status.note ? "under 1% of supply locked" : "no supply lock found"}` : tag;
     const description = `Can the dev dump ${tag}? See the share locked, the unlock date and what opens the lock, read live from X Layer.`;
     return { title, description, openGraph: { title, description, url: `/t/${d.address}`, siteName: "Q-Lock", type: "website" }, twitter: { card: "summary_large_image", title, description } };
   } catch {

@@ -7,7 +7,7 @@ import { shortAddress } from "./address";
 import { groups, REAL_POOL, type Order } from "./arrange";
 import { TimeLeft } from "./countdown";
 import { fmtDate, fmtPercent, fmtUsd, NONE } from "./format";
-import { isoOf, lockingWallets, MIN_DAYS, MIN_PERCENT } from "./proof";
+import { isoOf, lockingWallets, MIN_DAYS, MIN_PERCENT, NOT_READ } from "./proof";
 import { SupplyBar } from "./supply-bar";
 import { LockedToken } from "./token-icon";
 import type { BoardRow, Busy } from "./vault-data";
@@ -120,10 +120,10 @@ function Row({ l, twin }: { l: Line; /** another coin here has the same ticker *
             )}
           </p>
         </div>
-        <p className={`shrink-0 text-right font-bold md:hidden ${l.kind === "none" ? "text-base leading-6" : "text-xl leading-6"} ${tone}`}>{l.kind === "none" ? "No lock found" : fmtPercent(l.locked)}</p>
+        <p className={`shrink-0 text-right font-bold md:hidden ${l.kind === "none" ? "text-base leading-6" : "text-xl leading-6"} ${tone}`}>{l.kind === "none" ? "No supply lock found" : fmtPercent(l.locked)}</p>
       </div>
       <div role="cell" className="max-md:hidden">
-        <p className={`text-base leading-5 font-semibold ${tone}`}>{l.kind === "none" ? "No lock found" : fmtPercent(l.locked)}</p>
+        <p className={`text-base leading-5 font-semibold ${tone}`}>{l.kind === "none" ? "No supply lock found" : fmtPercent(l.locked)}</p>
         <span className="mt-1 block max-w-56">
           <SupplyBar quantum={l.kind === "quantum" ? l.locked : 0} wallet={l.kind === "wallet" ? l.locked : 0} held={l.free ?? 0} />
         </span>
@@ -272,7 +272,7 @@ export function BoardGrid({ rows, busiest, failed }: { rows: BoardRow[]; busiest
         </div>
       )}
       <p className="max-w-[65ch] bg-ground px-4 pt-3 text-sm leading-5 text-ink-3">
-        Your coin is not listed? Type it in the field above. The list holds every coin with {MIN_PERCENT}% or more of supply locked for {MIN_DAYS} days or longer in Q-Lock or PinkLock{busiest.length > 0 && `, and the ${busiest.length} most traded coins`}. &quot;Wallet holds&quot; is what the wallet behind the lock has outside it, or the wallet that launched the coin when there is no lock. A dev can hold more in other wallets, and those are not checked.
+        Your coin is not listed? Type it in the field above. The list holds every coin with {MIN_PERCENT}% or more of supply locked for {MIN_DAYS} days or longer in Q-Lock or PinkLock{busiest.length > 0 && `, and the ${busiest.length} most traded coins`}. {NOT_READ} &quot;Wallet holds&quot; is what the wallet behind the lock has outside it, or the wallet that launched the coin when there is no lock. A dev can hold more in other wallets, and those are not checked.
       </p>
     </section>
   );

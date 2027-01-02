@@ -193,7 +193,7 @@ export function ScanForm({ big = false }: { big?: boolean }) {
                   <span className="block truncate font-mono text-xs text-ink-2">{shortAddress(t.address)}</span>
                 </span>
                 <span className="text-right text-xs leading-5">
-                  <span className={`block font-semibold ${t.lockedPercent === 0 ? "text-down" : ""}`}>{t.lockedPercent === null ? "" : t.lockedPercent === 0 ? "No lock found" : `${fmtPercent(t.lockedPercent)} locked`}</span>
+                  <span className={`block font-semibold ${t.lockedPercent === 0 ? "text-down" : ""}`}>{t.lockedPercent === null ? "" : t.lockedPercent === 0 ? "No supply lock found" : `${fmtPercent(t.lockedPercent)} locked`}</span>
                   <span className="block text-ink-2">{fmtUsd(t.liquidityUsd)} liquidity</span>
                 </span>
               </li>
