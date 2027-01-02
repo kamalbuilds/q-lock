@@ -163,8 +163,8 @@ dialog::backdrop { background: rgb(5 6 8 / 0.72); }
   .stat dt { color: var(--color-ink-3); font-size: 12px; line-height: 16px; white-space: nowrap; }
   .stat dd { margin-top: 4px; font-size: 14px; font-weight: 500; line-height: 20px; white-space: nowrap; }
 
-  /* supply that can still move is hatched, so an empty bar never reads as "fully locked" */
-  .free { background: repeating-linear-gradient(135deg, #2b3138 0 2px, transparent 2px 6px), var(--color-raised); }
+  /* supply that can still move: lighter than any panel, so an empty bar still reads as a bar */
+  .free { background: #2b3138; }
 
   .shackle { transform-box: view-box; transform-origin: 24px 52px; animation: shackle 560ms cubic-bezier(0.22, 1, 0.36, 1) 120ms backwards; }
   .skeleton { background: var(--color-raised); border-radius: 4px; animation: breathe 1.6s ease-in-out infinite alternate; }

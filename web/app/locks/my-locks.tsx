@@ -12,7 +12,6 @@ import { fmtAmount, fmtDate } from "../components/format";
 import { isoOf } from "../components/proof";
 import { LockedToken } from "../components/token-icon";
 import { useWallet } from "../components/wallet-store";
-import { VAULT_SOON } from "../lock/ui";
 import { publicClient } from "../lock/wallet";
 
 type Mine = { lock: LockInfo; symbol: string | null; what: string };
@@ -55,7 +54,7 @@ export function MyLocks() {
     let live = true;
     readMine(account).then(
       (locks) => live && setRead({ account, locks }),
-      (e) => live && setRead({ account, locks: [], error: e instanceof VaultConfigError ? VAULT_SOON : "X Layer did not answer. Reload in a few seconds." }),
+      (e) => live && setRead({ account, locks: [], error: e instanceof VaultConfigError ? undefined : "X Layer did not answer. Reload in a few seconds." }),
     );
     return () => {
       live = false;
@@ -76,9 +75,17 @@ export function MyLocks() {
         ))}
       </div>
     );
-  if (read.error || !read.locks.length)
+  if (read.error)
     return (
-      <Empty title={read.error ? "No locks to show" : "No locks from this wallet"} text={read.error ?? "Lock a token or a liquidity position and it shows up here."}>
+      <Empty title="Your locks could not be read" text={read.error}>
+        <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+          Reload
+        </button>
+      </Empty>
+    );
+  if (!read.locks.length)
+    return (
+      <Empty title="No locks from this wallet" text="Lock a token or a liquidity position and it shows up here.">
         <Link href="/lock" className="btn btn-primary">
           Lock a token
         </Link>

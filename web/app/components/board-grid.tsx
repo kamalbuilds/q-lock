@@ -1,6 +1,6 @@
 "use client";
 
-import { Key, LockKey, ShieldCheck } from "@phosphor-icons/react";
+import { Key, LockKey, ShieldCheck, WarningCircle } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { okxBuyUrl, shortAddress } from "./address";
@@ -34,15 +34,17 @@ function Tile({ r, rank, big = false, span = "" }: { r: BoardRow; rank: number; 
           <LockedToken address={r.token} symbol={r.symbol} kind={quantum ? "quantum" : "wallet"} state="locked" size={big ? 72 : 56} />
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="flex items-baseline gap-2 text-base leading-5 font-semibold">
-            <Link href={`/t/${r.token}`} prefetch={false} className="truncate after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ice">
+          <div className="flex items-baseline gap-2 text-base leading-5 font-semibold">
+            <h3 className="min-w-0 truncate">
+            <Link href={`/t/${r.token}`} prefetch={false} className="after:absolute after:inset-0 after:rounded-panel focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-ice">
               {name}
             </Link>
+            </h3>
             <span className="ml-auto text-sm font-medium text-ink-3">
               <span className="sr-only">Rank </span>
               {rank}
             </span>
-          </h3>
+          </div>
           <p className={`mt-1 font-bold tracking-[-0.02em] ${big ? "text-[40px] leading-11 md:text-[56px] md:leading-14" : "text-2xl leading-8 md:text-[32px] md:leading-9"} ${quantum ? "text-ice" : ""}`}>{fmtPercent(r.percent)}</p>
           <p className="truncate font-mono text-xs leading-4 text-ink-3">{shortAddress(r.token)}</p>
         </div>
@@ -87,7 +89,7 @@ function spanOf(i: number, n: number, free: number): string {
 const GRID = "grid grid-cols-2 gap-2 md:gap-3 lg:grid-cols-4";
 
 /** lead is the tile the page argues with: what a post-quantum lock is and how to get one. */
-export function BoardGrid({ rows, lead }: { rows: BoardRow[]; lead: ReactNode }) {
+export function BoardGrid({ rows, failed, lead }: { rows: BoardRow[]; /** a lock source did not answer */ failed: boolean; lead: ReactNode }) {
   const [order, setOrder] = useState<Order>("share");
   const { quantum, wallet, thin } = groups(rows, order);
   const main = [...quantum, ...wallet];
@@ -110,11 +112,9 @@ export function BoardGrid({ rows, lead }: { rows: BoardRow[]; lead: ReactNode })
         ))}
         {!main.length && (
           <li className="col-span-2 flex min-h-64 flex-col items-center justify-center rounded-panel bg-panel p-6 text-center">
-            <LockKey size={32} className="text-ink-3" aria-hidden="true" />
-            <p className="mt-3 text-base font-semibold">Rank 1 is open</p>
-            <p className="mt-1 max-w-sm text-ink-2">
-              A coin ranks here with {MIN_PERCENT}% or more of supply locked for {MIN_DAYS} days or longer.
-            </p>
+            {failed ? <WarningCircle size={32} className="text-warn" aria-hidden="true" /> : <LockKey size={32} className="text-ink-3" aria-hidden="true" />}
+            <p className="mt-3 text-base font-semibold">{failed ? "X Layer did not answer" : "Rank 1 is open"}</p>
+            <p className="mt-1 max-w-sm text-ink-2">{failed ? "The locks could not be read, so there is nothing to rank yet. Reload in a minute." : `A coin ranks here with ${MIN_PERCENT}% or more of supply locked for ${MIN_DAYS} days or longer.`}</p>
           </li>
         )}
       </ol>

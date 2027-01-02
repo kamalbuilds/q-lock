@@ -1,7 +1,7 @@
 import { fmtPercent } from "./format";
 import { supplyParts } from "./proof";
 
-/** Total supply as one bar: ice opens with a post-quantum key, steel with a wallet key, hatched is not counted as locked. */
+/** Total supply as one bar: ice opens with a post-quantum key, steel with a wallet key, the dark rest is not counted as locked. */
 export function SupplyBar({ quantum, wallet, tall = false }: { quantum: number; wallet: number; tall?: boolean }) {
   // a sliver that exists must be visible
   const w = (n: number) => `${n > 0 ? Math.max(n, 1) : 0}%`;

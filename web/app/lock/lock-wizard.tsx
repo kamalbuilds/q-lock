@@ -401,7 +401,11 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                 }}
               >
                 <p className="max-w-xl text-base leading-6 text-ink-2">
-                  This key, not your wallet, releases the tokens. It is made in this browser, encrypted with your passphrase, and never uploaded. <strong className="font-semibold text-warn">Lose the file or the passphrase and the tokens stay locked for good.</strong> Nobody can reset it, us included.
+                  {preset === "permanent" ? (
+                    <>A permanent lock still has to be signed with a post-quantum key. It is made in this browser, encrypted with your passphrase, and never uploaded. <strong className="font-semibold text-warn">Once locked, nothing releases these tokens, this key included.</strong></>
+                  ) : (
+                    <>This key, not your wallet, releases the tokens. It is made in this browser, encrypted with your passphrase, and never uploaded. <strong className="font-semibold text-warn">Lose the file or the passphrase and the tokens stay locked for good.</strong> Nobody can reset it, us included.</>
+                  )}
                 </p>
                 <div className="mt-6 grid gap-4 sm:grid-cols-2">
                   <div>

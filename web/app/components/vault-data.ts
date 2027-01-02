@@ -186,7 +186,7 @@ export type PositionRow = { key: string; id: bigint; kind: string; tokenId: bigi
 export type VaultRow = { id: bigint; token: Address; symbol: string | null; what: string; unlockTime: bigint; permanent: boolean; released: boolean; ours: boolean; isNFT: boolean; tx: Hex };
 export type Board = {
   /** null until the vault address is set, or when the vault did not answer */
-  vault: { address: Address; total: bigint; block: bigint; rows: VaultRow[]; /** the newest lock's public key */ key: { name: string; publicKey: Hex } | null } | null;
+  vault: { address: Address; total: bigint; block: bigint; rows: VaultRow[]; /** the key behind the first post-quantum coin on the board: never just the newest lock, which anyone can make of any token */ key: { name: string; publicKey: Hex } | null } | null;
   /** every coin with a lock that counts */
   rows: BoardRow[];
   positions: PositionRow[];
@@ -380,9 +380,10 @@ async function buildBoard(): Promise<Board> {
   let positions: PositionRow[] = [];
   if (vault && q.status === "fulfilled" && q.value) {
     const [newest, held] = await Promise.all([vaultRows(vault, q.value.locks), positionRows(vault, q.value.locks, now)]);
-    const last = newest.find((r) => !r.isNFT && !r.released);
-    const signed = last && (await readSigned(last.tx, q.value.locks.find((l) => l.id === last.id)!, vault));
-    own = { address: vault, total: q.value.total, block: q.value.block, rows: newest, key: signed ? { name: last.symbol ?? shortAddress(last.token), publicKey: signed.publicKey } : null };
+    const lead = rows.find((r) => r.quantum >= MIN_PERCENT);
+    const biggest = lead && q.value.locks.filter((l) => !l.isNFT && l.token === lead.token && skipReason({ ...l, amount: l.isNFT ? 0n : l.amount }, now) === null).sort((a, b) => (!a.isNFT && !b.isNFT && a.amount > b.amount ? -1 : 1))[0];
+    const publicKey = biggest ? await readLockKey(biggest, vault) : null;
+    own = { address: vault, total: q.value.total, block: q.value.block, rows: newest, key: lead && publicKey ? { name: lead.symbol ?? shortAddress(lead.token), publicKey } : null };
     positions = held;
   }
   return { vault: own, rows, positions, readAt: Number(now), block: snap.status === "fulfilled" ? snap.value.block : null, complete };

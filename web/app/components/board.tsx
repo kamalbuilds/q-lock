@@ -31,7 +31,8 @@ const KeyLine = ({ name, hex, tone, what }: { name: string; hex: Hex; tone: "qua
 /** The argument of the whole product, in the first tile of the board. */
 function Lead({ board }: { board: BoardData }) {
   const key = board.vault?.key ?? null;
-  const open = !board.rows.some((r) => r.quantum >= MIN_PERCENT);
+  // a read with holes in it cannot say that nobody was first
+  const open = board.complete && !board.rows.some((r) => r.quantum >= MIN_PERCENT);
   return (
     <div className="flex h-full flex-col rounded-panel bg-ice-panel p-4 md:p-6">
       <div className="flex items-start gap-4 md:gap-6">
@@ -147,13 +148,13 @@ export async function Board() {
   const { rows, positions, vault, complete } = board;
   return (
     <>
-      {!complete && (
+      {!complete && rows.length > 0 && (
         <p role="status" className="mb-4 flex items-center gap-2 rounded-control bg-panel px-4 py-3 text-ink-2">
           <WarningCircle size={16} className="shrink-0 text-warn" aria-hidden="true" />
           One of the lock sources did not answer, so this list may be missing locks. Reload in a minute.
         </p>
       )}
-      <BoardGrid rows={rows} lead={<Lead board={board} />} />
+      <BoardGrid rows={rows} failed={!complete} lead={<Lead board={board} />} />
       {vault && vault.rows.length > 0 && (
         <section aria-labelledby="own" className="mt-10">
           <div className="mb-2 flex flex-wrap items-center gap-x-4">
