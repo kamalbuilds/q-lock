@@ -34,7 +34,7 @@ export async function send(w: Wallet, call: Call, label: string, onHash?: (hash:
     sent = hash;
     onHash?.(hash);
     toast({ kind: "pending", title: `${label}: waiting for X Layer`, href: txUrl(hash) }, id);
-    const receipt = await publicClient.waitForTransactionReceipt({ hash }).catch(() => {
+    const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000 }).catch(() => {
       // the wallet did send it, so "failed" would be a guess
       throw new Unconfirmed("The transaction was sent, but X Layer has not confirmed it to this page yet. Check it on the explorer before trying again.");
     });

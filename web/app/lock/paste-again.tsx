@@ -27,7 +27,8 @@ export function takeDraft(): Draft | null {
 export function PasteAgain({ draft, onFile }: { draft: Draft; onFile: () => void }) {
   async function again() {
     sessionStorage.setItem(KEY, JSON.stringify(draft));
-    await navigator.clipboard.writeText("").catch(() => {}); // a browser may refuse; the reload still forgets the key
+    // a browser may refuse, or never answer; the reload still forgets the key
+    await Promise.race([navigator.clipboard?.writeText("").catch(() => {}), new Promise((done) => setTimeout(done, 1000))]);
     window.location.reload();
   }
   return (
