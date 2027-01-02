@@ -4,7 +4,7 @@ import { ConnectDialog } from "./components/connect";
 import { Toaster } from "./components/toast";
 import "./globals.css";
 
-// its stand-in font draws the small count in $0.0₄1481 far too low, so those digits come from the system font
+// the metric-matched fallback draws the small count in $0.0₄1481 far too low, so those digits come from the system font
 const hanken = Hanken_Grotesk({ variable: "--font-hanken", subsets: ["latin"], adjustFontFallback: false });
 const plexMono = IBM_Plex_Mono({ variable: "--font-plex-mono", subsets: ["latin"], weight: ["500"] });
 
