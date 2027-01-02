@@ -276,7 +276,7 @@ export function ReleasePanel({ id }: { id: string }) {
             </p>
             {ready && amount !== null && (
               <p className="mb-4">
-                Sending <strong>{lock.isNFT ? what : `${fmtAmount(amount, decimals)} ${meta?.symbol ?? ""}`}</strong> to <span className="font-mono">{shortAddress(to.trim())}</span>. This cannot be undone.
+                Sending <strong>{lock.isNFT ? what : `${fmtAmount(amount, decimals)} ${meta?.symbol ?? ""}`}</strong> to <span className="font-mono text-xs break-all">{to.trim()}</span>. This cannot be undone.
               </p>
             )}
             <div aria-live="polite">{status && <p className="mb-4 text-sm">{status}</p>}</div>

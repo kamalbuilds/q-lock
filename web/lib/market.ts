@@ -314,7 +314,7 @@ export async function trendingCoins(): Promise<{ coins: TokenHit[]; listed: Map<
   return { coins: hitsOf(pages).filter((t) => t.symbol && !isMajor(t.symbol)).slice(0, 30), listed: listedOfPools(pages) };
 }
 
-export const BARS = { "5m": ["5m", "minute", 5], "15m": ["15m", "minute", 15], "1h": ["1H", "hour", 1], "4h": ["4H", "hour", 4], "1d": ["1D", "day", 1] } as const;
+export const BARS = { "1m": ["1m", "minute", 1], "5m": ["5m", "minute", 5], "15m": ["15m", "minute", 15], "1h": ["1H", "hour", 1], "4h": ["4H", "hour", 4], "1d": ["1D", "day", 1] } as const;
 export type Bar = keyof typeof BARS;
 /** time in seconds, open, high, low, close, volume in dollars */
 export type Candle = [number, number, number, number, number, number];

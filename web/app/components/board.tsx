@@ -5,26 +5,36 @@ import { BoardTable } from "./board-table";
 import { TimeLeft } from "./countdown";
 import { fmtDate, fmtUsd, NONE } from "./format";
 import { KeyChip } from "./key-chip";
-import { isoOf } from "./proof";
+import { isoOf, MIN_PERCENT } from "./proof";
 import { PairIcon, TokenIcon } from "./token-icon";
 import { readBoard, type PositionRow, type VaultRow } from "./vault-data";
 import { VaultLine } from "./vault-line";
 
 /** What the whole list adds up to, in the strip over it. */
 export async function Stats() {
-  const { rows } = await readBoard();
+  const { rows, hot } = await readBoard();
   if (!rows.length) return null;
+  const read = hot.filter((r) => !r.unread);
+  const safe = read.filter((r) => r.percent >= MIN_PERCENT).length;
   const priced = rows.flatMap((r) => (r.value === null ? [] : [r.value]));
   const next = rows.filter((r) => r.nearest !== null).sort((a, b) => Number(a.nearest! - b.nearest!))[0];
   return (
     <dl className="stat flex gap-6 md:gap-8">
+      {read.length > 0 && (
+        <div>
+          <dt>Trending with a lock</dt>
+          <dd className={safe === 0 ? "text-down" : ""}>
+            {safe} of {read.length}
+          </dd>
+        </div>
+      )}
       <div>
         <dt>
           Value locked{priced.length < rows.length && <span className="max-sm:hidden">{`, ${priced.length} of ${rows.length} priced`}</span>}
         </dt>
         <dd>{fmtUsd(priced.length ? priced.reduce((a, b) => a + b, 0) : null)}</dd>
       </div>
-      <div>
+      <div className="max-md:hidden">
         <dt>Coins locked</dt>
         <dd>{rows.length}</dd>
       </div>

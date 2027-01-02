@@ -78,9 +78,11 @@ export function pinkLike(r: PinkTerms, now: bigint): LockLike {
 /** Totals over every lock of every source. The page lists at most shown per source, which must never change the totals. */
 export function tally<T extends LockLike & { pq?: unknown }>(sources: T[][], supply: bigint, now: bigint, shown: number) {
   const all = sources.flat();
+  const quantum = judge(all.filter((l) => l.pq), supply, now);
   return {
     judgement: judge(all, supply, now),
-    quantumPercent: judge(all.filter((l) => l.pq), supply, now).percent,
+    quantumPercent: quantum.percent,
+    opens: { quantum: quantum.nearest, wallet: judge(all.filter((l) => !l.pq), supply, now).nearest },
     locks: sources.flatMap((s) => s.slice(0, shown)),
     skipped: all.filter((l) => skipReason(l, now) !== null).length,
   };

@@ -39,13 +39,14 @@ Green and red only ever mean what they mean on OKX: up and buy, down and sell. T
 ## Layout
 
 - Full width, 16px gutters (24px from 1280px). Header 56px, sticky: mark, tabs, search with `/`, network, wallet. A 32px status bar is fixed at the bottom from 1024px: network, block the board was read at, sources.
-- Board rows are 64px, table head 40px and sticky. Ticker, age and address in the first cell, numbers right aligned, a Buy action at the end.
+- Board rows are 64px, table head 40px and sticky. Ticker, age and address in the first cell, then the lock (share, key, time left), then the market numbers right aligned, a Buy action at the end. The lock comes before the price because it is what this board has and others do not. The column a list is sorted by is always marked. A column with no number in any row is left out.
+- The strip over the board answers the headline first: how many trending coins have a lock.
 - Token page: 72px identity strip, then chart and tabs on the left and a 360px lock rail on the right.
 - Phones: identity left and price right on one line, the lock verdict directly under it, then tabs. Buy and Share are fixed at the bottom of a token page, where OKX puts Trade. Other pages have the tab bar. Tables drop columns, never scroll sideways.
 
 ## Numbers
 
-Dollars compact ($2.9K), prices with subscript zeros ($0.0₄1481), shares with one decimal from 10% up. A number nobody reports is shown as `--`. A diluted value is labelled FDV, never market cap. A sum with unpriced rows says how many were priced. Every price, candle and trade names its source on the page.
+Dollars compact ($2.9K), prices with subscript zeros ($0.0₄1481), shares with one decimal from 10% up. A number nobody reports is shown as `--`. A diluted value is labelled FDV, never market cap. A sum with unpriced rows says how many were priced. Every price, candle and trade names its source on the page: the board reads GeckoTerminal, a token page reads OKX, and the two count liquidity differently. "None found" names the lockers that were read.
 
 ## Motion
 

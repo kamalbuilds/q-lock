@@ -30,9 +30,9 @@ test("unlocking soon is the next 30 days only, and never a permanent lock", () =
   assert.equal(names(inTab("soon", rows, [], NOW)), "AB");
 });
 
-test("trending goes by volume, locked by pool depth, quantum only holds quantum", () => {
-  const rows = [row("A", { liq: 1, quantum: 5 }), row("B", { liq: 9 })];
+test("trending goes by volume, locked by share with empty pools last, quantum only holds quantum", () => {
+  const rows = [row("D", { percent: 90, liq: 14 }), row("N", { percent: 50 }), row("A", { percent: 5, liq: 1000, quantum: 5 }), row("B", { percent: 9, liq: 9000 })];
   assert.equal(names(inTab("hot", rows, [row("X", { vol: 1 }), row("Y", { vol: 2 })], NOW)), "YX");
-  assert.equal(names(inTab("locked", rows, [], NOW)), "BA");
+  assert.equal(names(inTab("locked", rows, [], NOW)), "BADN");
   assert.equal(names(inTab("quantum", rows, [], NOW)), "A");
 });

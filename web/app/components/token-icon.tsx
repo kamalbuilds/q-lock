@@ -23,7 +23,7 @@ export function PairIcon({ a, b, size = 32 }: { a: { address: string; symbol: st
 export type LockKind = "quantum" | "wallet" | "none" | "unknown";
 export const TONE: Record<LockKind, string> = { quantum: "#8cd4ff", wallet: "#c6ccd4", none: "#f4587c", unknown: "#868e97" };
 /** How much is locked decides the shackle: degrees it swings open. */
-export const SWING: Record<LockState, number> = { locked: 0, partly_locked: -13, not_locked: -34, unavailable: 0 };
+export const SWING: Record<LockState, number> = { locked: 0, partly_locked: -20, not_locked: -34, unavailable: 0 };
 export const SHACKLE = "M24 70 V36 a26 26 0 0 1 52 0 V70";
 
 /** The token's own logo as the body of a padlock. */

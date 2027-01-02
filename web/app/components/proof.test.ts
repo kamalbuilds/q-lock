@@ -86,6 +86,13 @@ test("totals cover every lock of every source, however few are listed", () => {
   assert.equal(t.locks.length, 24);
 });
 
+test("each kind of key has its own first opening, and none when that part is permanent", () => {
+  const wallet = [lock({ unlockTime: NOW + 40n * DAY }), lock({ unlockTime: NOW + 20n * DAY }), lock({ unlockTime: NOW + DAY })];
+  const quantum = [lock({ unlockTime: NOW + 90n * DAY, pq: {} } as Partial<LockLike>)];
+  assert.deepEqual(tally([quantum, wallet], SUPPLY, NOW, 12).opens, { quantum: NOW + 90n * DAY, wallet: NOW + 20n * DAY });
+  assert.equal(tally([[lock({ permanent: true, pq: {} } as Partial<LockLike>)], wallet], SUPPLY, NOW, 12).opens.quantum, null);
+});
+
 test("supply in a lock that opens this week is never called free to move", () => {
   const j = judge([lock({ amount: 1000n, unlockTime: NOW + DAY })], SUPPLY, NOW);
   assert.equal(j.percent, 0);

@@ -117,6 +117,8 @@ export type Proof = {
   judgement: Judgement | null;
   /** share of supply in counted Q-Lock locks: the part a wallet key cannot open */
   quantumPercent: number;
+  /** earliest opening of each kind of lock, null when that part never opens */
+  opens: { quantum: bigint | null; wallet: bigint | null };
   /** at most SHOWN from each source */
   locks: LockView[];
   /** locks left out of the totals, listed or not */
@@ -130,7 +132,7 @@ export type Proof = {
 export async function readProof(scan: TokenScan, now: bigint): Promise<Proof> {
   const [q, p] = await Promise.all([qlockSource(scan.address, now), pinkSource(scan.address, now)]);
   const ok = [q, p].filter((s) => s.ok);
-  if (!ok.length) return { status: { state: "unavailable", reason: "Lock records cannot be read right now." }, judgement: null, quantumPercent: 0, locks: [], skipped: 0, blocks: {}, notes: [] };
+  if (!ok.length) return { status: { state: "unavailable", reason: "Lock records cannot be read right now." }, judgement: null, quantumPercent: 0, opens: { quantum: null, wallet: null }, locks: [], skipped: 0, blocks: {}, notes: [] };
   const supply = BigInt(scan.totalSupply.value?.raw ?? 0);
   const t = tally(ok.map((s) => s.locks), supply, now, SHOWN);
   const notes = [q, p].flatMap((s) => (!s.ok && !s.quiet ? [s.reason] : []));

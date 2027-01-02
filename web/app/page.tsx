@@ -12,7 +12,7 @@ export default function Home() {
         <div className="gut flex min-h-18 flex-wrap items-center gap-x-12 gap-y-3 border-b border-line py-3">
           <div>
             <h1 className="text-xl font-bold">Can the dev dump?</h1>
-            <p className="mt-1 text-xs leading-4 text-ink-2">Every X Layer coin with its locked supply, unlock date and the key that opens it.</p>
+            <p className="mt-1 text-xs leading-4 text-ink-2">X Layer coins with their locked supply, unlock date and the key that opens it.</p>
           </div>
           <div className="min-h-10 max-md:w-full">
             <Suspense fallback={<div className="skeleton h-10 w-72" />}>

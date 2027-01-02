@@ -13,7 +13,7 @@ export default function LockPage() {
         <div className="border-b border-line">
           <div className="gut mx-auto flex min-h-18 max-w-5xl flex-col justify-center py-3">
             <h1 className="text-xl font-bold">Lock a token</h1>
-            <p className="mt-1 text-xs leading-4 text-ink-2">Holders get a public proof. You get a key file that opens the lock even if your wallet is ever stolen.</p>
+            <p className="mt-1 text-xs leading-4 text-ink-2">Holders get a public proof. Only your key file opens the lock, so a stolen wallet cannot.</p>
           </div>
         </div>
         <Suspense

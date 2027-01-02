@@ -487,7 +487,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       <aside aria-label="Your lock" className="gut border-line py-6 max-lg:border-t lg:border-l">
         <h2 className="text-base font-semibold">What holders will see</h2>
         <div className="flex justify-center py-6">
-          <LockedToken key={`${face?.address}-${at === 3}`} address={face?.address ?? null} symbol={face?.symbol} kind={what ? "quantum" : "unknown"} state={at === 3 ? "locked" : what ? "partly_locked" : "unavailable"} size={96} />
+          <LockedToken address={face?.address ?? null} symbol={face?.symbol} kind={what ? "quantum" : "unknown"} state={what ? "partly_locked" : "unavailable"} size={96} />
         </div>
         <dl className={`divide-y divide-line ${at === 3 ? "max-lg:hidden" : ""}`}>
           <Line k="Locking">{what ?? "Not picked"}</Line>

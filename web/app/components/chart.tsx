@@ -1,14 +1,14 @@
 "use client";
 
-import type { IChartApi, ISeriesApi, ISeriesMarkersPluginApi, Time, UTCTimestamp } from "lightweight-charts";
+import type { IChartApi, IPriceLine, ISeriesApi, ISeriesMarkersPluginApi, Time, UTCTimestamp } from "lightweight-charts";
 import { useEffect, useRef, useState } from "react";
 import type { Bar, Candle } from "@/lib/market";
 import { barFor, placeMarks, type Mark } from "./chart-marks";
 import { fmtPrice, fmtUsd } from "./format";
 import { usePoll } from "./use-poll";
 
-const BARS: Bar[] = ["5m", "15m", "1h", "4h", "1d"];
-type Drawn = { chart: IChartApi; candles: ISeriesApi<"Candlestick">; volume: ISeriesApi<"Histogram">; marks: ISeriesMarkersPluginApi<Time>; up: string; down: string; ice: string; steel: string };
+const BARS: Bar[] = ["1m", "5m", "15m", "1h", "4h", "1d"];
+type Drawn = { chart: IChartApi; candles: ISeriesApi<"Candlestick">; volume: ISeriesApi<"Histogram">; marks: ISeriesMarkersPluginApi<Time>; price: IPriceLine; up: string; down: string; ice: string; steel: string };
 
 /** The scale reaches below zero to make room for the volume, and those marks stay blank. */
 const axis = (p: number) => (p < 1e-14 ? "" : fmtPrice(p).slice(1));
@@ -44,10 +44,10 @@ export function PriceChart({ address, symbol, ageSec, marks }: { address: string
         handleScroll: { vertTouchDrag: false },
         localization: { priceFormatter: axis },
       });
-      const series = chart.addSeries(lib.CandlestickSeries, { upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false, priceFormat: { type: "custom", formatter: axis, minMove: 1e-12 } });
+      const series = chart.addSeries(lib.CandlestickSeries, { upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false, lastValueVisible: false, priceLineVisible: false, priceFormat: { type: "custom", formatter: axis, minMove: 1e-12 } });
       const volume = chart.addSeries(lib.HistogramSeries, { priceScaleId: "volume", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
       chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
-      setDrawn({ chart, candles: series, volume, marks: lib.createSeriesMarkers(series, []), up, down, ice: c("ice"), steel: c("steel") });
+      setDrawn({ chart, candles: series, volume, marks: lib.createSeriesMarkers(series, []), price: series.createPriceLine({ price: 0, lineWidth: 1, lineStyle: lib.LineStyle.Dotted, axisLabelTextColor: c("ground") }), up, down, ice: c("ice"), steel: c("steel") });
     });
     return () => {
       live = false;
@@ -60,13 +60,17 @@ export function PriceChart({ address, symbol, ageSec, marks }: { address: string
     if (!drawn || !candles) return;
     drawn.candles.setData(candles.map(([time, open, high, low, close]) => ({ time: time as UTCTimestamp, open, high, low, close })));
     drawn.volume.setData(candles.map(([time, open, , , close, v]) => ({ time: time as UTCTimestamp, value: v, color: `${close >= open ? drawn.up : drawn.down}66` })));
+    const end = candles.at(-1);
+    if (end) drawn.price.applyOptions({ price: end[4], color: end[4] >= end[1] ? drawn.up : drawn.down });
     const { placed } = placeMarks(candles, marks);
     drawn.marks.setMarkers(placed.map((m) => ({ time: m.time as UTCTimestamp, position: "belowBar", shape: "square", color: m.quantum ? drawn.ice : drawn.steel, text: m.n > 1 ? `${m.n} locks` : "Lock" })));
     // a refresh must not throw away the place someone scrolled to
     if (fitted.current !== bar) {
       // the last 120 candles, or further back when a lock was made earlier, with room for its label
       const first = placed.length ? candles.findIndex((c) => c[0] === placed[0].time) : candles.length;
-      drawn.chart.timeScale().setVisibleLogicalRange({ from: Math.max(Math.min(candles.length - 120, first - 4), -4), to: candles.length + 3 });
+      const from = Math.max(Math.min(candles.length - 120, first), 0);
+      const label = Math.ceil((candles.length + 3 - from) * (20 / Math.max(drawn.chart.timeScale().width(), 200)));
+      drawn.chart.timeScale().setVisibleLogicalRange({ from: Math.min(from, first - label), to: candles.length + 3 });
       fitted.current = bar;
     }
   }, [drawn, candles, marks, bar]);

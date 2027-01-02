@@ -37,10 +37,22 @@ export function arrange(rows: BoardRow[], key: SortKey, up: boolean): BoardRow[]
   });
 }
 
+/** What each list is sorted by before anyone touches a column. */
+export const FIRST: Record<Tab, { key: SortKey; up: boolean }> = {
+  hot: { key: "volume", up: false },
+  locked: { key: "percent", up: false },
+  soon: { key: "nearest", up: true },
+  quantum: { key: "percent", up: false },
+};
+/** Dollars in the pool under which a coin cannot really be traded, so its lock protects nobody. */
+const REAL_POOL = 1000;
+
 export function inTab(tab: Tab, rows: BoardRow[], hot: BoardRow[], readAt: number): BoardRow[] {
-  if (tab === "hot") return arrange(hot, "volume", false);
-  if (tab === "soon") return arrange(rows.filter((r) => r.nearest !== null && Number(r.nearest) - readAt <= SOON), "nearest", true);
-  if (tab === "quantum") return arrange(rows.filter((r) => r.quantum > 0), "percent", false);
-  // By pool depth, not by value: a price in a $40 pool can put any number on a lock.
-  return arrange(rows, "liquidity", false);
+  const { key, up } = FIRST[tab];
+  if (tab === "hot") return arrange(hot, key, up);
+  if (tab === "soon") return arrange(rows.filter((r) => r.nearest !== null && Number(r.nearest) - readAt <= SOON), key, up);
+  if (tab === "quantum") return arrange(rows.filter((r) => r.quantum > 0), key, up);
+  const real = (r: BoardRow) => (r.market?.liquidityUsd ?? 0) >= REAL_POOL;
+  const all = arrange(rows, key, up);
+  return [...all.filter(real), ...all.filter((r) => !real(r))];
 }

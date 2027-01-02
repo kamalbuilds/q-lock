@@ -125,6 +125,7 @@ function MarketStrip({ m, age }: { m: Market | null; age: number | null }) {
   ];
   if (m?.holders) cells.push(["Holders", m.holders.toLocaleString("en-US")]);
   if (age !== null) cells.push(["Age", fmtAge(age)]);
+  if (m) cells.push(["Source", m.source]);
   return (
     <dl className="stat flex gap-6 overflow-x-auto [scrollbar-width:none] xl:gap-8">
       {cells.map(([k, v, c]) => (
@@ -143,9 +144,15 @@ function verdict(p: Proof, tag: string): { head: string; text: string } {
   if (s.state === "unavailable") return { head: "Could not read the locks", text: `${s.reason} Until a lock shows here, treat the dev as free to sell.` };
   if (s.state === "not_locked") return s.note ? { head: `Under ${MIN_PERCENT}% locked`, text: `${s.note} The rest can move.` } : { head: "No lock found", text: `Nothing in Q-Lock or PinkLock stops the dev from selling ${tag}.` };
   const until = s.unlocksAt === null ? "for good" : `until ${fmtDate(s.unlocksAt)}`;
-  const mixed = p.quantumPercent > 0 && p.quantumPercent < s.lockedPercent;
+  if (p.quantumPercent > 0 && p.quantumPercent < s.lockedPercent) {
+    const from = (at: bigint | null, then: string) => (at === null ? "never opens" : `${then} ${fmtDate(isoOf(at))}`);
+    return {
+      head: `${fmtPercent(s.lockedPercent)} locked`,
+      text: `${fmtPercent(s.lockedPercent - p.quantumPercent)} ${from(p.opens.wallet, "opens with a wallet key from")}. ${fmtPercent(p.quantumPercent)} ${from(p.opens.quantum, "needs a post-quantum key file and stays shut until")}.`,
+    };
+  }
   const key = kindOf(s.lockedPercent, p.quantumPercent) === "quantum" ? "Only a post-quantum key opens it. A stolen wallet key does not." : "An ordinary wallet key opens it, so the lock is as safe as that wallet.";
-  return { head: `${fmtPercent(s.lockedPercent)} locked`, text: `${s.unlocksAt === null ? "Locked for good." : `Nobody can sell this part ${until}.`} ${mixed ? "Some of it opens with a post-quantum key, some with a wallet key." : key}` };
+  return { head: `${fmtPercent(s.lockedPercent)} locked`, text: `${s.unlocksAt === null ? "Locked for good." : `Nobody can sell this part ${until}.`} ${key}` };
 }
 
 /** Who holds the coin, only what the market source reports. */
@@ -305,13 +312,15 @@ export function ProofCard({ scan, proof, market, positions, openedAt, origin, no
               </h2>
               {locked && (
                 <p className="mt-2 flex flex-wrap gap-1">
-                  {proof.quantumPercent > 0 && <KeyChip quantum />}
-                  {percent > proof.quantumPercent && <KeyChip quantum={false} />}
+                  {[kind === "quantum", kind !== "quantum"].map((q) => (q ? proof.quantumPercent > 0 : percent > proof.quantumPercent) && <KeyChip key={String(q)} quantum={q} />)}
                 </p>
               )}
             </div>
           </div>
-          <p className="mt-3 text-ink-2">{text}</p>
+          <p className="mt-3 text-ink-2">
+            {text}
+            {market?.devPercent != null && <span className="text-ink"> The dev wallet still holds {fmtPercent(market.devPercent)}.</span>}
+          </p>
           {status.state !== "unavailable" && (
             <div className="mt-4 grid gap-2">
               <SupplyBar quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} tall />
