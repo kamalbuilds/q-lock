@@ -14,7 +14,7 @@ export const alt = "What is locked of an X Layer coin, and what the wallet behin
 export const size = OG;
 export const contentType = "image/png";
 
-const Line = ({ text, size = 40, color }: { text: string; size?: number; color?: string }) => <div style={{ display: "flex", fontSize: size, lineHeight: 1.25, color }}>{text}</div>;
+const Line = ({ text, size = 40, color }: { text: string; size?: number; color?: string }) => <div style={{ display: "flex", fontSize: size, lineHeight: 1.25, color, textWrap: "balance" }}>{text}</div>;
 
 /** How long a card waits to learn who launched the coin. Sites that fetch it give up after a few seconds. */
 const LAUNCH_MS = 4000;
@@ -69,8 +69,8 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
         }
       >
         {sells && <OgBar quantum={0} wallet={0} free={dev.percent} />}
-        {status.soon && <Line text={soonLine(status.soon)} size={34} />}
-        {pool && <Line text={poolLine(pool)} size={34} />}
+        {status.soon && <Line text={soonLine(status.soon)} size={32} />}
+        {pool && <Line text={poolLine(pool)} size={32} />}
         {dev && !sells && <Line text={`The wallet that launched it holds none of it.${pool || status.soon ? " Other wallets are not checked." : ""}`} size={pool || status.soon ? 28 : 40} color={pool || status.soon ? MUTED : undefined} />}
         {dev && !sells && !pool && !status.soon && <Line text="Other wallets are not checked." size={32} color={MUTED} />}
         {status.note && <Line text={status.note} size={26} color={MUTED} />}

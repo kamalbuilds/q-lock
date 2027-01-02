@@ -272,7 +272,7 @@ export function BoardGrid({ rows, failed, made }: { rows: BoardRow[]; /** a lock
             title={`${others} ${others === 1 ? "coin" : "coins"} locked on PinkLock`}
             text="From its date, anyone with the locking wallet can take it. We read that wallet and no others."
             side={
-              <div className="seg -ml-3 max-w-full overflow-x-auto [scrollbar-width:none] md:ml-0" role="group" aria-label="Order">
+              <div className="seg max-w-full overflow-x-auto [scrollbar-width:none]" role="group" aria-label="Order">
                 {ORDERS.map((o) => (
                   <button key={o.id} type="button" aria-pressed={order === o.id} onClick={() => setOrder(o.id)}>
                     {o.label}

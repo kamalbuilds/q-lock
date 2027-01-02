@@ -74,20 +74,20 @@ export function PositionLine({ p }: { p: PositionRow }) {
 }
 
 /** A locked pool on its coin's page. Nearly all of a pool can be locked while the pool is almost empty, so what it holds stands beside the share. */
-export const PoolRow = ({ p }: { p: PoolLock }) => (
-  <li className="flex min-h-18 items-center gap-3 rounded-control px-3 py-2">
-    <PairIcon a={p.pair[0]} b={p.pair[1]} />
+export const PoolRow = ({ p, lead = false }: { p: PoolLock; /** it stands alone at the top, as the answer */ lead?: boolean }) => (
+  <div className="flex items-center gap-3">
+    {!lead && <PairIcon a={p.pair[0]} b={p.pair[1]} />}
     <div className="min-w-0 flex-1">
-      <p className="text-base leading-5 font-semibold">{poolLine(p)}</p>
+      <p className={lead ? "text-xl leading-7 font-semibold" : "text-base leading-5 font-semibold"}>{poolLine(p)}</p>
       <p className="mt-1 text-sm leading-5 text-ink-2">
-        {p.holds ? `The whole pool holds ${p.holds}` : "What the pool holds could not be read"}, {fmtPercent(p.share)} of supply.
+        {p.holds ? `The whole pool holds ${p.holds}: ` : "The pool holds "}{fmtPercent(p.share)} of supply.
       </p>
     </div>
     <a className="inline-flex min-h-11 items-center gap-1 text-sm text-ink-2 hover:text-ink" href={explorerUrl(p.pool)} target="_blank" rel="noopener noreferrer">
       Pool <ArrowSquareOut size={14} aria-hidden="true" />
       <span className="sr-only">(opens in a new tab)</span>
     </a>
-  </li>
+  </div>
 );
 
 function VaultLock({ r }: { r: VaultRow }) {

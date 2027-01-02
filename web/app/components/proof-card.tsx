@@ -13,7 +13,7 @@ import { fmtAmount, fmtDate, fmtLeft, fmtPercent, fmtTime, fmtUsd, NONE } from "
 import { KeyCompare } from "./key-compare";
 import { bytesOf } from "./key-plate";
 import { isLoose, isoOf, kindOf, launchLocked, lockingWallets, lookedFor, percentOf } from "./proof";
-import { mixedText, noLockTitle, poolLine, postUrl, shareText, soonLine } from "./share";
+import { mixedText, noLockTitle, postUrl, shareText, soonLine } from "./share";
 import { ShareButton } from "./share-button";
 import { SharePanel } from "./share-panel";
 import { SupplyBar, SupplyLegend } from "./supply-bar";
@@ -357,7 +357,9 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
   const free = proof.held?.percent ?? null;
   const mixed = hasQuantum && hasPink;
   const parts = locked ? { quantum, wallet: percent - quantum, free } : undefined;
-  const pool = proof.pools?.[0];
+  // with no supply lock the deepest locked pool is the answer at the top, so the list below starts after it
+  const pool = noLock ? proof.pools?.[0] : undefined;
+  const pools = (proof.pools ?? []).slice(pool ? 1 : 0);
   const held = proof.held?.wallets ?? 1;
   const theWallets = `${held > 1 ? "" : "the "}${lockingWallets(held)}`;
   const fig = (n: string, label: string, tone: string) => <Figure key={label} n={n} label={label} tone={tone} small={mixed} />;
@@ -450,7 +452,11 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
 
         {status.state === "not_locked" && (
           <div className="mt-3">
-            {pool && <p className="mb-2 max-w-2xl text-xl leading-7 font-semibold">{poolLine(pool)}</p>}
+            {pool && (
+              <div className="mb-3">
+                <PoolRow p={pool} lead />
+              </div>
+            )}
             <p className="max-w-2xl text-base leading-6 text-ink-2">
               {status.soon ? `${soonLine(status.soon)} ` : status.note ? `${status.note} ` : ""}
               {lookedFor(LOCKERS)} {proof.pools === null && "Locked pools could not be read. Check again in a minute. "}
@@ -523,13 +529,17 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
           </div>
         )}
 
-        {positions.length + (proof.pools?.length ?? 0) > 0 && (
+        {positions.length + pools.length > 0 && (
           <section aria-labelledby="liquidity" className="mt-8">
             <h2 id="liquidity" className="mb-2 text-xl font-bold">
-              Locked liquidity
+              {pool ? "Other locked pools" : "Locked liquidity"}
             </h2>
             <ul className="-mx-3">
-              {proof.pools?.map((p) => <PoolRow key={p.pool} p={p} />)}
+              {pools.map((p) => (
+                <li key={p.pool} className="px-3 py-3">
+                  <PoolRow p={p} />
+                </li>
+              ))}
               {positions.map((p) => (
                 <PositionLine key={p.key} p={p} />
               ))}
