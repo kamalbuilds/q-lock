@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fmtAmount, fmtChange, fmtDate, fmtLeft, fmtLeftShort, fmtPercent, fmtPrice, fmtUsd } from "./format.ts";
+import { fmtAge, fmtAmount, fmtChange, fmtDate, fmtLeft, fmtLeftShort, fmtPercent, fmtPrice, fmtUsd, toneOf } from "./format.ts";
 import { diagnoseAddress } from "./address.ts";
 
 test("amounts and percents", () => {
@@ -58,4 +58,12 @@ test("dollars, prices and changes", () => {
   assert.equal(fmtChange(4806), "+4806%");
   assert.equal(fmtLeftShort(71 * 86400 + 4 * 3600), "71d 4h");
   assert.equal(fmtLeftShort(800 * 86400), "2y 2mo");
+});
+
+test("age shows one unit and never goes negative", () => {
+  assert.deepEqual([-5, 59, 60, 3599, 3600, 86_399, 86_400, 59 * 86_400, 60 * 86_400, 364 * 86_400, 365 * 86_400, 800 * 86_400].map(fmtAge), ["0s", "59s", "1m", "59m", "1h", "23h", "1d", "59d", "2mo", "12mo", "1y", "2y"]);
+});
+
+test("a change that prints as zero has no colour", () => {
+  assert.deepEqual([12, -3, 0, 0.001, -0.001, null, undefined].map(toneOf), ["text-up", "text-down", "text-ink-2", "text-ink-2", "text-ink-2", "text-ink-2", "text-ink-2"]);
 });

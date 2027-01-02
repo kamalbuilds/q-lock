@@ -149,7 +149,7 @@ export function AmountField({ connected, token, market, text, onText, error }: {
         </div>
         <p id="amount-note" className="mt-1 flex flex-wrap justify-between gap-x-4 text-sm text-ink-2">
           <span>
-            {fmtPercent(pct)} of supply{market?.priceUsd ? ` · ${fmtUsd(value * market.priceUsd)}` : ""}
+            {fmtPercent(pct)} of supply{market?.priceUsd ? `, ${fmtUsd(value * market.priceUsd)}` : ""}
           </span>
           <span>{connected ? `You hold ${fmtAmount(token.balance, token.decimals)}` : `Supply ${fmtAmount(token.supply, token.decimals)}`}</span>
         </p>

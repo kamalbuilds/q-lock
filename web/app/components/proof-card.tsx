@@ -97,7 +97,7 @@ function LockRow({ v, scan, now, url, price }: { v: LockView; scan: TokenScan; n
           {v.madeAt !== null && `${v.permanent ? "Made" : ", made"} ${fmtDate(isoOf(v.madeAt))}`}
         </p>
       </div>
-      <div className="leading-5">
+      <div className="min-w-0 leading-5">
         <Terms v={v} />
         {v.skip && <p className="mt-1 text-warn">Not counted. {v.skip}</p>}
         {v.pq && (

@@ -40,7 +40,8 @@ export function Account() {
     <details ref={menu} className="relative shrink-0">
       <summary className="btn btn-secondary list-none [&::-webkit-details-marker]:hidden">
         <span aria-hidden="true" className="h-2 w-2 rounded-full bg-up" />
-        <span className="font-mono text-xs">{shortAddress(wallet.account)}</span>
+        <span className="font-mono text-xs sm:hidden">{wallet.account.slice(0, 6)}</span>
+        <span className="font-mono text-xs max-sm:hidden">{shortAddress(wallet.account)}</span>
         <CaretDown size={14} aria-hidden="true" />
       </summary>
       <div className="fade absolute right-0 z-30 mt-2 w-60 rounded-panel border border-line-strong bg-raised p-2 shadow-[0_12px_32px_rgb(0_0_0/0.45)]">

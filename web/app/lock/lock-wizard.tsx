@@ -447,7 +447,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                 {kind === "token" && token && (
                   <Line k="Share of supply">
                     {fmtPercent(percentOf(lockAmount, token.supply))}
-                    {quote?.priceUsd ? ` · ${fmtUsd(quote.priceUsd * Number(formatUnits(lockAmount, token.decimals)))}` : ""}
+                    {quote?.priceUsd ? `, ${fmtUsd(quote.priceUsd * Number(formatUnits(lockAmount, token.decimals)))}` : ""}
                   </Line>
                 )}
                 <Line k="Opens">{preset === "permanent" ? "Never" : fmtDate(isoOf(preview!))}</Line>
@@ -489,7 +489,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
         <div className="flex justify-center py-6">
           <LockedToken key={`${face?.address}-${at === 3}`} address={face?.address ?? null} symbol={face?.symbol} kind={what ? "quantum" : "unknown"} state={at === 3 ? "locked" : what ? "partly_locked" : "unavailable"} size={96} />
         </div>
-        <dl className="divide-y divide-line">
+        <dl className={`divide-y divide-line ${at === 3 ? "max-lg:hidden" : ""}`}>
           <Line k="Locking">{what ?? "Not picked"}</Line>
           {kind === "token" && token && amount !== null && (
             <Line k="Share of supply">
@@ -539,10 +539,18 @@ function Locked({ done, file }: { done: Done; file: { name: string; text: string
         </a>
       </div>
       <div className="mt-8 border-t border-line pt-6 text-left text-sm leading-5 text-ink-2">
-        <p>
-          <strong className="text-ink">Keep the key file and its passphrase.</strong> They are the only way to open lock {done.id.toString()}, and there is no recovery. When the date comes, release it from <Link className="link" href="/locks">My locks</Link>.
-        </p>
-        {file && <SaveAgain file={file} />}
+        {done.unlockTime === PERMANENT ? (
+          <p>
+            <strong className="text-ink">This lock is permanent.</strong> No key opens lock {done.id.toString()}, so there is nothing to keep.
+          </p>
+        ) : (
+          <>
+            <p>
+              <strong className="text-ink">Keep the key file and its passphrase.</strong> They are the only way to open lock {done.id.toString()}, and there is no recovery. When the date comes, release it from <Link className="link" href="/locks">My locks</Link>.
+            </p>
+            {file && <SaveAgain file={file} />}
+          </>
+        )}
       </div>
     </section>
   );
