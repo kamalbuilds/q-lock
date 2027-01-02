@@ -7,9 +7,9 @@ import { readPositions } from "@/lib/vault/position";
 import { findLockEvent, readLock, readPayout } from "@/lib/vault/read";
 import { shortAddress } from "../../components/address";
 import { fmtAmount, fmtDate, fmtHolds, fmtLeft, fmtPercent } from "../../components/format";
-import { type Figure, logoData, MUTED, OG, OgBar, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
-import { isoOf, nowSec, percentOf } from "../../components/proof";
-import { TONE } from "../../components/token-icon";
+import { type Figure, INK, logoData, MUTED, OG, OgBar, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
+import { isLoose, isoOf, nowSec, percentOf } from "../../components/proof";
+import { LOOSE, TONE } from "../../components/token-icon";
 import { readLockKey, vaultOrNull } from "../../components/vault-data";
 import { checkedAt, releasedAt } from "../../t/facts";
 
@@ -54,7 +54,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const share = lock.isNFT ? `#${lock.tokenId}` : percent >= 0.01 ? fmtPercent(percent) : held !== null && decimals !== null ? fmtAmount(held, decimals) : "Lock";
   const free = supply && balance !== null ? percentOf(balance, supply) : null;
   const loose: Figure[] =
-    free === null ? [] : free >= 0.01 ? [{ n: fmtPercent(free), label: "free to sell", sub: "in the locking wallet", color: TONE.none }] : [{ n: "0%", label: "more in the locking wallet", sub: "others not checked", color: MUTED }];
+    free === null ? [] : free >= 0.01 ? [{ n: fmtPercent(free), label: "free to sell", sub: "in the locking wallet", color: isLoose(free) ? LOOSE : INK }] : [{ n: "0%", label: "more in the locking wallet", color: MUTED }];
   const ours: Figure = lock.released
     ? { n: share, label: "released", sub: "from Q-Lock", color: TONE.quantum }
     : { n: share, label: inside?.empty ? "empty position in Q-Lock" : "locked in Q-Lock", sub: lock.permanent ? "for good" : lock.unlockTime > nowSec() ? `until ${on(lock.unlockTime)}` : `key can open it since ${on(lock.unlockTime)}`, color: TONE.quantum };
@@ -66,9 +66,11 @@ export default async function Image({ params }: { params: Promise<{ id: string }
       logo={logo}
       letters={lock.isNFT ? "LP" : [...(symbol ?? "?")].slice(0, 2).join("").toUpperCase()}
       symbol={lock.isNFT ? `${positionKind(lock.token) ?? "NFT"} position` : `$${(symbol ?? shortAddress(lock.token)).slice(0, 14)}`}
-      contract={shortAddress(lock.token)}
+      // this card is about one lock: the coin's own card adds up all of them
+      contract={`${shortAddress(lock.token)}, lock ${id} only`}
       kind="quantum"
       state={lock.released ? "not_locked" : "locked"}
+      split={!lock.released && isLoose(free) ? free! / (free! + percent) : 0}
       beside={<OgFigures figures={figures} tight={!!publicKey} />}
     >
       {!lock.released && !lock.isNFT && <OgBar quantum={percent} wallet={0} free={free ?? 0} />}

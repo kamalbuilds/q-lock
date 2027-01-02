@@ -494,7 +494,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault, 
               <strong className="font-semibold text-ice">Are you the dev?</strong> A <Nw>Q-Lock</Nw> opens only with your key file, so a stolen wallet cannot open it.
             </p>
             <a className="btn btn-secondary mt-3 max-md:w-full" href={`/lock?token=${address}`}>
-              <ShieldCheck size={16} weight="fill" aria-hidden="true" /> Lock {symbol ?? "it"} with Q-Lock
+              <ShieldCheck size={16} weight="fill" aria-hidden="true" /> {vaultOpen() ? "Lock" : "Prepare a lock for"} {symbol ?? "it"} with Q-Lock
             </a>
             <VaultNote className="mt-2" />
           </div>

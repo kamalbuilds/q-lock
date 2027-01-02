@@ -80,7 +80,7 @@ export default function How() {
             <h2 id="try" className="mb-2 text-xl leading-7 font-bold">
               Watch X Layer check one
             </h2>
-            <p className="mb-4 text-ink-2">The check is built into the chain. Your browser makes a throwaway key, signs with it, then changes one bit and asks again.</p>
+            <p className="mb-4 text-ink-2">The check is built into the chain. Your browser makes the two kinds of key a Q-Lock needs, signs with both, then changes one bit and asks again. Nobody uses these keys.</p>
             <AskChain />
           </section>
         </div>

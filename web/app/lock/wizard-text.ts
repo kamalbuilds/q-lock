@@ -26,3 +26,6 @@ export const traitText = (t: Traits, symbol: string, decimals: number): string[]
   ...(t.limit !== null ? [`${symbol} allows at most ${fmtAmount(t.limit, decimals)} in one transfer, so a bigger lock has to be released in parts.`] : []),
   ...(t.delay ? [`${symbol} makes a sender wait between transfers. All its releases leave from the vault, so yours may have to wait for someone else's.`] : []),
 ];
+
+/** Whether a ticker was typed out. Tickers come with odd capitals and look-alike forms: what counts is that it was typed, not how. */
+export const sameWord = (typed: string, word: string) => !!word.trim() && typed.trim().normalize("NFKC").toLowerCase() === word.trim().normalize("NFKC").toLowerCase();

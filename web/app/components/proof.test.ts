@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { schedule } from "../../lib/pinklock.ts";
-import { isoOf, judge, kindOf, percentOf, pinkLike, skipReason, supplyParts, tally, toStatus, walletsBehind, type LockLike } from "./proof.ts";
+import { isoOf, judge, kindOf, percentOf, pinkLike, skipReason, supplyParts, tally, toStatus, walletsBehind, type LockLike, isLoose } from "./proof.ts";
 
 const NOW = 1_800_000_000n;
 const DAY = 86_400n;
@@ -142,4 +142,8 @@ test("no lock found is only said when every locker answered", () => {
   assert.equal(toStatus(none, "").state, "not_locked");
   // a share that was found still stands
   assert.equal(toStatus(judge([lock({ amount: 200n })], SUPPLY, NOW), "PinkLock did not answer.").state, "partly_locked");
+});
+
+test("red is for a share that was read and is 1% of supply or more", () => {
+  assert.deepEqual([null, 0, 0.03, 0.99, 1, 3.18, 90].map(isLoose), [false, false, false, false, true, true, true]);
 });

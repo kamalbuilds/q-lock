@@ -2,9 +2,9 @@ import { connection } from "next/server";
 import { ScanError, scanToken } from "@/lib/scan";
 import { diagnoseAddress, shortAddress } from "../../components/address";
 import { fmtDate, fmtPercent } from "../../components/format";
-import { type Figure, logoData, MUTED, OG, OgBar, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
-import { isoOf, kindOf, lockingWallets, MIN_PERCENT, nowSec } from "../../components/proof";
-import { TONE } from "../../components/token-icon";
+import { type Figure, INK, logoData, MUTED, OG, OgBar, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
+import { isLoose, isoOf, kindOf, lockingWallets, MIN_PERCENT, nowSec } from "../../components/proof";
+import { LOOSE, TONE } from "../../components/token-icon";
 import { readDev, readProof } from "../../components/vault-data";
 import { checkedAt } from "../facts";
 
@@ -57,8 +57,8 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
         state="not_locked"
         beside={
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", fontSize: 96, fontWeight: 800, letterSpacing: -4, lineHeight: 1.1, color: TONE.none }}>{status.note ? `Under ${MIN_PERCENT}% locked` : "No lock found"}</div>
-            {sells && <OgFigures figures={[{ n: fmtPercent(dev.percent), label: "free to sell", sub: "in the launch wallet, others not checked", color: TONE.none }]} />}
+            <div style={{ display: "flex", fontSize: 96, fontWeight: 800, letterSpacing: -4, lineHeight: 1.1 }}>{status.note ? `Under ${MIN_PERCENT}% locked` : "No lock found"}</div>
+            {sells && <OgFigures figures={[{ n: fmtPercent(dev.percent), label: "in the launch wallet", sub: "free to sell", color: isLoose(dev.percent) ? LOOSE : INK }]} />}
           </div>
         }
       >
@@ -89,20 +89,20 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
     free === null
       ? []
       : free >= 0.01
-        ? [{ n: fmtPercent(free), label: "free to sell", sub: `in ${theWallets}`, color: TONE.none }]
-        : [{ n: "0%", label: `more in ${theWallets}`, sub: "others not checked", color: MUTED }];
+        ? [{ n: fmtPercent(free), label: "free to sell", sub: `in ${theWallets}`, color: isLoose(free) ? LOOSE : INK }]
+        : [{ n: "0%", label: `more in ${theWallets}`, color: MUTED }];
   // the larger share leads, except that a card with both lockers always starts with ours
   const figures = !mixed && free !== null && free > percent ? [...loose, ...lockers] : [...lockers, ...loose];
   // the line and the key speak for the whole number above them, so no wallet may open a part of it
   const key = !mixed && quantum > 0 ? proof.locks.find((l) => l.pq?.signed && !l.skip)?.pq?.signed?.publicKey : undefined;
 
   return ogImage(
-    <OgProof {...coin} kind={kindOf(percent, quantum)} state={status.state} beside={<OgFigures figures={figures} tight={!!key} />}>
+    <OgProof {...coin} kind={kindOf(percent, quantum)} state={status.state} split={isLoose(free) ? free! / (free! + percent) : 0} beside={<OgFigures figures={figures} tight={!!key} />}>
       <OgBar quantum={quantum} wallet={pink} free={free ?? 0} />
       {!mixed && quantum > 0 && (
         <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>{proof.opens.quantum === null ? "Nobody can open this. Not even the dev." : "Steal the dev's wallet. This still won't open."}</div>
       )}
-      {quantum === 0 && <Line text={proof.opens.wallet === null ? "Locked for good." : `From ${on(proof.opens.wallet)} anyone with the dev's wallet can take it.`} />}
+      {quantum === 0 && <Line text={proof.opens.wallet === null ? "Locked for good." : `From ${on(proof.opens.wallet)} the locking wallet can take it.`} />}
       {proof.notes.length > 0 && <Line text="One locker did not answer, so more may be locked." size={28} color={MUTED} />}
       {key && <OgKeys hex={key} name={proof.locks.filter((l) => l.pq && !l.skip).length > 1 ? "The newest lock's post-quantum key" : "This lock's post-quantum key"} />}
     </OgProof>,

@@ -339,7 +339,7 @@ export function ReleasePanel({ id }: { id: string }) {
           <div className="p-4 md:p-6">
             <Label htmlFor="to">Send to</Label>
             <textarea id="to" rows={2} className="field resize-none py-3 font-mono leading-6 break-all" value={to} onChange={(e) => setTo(e.target.value.replace(/\s/g, ""))} autoComplete="off" spellCheck={false} placeholder="0x..." aria-invalid={!!to && !recipientOk} />
-            {wallet && to === wallet.account && <p className="mt-2 text-sm text-ink-2">Your connected wallet.</p>}
+            {wallet && to === wallet.account && <p className="mt-2 text-sm text-ink-2">Your connected wallet. If someone else may hold its key, send to another one.</p>}
             <Err>{to && !recipientOk ? recipient.error : null}</Err>
             {lock.isNFT ? (
               <p className="mt-4 text-sm text-ink-2">The whole position goes out at once.</p>
