@@ -72,3 +72,19 @@ test("a fully diluted value is never reported as market cap", async () => {
     restore();
   }
 });
+
+test("a silent OKX holds a long list back once, not once per group", async (t) => {
+  const restore = upstream(() => true);
+  const quick = globalThis.fetch;
+  globalThis.fetch = ((input: string) => (new URL(input).hostname === "web3.okx.com" ? new Promise(() => {}) : quick(input))) as typeof fetch;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const many = Array.from({ length: 30 }, (_, i): Address => getAddress(`0x${(i + 900).toString(16).padStart(40, "0")}`));
+    const list = readMarkets(many);
+    t.mock.timers.tick(6000);
+    assert.deepEqual([...new Set([...(await list).values()].map((m) => m.source))], ["GeckoTerminal"]);
+    assert.equal((await list).size, 30);
+  } finally {
+    restore();
+  }
+});

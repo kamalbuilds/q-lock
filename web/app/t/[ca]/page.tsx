@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { connection } from "next/server";
 import Link from "next/link";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import { getAddress } from "viem";
 import { readMarket, type Market } from "@/lib/market";
@@ -25,14 +25,18 @@ const safeDecode = (s: string) => {
   }
 };
 
+// the title and the page ask for the same things, so one request reads them once and at one time
+const scanOnce = cache(async (address: string) => ({ scan: await scanToken(address), now: nowSec() }));
+const proofOnce = cache(readProof);
+
 /** The line under a shared link: what is locked and until when, from the same reads as the page. */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection();
   const d = diagnoseAddress(safeDecode((await params).ca));
   if (!d.ok) return { title: "Check a token", robots: { index: false } };
   try {
-    const scan = await scanToken(d.address);
-    const { status, notes } = await readProof(scan, nowSec());
+    const { scan, now } = await scanOnce(d.address);
+    const { status, notes } = await proofOnce(scan, now);
     const tag = scan.symbol.value ? `$${scan.symbol.value}` : shortAddress(d.address);
     const title =
       status.state === "locked" || status.state === "partly_locked" ? `${tag}: ${notes.length ? "at least " : ""}${fmtPercent(status.lockedPercent)} of supply locked ${status.unlocksAt === null ? "for good" : `until ${fmtDate(status.unlocksAt)}`}` : status.state === "not_locked" ? `${tag}: ${status.note ? "under 1% of supply locked" : "no lock found"}` : tag;
@@ -83,16 +87,16 @@ async function Result({ params }: Props) {
   const d = diagnoseAddress(raw);
   let scan: TokenScan | null = null;
   let read: { proof: Proof; market: Market | null; positions: PositionRow[] } | null = null;
-  const now = nowSec();
+  let now = 0n;
   let problem: { title: string; text: string; retry: boolean } | null = null;
   if (!d.ok) problem = { title: "That is not an address", text: d.message, retry: false };
   else if (Object.values(NFT_MANAGERS).some((m) => m.toLowerCase() === d.address.toLowerCase()))
     problem = { title: "That is a position manager", text: "It holds liquidity positions, not a token. Locked positions are listed on the home page.", retry: false };
   else {
     try {
-      scan = await scanToken(d.address);
+      ({ scan, now } = await scanOnce(d.address));
       const token = getAddress(scan.address);
-      const [proof, market, positions] = await Promise.all([readProof(scan, now), readMarket(token), readTokenPositions(token, now)]);
+      const [proof, market, positions] = await Promise.all([proofOnce(scan, now), readMarket(token), readTokenPositions(token, now)]);
       read = { proof, market, positions };
     } catch (e) {
       if (!(e instanceof ScanError)) throw e;

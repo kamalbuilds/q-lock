@@ -113,18 +113,26 @@ function fromOkx(o: Record<string, unknown> | null): Market | null {
 
 /** OKX pages are read one per token, this many at a time. */
 const OKX_AT_ONCE = 12;
+/** All of them together get this long. Whoever has no answer by then is asked at GeckoTerminal. */
+const OKX_MS = 6000;
 
 /** Same order of sources for one token or fifty, so a price never differs between two pages. */
 export async function readMarkets(addresses: Address[]): Promise<Map<Address, Market>> {
   const out = new Map<Address, Market>();
-  for (let i = 0; i < addresses.length; i += OKX_AT_ONCE) {
-    await Promise.all(
-      addresses.slice(i, i + OKX_AT_ONCE).map(async (a) => {
-        const m = fromOkx(await okxInfo(a));
-        if (m) out.set(a, m);
-      }),
-    );
-  }
+  let open = true;
+  const okx = async () => {
+    for (let i = 0; open && i < addresses.length; i += OKX_AT_ONCE)
+      await Promise.all(
+        addresses.slice(i, i + OKX_AT_ONCE).map(async (a) => {
+          const m = fromOkx(await okxInfo(a));
+          if (m && open) out.set(a, m);
+        }),
+      );
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([okx(), new Promise((done) => (timer = setTimeout(done, OKX_MS)))]);
+  clearTimeout(timer);
+  open = false;
   const rest = addresses.filter((a) => !out.has(a));
   if (rest.length) for (const [a, m] of await geckoMarkets(rest)) out.set(a, m);
   return out;
