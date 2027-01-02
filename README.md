@@ -1,10 +1,10 @@
 # Q-Lock
 
-**Lock a token so that only a post-quantum key can ever release it, and let anyone check the lock in seconds.**
+**An anti-rug lock for memecoins on X Layer: the creator's wallet alone can never open it, and anyone can check it in seconds.**
 
 Live app: https://qlock-xlayer.vercel.app
 
-![Trending X Layer coins with their locked supply beside price, market cap and volume](docs/img/market.png)
+![Proof page for a token with 20% of supply locked](docs/img/proof.png)
 
 ## The problem
 
@@ -14,21 +14,17 @@ On an ordinary locker the answer to the second question is a wallet key. Whoever
 
 ## What Q-Lock does
 
-1. **Lock.** Pick an ERC-20 amount or a Uniswap V3 or V4 position, choose a date, and create a post-quantum key file in the browser.
+1. **Lock.** Pick an ERC-20 amount or a Uniswap V3 or V4 position, from any launchpad, choose a date, and create a post-quantum key file in the browser.
 2. **Prove.** Every token gets a public page with the amount, the share of supply, the unlock date and what opens the lock. It comes with an image made for sharing.
 3. **Release.** After the date, the tokens move only with an ML-DSA-65 signature from that key file. The wallet that made the lock cannot release them by itself.
 
-## Built for the trader who has GMGN or OKX DEX open
+The leaderboard also reads PinkLock, so traders see current locks from both in one ranking, each labelled with what opens it.
 
-- **Market.** Trending X Layer coins with the locked share, the unlock date and the key that opens it, next to price, market cap, liquidity, volume and trades. Tabs for every locked coin, the ones unlocking this month and the Quantum-Locked ones.
-- **Token page.** Live candles with each lock drawn on the candle it was made in, the latest trades, and the lock where an order form usually sits: share of supply, who can open it, countdown.
-- **Both lockers in one place.** Locks are read from Q-Lock and PinkLock straight from the chain, each labelled with what opens it.
+## Why it is hard to copy
 
-![Token page for a coin with 20% of supply locked, with the lock marked on its price chart](docs/img/proof.png)
-
-Creating a lock works like a swap form, and the panel beside it shows what holders will see.
-
-![Lock form with the amount, its share of supply and a live summary](docs/img/lock.png)
+- **The signature check is the lock.** `unlock` has no owner test. It asks X Layer's ML-DSA-65 precompile whether the key file signed this exact release, and moves tokens only on a yes. This is a different release path, not a badge on a wallet-key one.
+- **The whole path is built.** Key creation, an encrypted key file that is reopened before any token moves, in-browser signing for two post-quantum schemes, and release from any wallet.
+- **Locks are comparable.** Q-Lock and PinkLock locks holding at least 1% of supply, and not yet due, sit in one ranking, each labelled with what opens it, so the difference shows at the moment a buyer looks.
 
 ## How it fits together
 
@@ -37,7 +33,7 @@ flowchart LR
   subgraph Browser
     W[Lock wizard]
     K[Key file<br/>encrypted with a passphrase]
-    P[Market and token pages]
+    P[Proof page and leaderboard]
   end
   subgraph XLayer[X Layer mainnet]
     V[PQLockVault]
@@ -122,6 +118,6 @@ npm run dev
 | `scripts/` | Precompile check, deployment, mainnet run, PinkLock survey |
 | `web/lib/vault/` | Keys, key file, signing and vault reads in the browser |
 | `web/app/` | Leaderboard, proof page, lock wizard, release page |
-| `DEPLOYMENTS.md` | Addresses, transactions and the OKX DEX fee findings |
+| `DEPLOYMENTS.md` | Network, addresses, transactions and precompile checks |
 
 Built with [okx/xlayer-sdk](https://github.com/okx/xlayer-sdk), OpenZeppelin, Foundry, viem and Next.js.
