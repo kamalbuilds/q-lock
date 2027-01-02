@@ -104,6 +104,22 @@ contract SurchargeToken is ERC20("Surcharge", "SUR") {
     }
 }
 
+/// @dev Takes one unit more than it sends, like deposit tokens that round against the sender, and pays yield.
+contract RoundingToken is ERC20("Rounding", "RND") {
+    constructor() {
+        _mint(msg.sender, 1_000e18);
+    }
+
+    function accrue(address who, uint256 value) external {
+        _mint(who, value);
+    }
+
+    function _update(address from, address to, uint256 value) internal override {
+        super._update(from, to, value);
+        if (from != address(0)) super._update(from, address(0), 1);
+    }
+}
+
 contract RefusesOKB {}
 
 /// @dev Refuses transfers above 40 tokens unless the sender is the exempt deployer.
@@ -606,6 +622,24 @@ contract PQLockVaultTest is Test {
         assertEq(sur.balanceOf(address(vault)), 101e18);
     }
 
+    /// @dev What the vault holds beyond its locks belongs to none of them, so it pays for rounding first.
+    function test_YieldCoversRoundingOnAFullRelease() public {
+        RoundingToken t = new RoundingToken();
+        uint256 a = _own(t, AMT, 1);
+        uint256 b = _own(t, AMT, 1);
+        t.accrue(address(vault), 1);
+        vm.warp(unlockAt);
+        _release(1, a, safe, AMT);
+        assertTrue(vault.getLock(a).released);
+        assertEq(t.balanceOf(address(vault)), AMT);
+        PQLockVault.Proof memory p = _signUnlock(1, b, safe, AMT);
+        vm.expectRevert(); // no yield left: the token has nothing to round with
+        vault.unlock(b, safe, AMT, NEVER, p);
+        _release(1, b, safe, AMT - 1);
+        assertTrue(vault.getLock(b).released);
+        assertEq(t.balanceOf(address(vault)), 0);
+    }
+
     function test_InertTransferKeepsTheLockOpen() public {
         InertToken t = new InertToken();
         uint256 id = _own(t, AMT, 1);
@@ -659,6 +693,21 @@ contract PQLockVaultTest is Test {
             unlockAt + 1,
             _sign(3, vault.lockDigest(address(this), address(t), AMT, unlockAt + 1, slhPk))
         );
+    }
+
+    /// @dev Half the balance is gone and the token charges a tenth on top. The second lock still gets its half.
+    function test_SurchargeOnAShrunkBalanceLeavesTheOthersTheirShare() public {
+        SurchargeToken t = new SurchargeToken();
+        uint256 a = _own(t, AMT, 1);
+        uint256 b = _own(t, AMT, 1);
+        vm.prank(address(vault));
+        t.transfer(address(0xdead), 100e18 / uint256(11) * 10); // leaves 100 and a few units
+        uint256 held = t.balanceOf(address(vault));
+        vm.warp(unlockAt);
+        _release(1, a, safe, 50e18);
+        uint256 share = t.balanceOf(address(vault)) * AMT / vault.owed(address(t));
+        assertGe(share, held / 2);
+        assertEq(vault.owed(address(t)), vault.getLock(a).amount + vault.getLock(b).amount);
     }
 
     function test_EmptiedVaultKeepsTheLockOpen() public {

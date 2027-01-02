@@ -270,9 +270,12 @@ contract PQLockVault is ReentrancyGuard, Ownable2Step {
         IERC20(token).safeTransfer(to, short ? Math.mulDiv(amount, held, owedBefore) : amount);
         uint256 left = IERC20(token).balanceOf(address(this));
         if (left >= held) revert NothingSent();
-        uint256 taken = held - left;
-        if (short) taken = Math.mulDiv(taken, owedBefore, held, Math.Rounding.Ceil);
-        return taken > amount ? taken - amount : 0;
+        if (short) {
+            uint256 taken = Math.mulDiv(held - left, owedBefore, held, Math.Rounding.Ceil);
+            return taken > amount ? taken - amount : 0;
+        }
+        uint256 due = owedBefore - amount; // anything held beyond this belongs to no lock and pays first
+        return left < due ? due - left : 0;
     }
 
     function _pullNFT(address token, uint256 tokenId) private returns (uint256) {

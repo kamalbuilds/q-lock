@@ -22,7 +22,7 @@ The second command locks 0.0005 WOKB, shows an early unlock being refused, exten
 
 ## Guards
 
-`node scripts/guard-check.mjs` breaks each guard of the vault in a scratch copy and runs the test that protects it. On 2027-01-02 all 53 broken guards turned their test red, and the unbroken contract passed all 43 tests in `forge test`. One of those is an invariant test: over 2,880 random calls, open locks never add up to more than the vault holds.
+`node scripts/guard-check.mjs` breaks each guard of the vault in a scratch copy and runs the test that protects it. On 2027-01-02 all 55 broken guards turned their test red, and the unbroken contract passed all 45 tests in `forge test`. One of those is an invariant test: over 2,880 random calls, open locks never add up to more than the vault holds.
 
 ## Precompiles
 
