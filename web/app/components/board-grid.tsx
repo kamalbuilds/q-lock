@@ -258,8 +258,8 @@ export function BoardGrid({ rows, failed }: { rows: BoardRow[]; /** a lock sourc
           {thin.length > 0 && (
             <details className="group bg-panel">
               <summary id="thin" className="fold flex min-h-11 cursor-pointer items-center px-4 text-sm text-ink-2 hover:text-ink">
-                <span className="group-open:hidden">Show {thin.length} more with under {fmtUsd(REAL_POOL)} in their pools</span>
-                <span className="hidden group-open:inline">{thin.length} with under {fmtUsd(REAL_POOL)} in their pools: hard to sell, locked or not</span>
+                <span className="group-open:hidden">Show {thin.length} more with under {fmtUsd(REAL_POOL)} in their pools, or no price</span>
+                <span className="hidden group-open:inline">{thin.length} with under {fmtUsd(REAL_POOL)} in their pools, or no price</span>
               </summary>
               <Rows of="thin">{thin.map((r) => row(ofRow(r, false)))}</Rows>
             </details>
