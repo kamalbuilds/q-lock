@@ -18,8 +18,8 @@ interface IIdentitySBT {
 /// pass and an ML-DSA-65 signature from the registered key. Extended and permanent locks also need
 /// SLH-DSA-SHA2-128s. No ECDSA key, including the creator's or the admin's, can move locked tokens. The
 /// admin can only set the fee for new locks, up to MAX_LOCK_FEE, and record the identity SBT once.
-/// @dev Locks of one token share a balance. Tokens that shrink balances on their own (negative rebases) or
-/// charge the sender more than the amount sent are not supported.
+/// @dev Locks of one token share a balance. Tokens that shrink balances on their own (negative rebases) are
+/// not supported.
 contract PQLockVault is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -149,8 +149,10 @@ contract PQLockVault is ReentrancyGuard {
             IERC721(l.token).transferFrom(address(this), to, amount);
         } else {
             l.amount -= amount;
+            uint256 extra = _pushERC20(l.token, to, amount);
+            if (extra > l.amount) revert BadAmount();
+            l.amount -= extra;
             l.released = l.amount == 0;
-            IERC20(l.token).safeTransfer(to, amount);
         }
     }
 
@@ -223,6 +225,15 @@ contract PQLockVault is ReentrancyGuard {
         received = IERC20(token).balanceOf(address(this)) - balanceBefore;
         if (received > amount) received = amount; // a rebase during the transfer is not a deposit
         if (received == 0) revert NothingReceived();
+    }
+
+    /// @dev Returns what the token took from the vault beyond `amount`. The lock being released pays it, so
+    /// no lock can spend the tokens of another.
+    function _pushERC20(address token, address to, uint256 amount) private returns (uint256 extra) {
+        uint256 expected = IERC20(token).balanceOf(address(this)) - amount;
+        IERC20(token).safeTransfer(to, amount);
+        uint256 left = IERC20(token).balanceOf(address(this));
+        if (left < expected) extra = expected - left;
     }
 
     function _pullNFT(address token, uint256 tokenId) private returns (uint256) {
