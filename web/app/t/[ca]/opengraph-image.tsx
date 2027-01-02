@@ -59,6 +59,7 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
       <OgProof
         {...coin}
         {...soonLook(status.soon)}
+        tight={!!pool}
         beside={
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ display: "flex", fontSize: sells ? 64 : 84, fontWeight: 800, letterSpacing: sells ? -2 : -3, lineHeight: 1.1 }}>{noLockTitle(status)}</div>

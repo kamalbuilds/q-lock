@@ -56,7 +56,7 @@ function Terms({ v }: { v: LockView }) {
       <a className="link hit font-mono text-xs" href={explorerUrl(v.pink!.owner)} target="_blank" rel="noopener noreferrer">
         {shortAddress(v.pink!.owner)}
       </a>{" "}
-      can take it.
+      can take {v.steps ? "what opens" : "it"}.
       {"everySec" in s && (
         <>
           {" "}
@@ -96,7 +96,7 @@ function LockRow({ v, scan, now, url, price, free, maker }: { v: LockView; scan:
           "Never opens."
         ) : (
           <>
-            Opens <On at={v.unlockTime} />, in <TimeLeft until={Number(v.unlockTime)} />.
+            {v.steps ? "The next part opens" : "Opens"} <On at={v.unlockTime} />, in <TimeLeft until={Number(v.unlockTime)} />.
           </>
         )}
         {v.madeAt !== null && (
