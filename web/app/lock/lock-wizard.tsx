@@ -175,7 +175,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   });
 
   // a finished lock is shown once: someone who comes back here wants the next one
-  const reset = useEffectEvent(() => {
+  const startOver = () => {
     setDone(null);
     setStep(0);
     setPicked(null);
@@ -185,7 +185,8 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
     setPreset("90");
     setCustomDate("");
     key.reset();
-  });
+  };
+  const reset = useEffectEvent(startOver);
   useEffect(() => {
     if (done) return () => reset();
   }, [done]);
@@ -472,7 +473,10 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
     return (
       <Waiting
         sent={sent}
-        onFound={() => setSent(null)}
+        onFound={() => {
+          startOver();
+          setSent(null);
+        }}
         onFailed={() => {
           // the key went when the lock was sent, so it has to come from its file again
           key.reset();

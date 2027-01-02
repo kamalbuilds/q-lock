@@ -509,6 +509,7 @@ async function buildBoard(): Promise<Board> {
   }
 
   const at = await client.getBlockNumber().catch(() => null);
+  if (at === null) complete = false;
   const pairs = await pairsAmong(client, [...running.keys()]).catch((e) => (console.error("pool tokens", e), null));
 
   const tokens = [...running.keys()];
