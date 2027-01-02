@@ -11,19 +11,15 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 async function Body({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!/^\d{1,20}$/.test(id)) notFound();
-  return (
-    <div className="max-w-3xl">
-      <ReleasePanel id={id} />
-    </div>
-  );
+  return <ReleasePanel id={id} />;
 }
 
 export default function ReleasePage({ params }: { params: Promise<{ id: string }> }) {
   return (
     <>
       <SiteHeader />
-      <main id="main" className="wrap py-8 md:py-12">
-        <Suspense fallback={<div className="skeleton h-80 rounded-panel" />}>
+      <main id="main">
+        <Suspense fallback={<div className="gut py-6"><div className="skeleton h-80" /></div>}>
           <Body params={params} />
         </Suspense>
       </main>

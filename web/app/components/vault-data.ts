@@ -4,7 +4,7 @@ import { client, type TokenScan } from "@/lib/scan";
 import { vaultAbi } from "@/lib/vault/abi";
 import { CHAIN_ID, NFT_MANAGERS, positionKind, VaultConfigError, vaultAddress } from "@/lib/vault/config";
 import { findLockEvent, findLockTx, readAllLocks, readTokenLocks, type AllLocks, type LockInfo } from "@/lib/vault/read";
-import { readMarkets } from "@/lib/market";
+import { readListed, trendingCoins, type Listed } from "@/lib/market";
 import { readPinkSnapshot, readPinkToken, RETRY_MS, schedule, type PinkSchedule } from "@/lib/pinklock";
 import { unanswered } from "@/lib/rpc";
 import { shortAddress } from "./address";
@@ -19,6 +19,8 @@ export type LockView = LockLike & {
   /** why it is left out of the totals, null when it counts */
   skip: string | null;
   tx: Hex | null;
+  /** unix seconds the lock was made, null when its block could not be read */
+  madeAt: bigint | null;
   pq?: { id: bigint; hash: Hex; dual: boolean; at: bigint; ours: boolean };
   pink?: { id: bigint; owner: Address; schedule: PinkSchedule };
 };
@@ -77,12 +79,18 @@ async function qlockSource(token: Address, now: bigint): Promise<Source> {
         counted: l.counted,
         skip: skipReason({ amount: l.amount, unlockTime: l.unlockTime, permanent: l.permanent, released: l.released, counted: l.counted }, now),
         tx: null,
+        madeAt: null,
         pq: { id: l.id, hash: l.mlDsaPkHash, dual: l.dual, at: l.lockedAtBlock, ours: l.creator === admin },
       }))
       .sort((a, b) => Number(a.skip !== null) - Number(b.skip !== null) || Number(b.pq!.id - a.pq!.id));
     const shown = views.slice(0, SHOWN);
     const txs = await Promise.allSettled(shown.map((v) => findLockTx(client, { id: v.pq!.id, lockedAtBlock: v.pq!.at }, vault)));
-    shown.forEach((v, i) => (v.tx = txs[i].status === "fulfilled" ? txs[i].value : null));
+    const made = await Promise.allSettled(shown.map((v) => client.getBlock({ blockNumber: v.pq!.at })));
+    shown.forEach((v, i) => {
+      const [tx, at] = [txs[i], made[i]];
+      v.tx = tx.status === "fulfilled" ? tx.value : null;
+      v.madeAt = at.status === "fulfilled" ? at.value.timestamp : null;
+    });
     return { ok: true, block, locks: views };
   } catch (e) {
     return unreadable("The Q-Lock vault", e);
@@ -95,7 +103,7 @@ async function pinkSource(token: Address, now: bigint): Promise<Source> {
     const locks: LockView[] = snap.records
       .map((r) => {
         const like = pinkLike(r, now);
-        return { ...like, key: `p${r.id}`, locker: "PinkLock" as const, skip: skipReason(like, now), tx: null, pink: { id: r.id, owner: r.owner, schedule: schedule(r) } };
+        return { ...like, key: `p${r.id}`, locker: "PinkLock" as const, skip: skipReason(like, now), tx: null, madeAt: r.lockDate, pink: { id: r.id, owner: r.owner, schedule: schedule(r) } };
       })
       .sort((a, b) => Number(a.skip !== null) - Number(b.skip !== null) || Number(b.pink!.id - a.pink!.id));
     return { ok: true, block: snap.block, locks };
@@ -140,7 +148,10 @@ export type BoardRow = {
   token: Address;
   name: string | null;
   symbol: string | null;
+  /** share of supply in locks that count, 0 when none was found */
   percent: number;
+  /** a locker did not answer, so "no lock" would be a guess */
+  unread: boolean;
   /** the part of percent that only a post-quantum key opens */
   quantum: number;
   lockers: Locker[];
@@ -151,8 +162,7 @@ export type BoardRow = {
   vesting: boolean;
   /** dollars, null when nobody quotes a price */
   value: number | null;
-  liquidity: number | null;
-  change24h: number | null;
+  market: Listed | null;
 };
 export type Side = { address: Address; symbol: string };
 export type PositionRow = { key: string; id: bigint; kind: string; tokenId: bigint; pair: [Side, Side] | null; unlockTime: bigint; permanent: boolean; tx: Hex | null };
@@ -161,8 +171,15 @@ export type VaultRow = { id: bigint; token: Address; symbol: string | null; what
 export type Board = {
   /** null until the vault address is set, or when the vault did not answer */
   vault: { address: Address; total: bigint; block: bigint; rows: VaultRow[] } | null;
+  /** every coin with a lock that counts */
   rows: BoardRow[];
+  /** the coins traded most right now, locked or not. Empty when the market source did not answer. */
+  hot: BoardRow[];
   positions: PositionRow[];
+  /** unix seconds: ages and "soon" are measured from here, so a cached page agrees with itself */
+  readAt: number;
+  /** block the PinkLock records were read at */
+  block: bigint | null;
   /** false when a locker could not be read, so a missing row is not read as "no locks" */
   complete: boolean;
 };
@@ -267,7 +284,8 @@ async function buildBoard(): Promise<Board> {
   };
 
   const vault = vaultOrNull();
-  const [q, snap] = await Promise.allSettled([vault ? vaultLocks(vault) : Promise.resolve(null), readPinkSnapshot()]);
+  const [q, snap, trending] = await Promise.allSettled([vault ? vaultLocks(vault) : Promise.resolve(null), readPinkSnapshot(), trendingCoins()]);
+  const { coins: hits, listed: known } = trending.status === "fulfilled" ? trending.value : { coins: [], listed: new Map<Address, Listed>() };
   if (q.status === "rejected") {
     console.error("Q-Lock vault", q.reason);
     complete = false;
@@ -294,7 +312,7 @@ async function buildBoard(): Promise<Board> {
     }
   }
 
-  const tokens = [...byToken.keys()];
+  const tokens = [...new Set([...byToken.keys(), ...hits.map((h) => h.address)])];
   const info = await client.multicall({
     allowFailure: true,
     contracts: tokens.flatMap((address) => [
@@ -311,36 +329,44 @@ async function buildBoard(): Promise<Board> {
     complete = false;
   }
 
-  const ranked = tokens.flatMap((token, i) => {
+  type Draft = { row: Omit<BoardRow, "value" | "market">; amount: number | null };
+  const drafts = new Map<Address, Draft>();
+  tokens.forEach((token, i) => {
     const facts = info.slice(i * 5, i * 5 + 5);
-    if (unanswered(facts)) return [];
+    if (unanswered(facts)) return;
     const [supply, symbol, name, token0, decimals] = facts;
     // A liquidity token's supply is the pool's, not the project's, so its share says nothing about the dev's coins.
-    if (token0.status === "success" || supply.status !== "success") return [];
-    const c = byToken.get(token)!;
+    if (token0.status === "success" || supply.status !== "success") return;
+    const c = byToken.get(token) ?? { token, locks: [], vesting: false };
     const total = supply.result as bigint;
     const j = judge(c.locks, total, now);
-    if (j.percent < MIN_PERCENT) return [];
-    const row: Omit<BoardRow, "value" | "liquidity" | "change24h"> = {
-      token,
-      name: name.status === "success" ? (name.result as string) : null,
-      symbol: symbol.status === "success" ? (symbol.result as string) : null,
-      percent: j.percent,
-      quantum: judge(c.locks.filter((l) => l.locker === "Q-Lock"), total, now).percent,
-      lockers: [...new Set(c.locks.map((l) => l.locker))],
-      nearest: j.nearest,
-      locks: j.counted,
-      vesting: c.vesting,
-    };
-    return [{ row, amount: decimals.status === "success" ? Number(formatUnits(j.locked, decimals.result as number)) : null }];
+    drafts.set(token, {
+      row: {
+        token,
+        name: name.status === "success" ? (name.result as string) : null,
+        symbol: symbol.status === "success" ? (symbol.result as string) : null,
+        percent: j.percent,
+        unread: !complete && j.percent < MIN_PERCENT,
+        quantum: judge(c.locks.filter((l) => l.locker === "Q-Lock"), total, now).percent,
+        lockers: [...new Set(c.locks.map((l) => l.locker))],
+        nearest: j.nearest,
+        locks: j.counted,
+        vesting: c.vesting,
+      },
+      amount: decimals.status === "success" ? Number(formatUnits(j.locked, decimals.result as number)) : null,
+    });
   });
-  ranked.sort((a, b) => b.row.percent - a.row.percent);
   // no cut here: the totals and the liquidity order need every token that counts
-  const markets = await readMarkets(ranked.map((r) => r.row.token));
-  const rows = ranked.map(({ row, amount }): BoardRow => {
-    const m = markets.get(row.token);
-    return { ...row, value: m?.priceUsd && amount !== null ? m.priceUsd * amount : null, liquidity: m?.liquidityUsd ?? null, change24h: m?.change24h ?? null };
-  });
+  const ranked = [...drafts.values()].filter((d) => d.row.percent >= MIN_PERCENT).sort((a, b) => b.row.percent - a.row.percent);
+  const busy = hits.flatMap((h) => drafts.get(h.address) ?? []);
+  const listed = [...new Set([...ranked, ...busy].map((d) => d.row.token))];
+  const markets = await readListed(listed, known);
+  const finish = ({ row, amount }: Draft): BoardRow => {
+    const market = markets.get(row.token) ?? null;
+    return { ...row, market, value: market?.priceUsd && amount !== null ? market.priceUsd * amount : null };
+  };
+  const rows = ranked.map(finish);
+  const hot = busy.map(finish);
 
   let own: Board["vault"] = null;
   let positions: PositionRow[] = [];
@@ -349,12 +375,12 @@ async function buildBoard(): Promise<Board> {
     own = { address: vault, total: q.value.total, block: q.value.block, rows: newest };
     positions = held;
   }
-  return { vault: own, rows, positions, complete };
+  return { vault: own, rows, hot, positions, readAt: Number(now), block: snap.status === "fulfilled" ? snap.value.block : null, complete };
 }
 
 /**
  * The board every page shares. Cached, so the home page is served with its rows in it and refreshed behind the visitor once a minute.
- * A partial read says it is partial and is replaced after 30 seconds.
+ * A partial read says it is partial, and it or one without trending coins is replaced after 30 seconds.
  */
 export async function readBoard(): Promise<Board> {
   "use cache";
@@ -363,9 +389,9 @@ export async function readBoard(): Promise<Board> {
     b = await buildBoard();
   } catch (e) {
     console.error("board", e);
-    b = { vault: null, rows: [], positions: [], complete: false };
+    b = { vault: null, rows: [], hot: [], positions: [], readAt: Math.floor(Date.now() / 1000), block: null, complete: false };
   }
-  cacheLife(b.complete ? { stale: 60, revalidate: 60, expire: 3600 } : { stale: 0, revalidate: RETRY_MS / 1000, expire: 60 });
+  cacheLife(b.complete && b.hot.length && b.hot.every((r) => r.market) ? { stale: 60, revalidate: 60, expire: 3600 } : { stale: 0, revalidate: RETRY_MS / 1000, expire: 60 });
   return b;
 }
 

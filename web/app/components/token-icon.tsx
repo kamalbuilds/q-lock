@@ -21,7 +21,7 @@ export function PairIcon({ a, b, size = 32 }: { a: { address: string; symbol: st
 
 /** What opens the lock decides the colour. */
 export type LockKind = "quantum" | "wallet" | "none" | "unknown";
-export const TONE: Record<LockKind, string> = { quantum: "#8cd4ff", wallet: "#c6ccd4", none: "#ff7d7d", unknown: "#8a939e" };
+export const TONE: Record<LockKind, string> = { quantum: "#8cd4ff", wallet: "#c6ccd4", none: "#f4587c", unknown: "#868e97" };
 /** How much is locked decides the shackle: degrees it swings open. */
 export const SWING: Record<LockState, number> = { locked: 0, partly_locked: -13, not_locked: -34, unavailable: 0 };
 export const SHACKLE = "M24 70 V36 a26 26 0 0 1 52 0 V70";
@@ -35,7 +35,7 @@ export function LockedToken({ address, symbol, kind, state, size }: { address: s
           <path d={SHACKLE} fill="none" stroke={TONE[kind]} strokeWidth="11" strokeLinecap="round" strokeDasharray={state === "unavailable" ? "2 17" : undefined} />
         </g>
       </svg>
-      <span className="absolute bottom-0 left-0 block overflow-hidden" style={{ width: size, height: size, borderRadius: size * 0.22, border: `${Math.max(2, size * 0.035)}px solid ${TONE[kind]}`, background: "#15181c" }}>
+      <span className="absolute bottom-0 left-0 block overflow-hidden" style={{ width: size, height: size, borderRadius: size * 0.22, border: `${Math.max(2, size * 0.035)}px solid ${TONE[kind]}`, background: "#101215" }}>
         {address ? <TokenIcon address={address} symbol={symbol} size={size} eager className="!h-full !w-full !rounded-none" /> : <span className="grid h-full w-full place-items-center text-ink-3" style={{ fontSize: size * 0.34 }}>?</span>}
       </span>
     </span>

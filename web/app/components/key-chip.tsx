@@ -4,10 +4,10 @@ import { Key, ShieldCheck } from "@phosphor-icons/react/dist/ssr";
 export const KeyChip = ({ quantum }: { quantum: boolean }) =>
   quantum ? (
     <span className="chip chip-quantum">
-      <ShieldCheck size={14} weight="fill" aria-hidden="true" /> Quantum-Locked
+      <ShieldCheck size={12} weight="fill" aria-hidden="true" /> Quantum-Locked
     </span>
   ) : (
     <span className="chip chip-wallet">
-      <Key size={14} weight="fill" aria-hidden="true" /> Wallet key
+      <Key size={12} weight="fill" aria-hidden="true" /> Wallet key
     </span>
   );

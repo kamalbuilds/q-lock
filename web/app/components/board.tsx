@@ -1,94 +1,36 @@
 import { ArrowSquareOut, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
-import { shortAddress, txUrl } from "./address";
+import { txUrl } from "./address";
 import { BoardTable } from "./board-table";
 import { TimeLeft } from "./countdown";
-import { fmtDate, fmtPercent, fmtUsd } from "./format";
+import { fmtDate, fmtUsd, NONE } from "./format";
 import { KeyChip } from "./key-chip";
-import { isoOf, kindOf, stateOf } from "./proof";
-import { LockedToken, PairIcon, TokenIcon, type LockKind } from "./token-icon";
-import { readBoard, type BoardRow, type PositionRow, type VaultRow } from "./vault-data";
+import { isoOf } from "./proof";
+import { PairIcon, TokenIcon } from "./token-icon";
+import { readBoard, type PositionRow, type VaultRow } from "./vault-data";
 import { VaultLine } from "./vault-line";
 
-// By pool depth, not by value: a price in a $40 pool can put any number on a lock.
-const byLiquidity = (rows: BoardRow[]) => [...rows].sort((a, b) => (b.liquidity ?? -1) - (a.liquidity ?? -1));
-
-/** The locked coin with the deepest pool, drawn as what it is: the coin with a shackle on it. */
-export async function TopLock() {
-  const top = byLiquidity((await readBoard()).rows)[0];
-  if (!top) return null;
-  const name = top.symbol ?? top.name ?? "Token";
-  const lock = { address: top.token, symbol: top.symbol, state: stateOf(top.percent), kind: kindOf(top.percent, top.quantum) as LockKind };
-  return (
-    <Link href={`/t/${top.token}`} className="group panel flex items-center gap-4 p-4 transition-colors hover:border-line-strong lg:w-80 lg:flex-col lg:gap-6 lg:p-8 lg:text-center">
-      <span className="lg:hidden">
-        <LockedToken {...lock} size={72} />
-      </span>
-      <span className="hidden lg:block">
-        <LockedToken {...lock} size={148} />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-sm text-ink-2">Most liquid locked coin</span>
-        <span className="mt-1 block text-2xl leading-8 font-extrabold break-words">
-          {fmtPercent(top.percent)} of {name}
-        </span>
-        <span className="mt-1 block text-sm text-ink-2">
-          {top.value !== null && `${fmtUsd(top.value)} · `}
-          {top.nearest === null ? (
-            "locked for good"
-          ) : (
-            <>
-              unlocks in <TimeLeft until={Number(top.nearest)} />
-            </>
-          )}
-        </span>
-      </span>
-    </Link>
-  );
-}
-
-/** Real tokens to try, so the search is never a blank box. */
-export async function QuickPicks() {
-  // One chip per ticker: copycats reuse popular ones, and the deepest pool is the best guess at the original.
-  const picks = byLiquidity((await readBoard()).rows).filter((r, i, all) => all.findIndex((x) => x.symbol?.toLowerCase() === r.symbol?.toLowerCase()) === i).slice(0, 4);
-  if (!picks.length) return null;
-  return (
-    <ul className="flex flex-wrap gap-2" aria-label="Tokens to check">
-      {picks.map((r) => (
-        <li key={r.token}>
-          <Link href={`/t/${r.token}`} prefetch={false} className="inline-flex min-h-11 items-center gap-2 rounded-control bg-raised pr-3.5 pl-2 text-sm font-semibold hover:bg-line">
-            <TokenIcon address={r.token} symbol={r.symbol} size={26} />
-            {r.symbol ?? r.name ?? shortAddress(r.token)}
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function Stats({ rows }: { rows: BoardRow[] }) {
+/** What the whole list adds up to, in the strip over it. */
+export async function Stats() {
+  const { rows } = await readBoard();
+  if (!rows.length) return null;
   const priced = rows.flatMap((r) => (r.value === null ? [] : [r.value]));
-  const value = priced.length ? priced.reduce((a, b) => a + b, 0) : null;
   const next = rows.filter((r) => r.nearest !== null).sort((a, b) => Number(a.nearest! - b.nearest!))[0];
-  const half = rows.filter((r) => r.percent >= 50).length;
-  const stat = "px-4 py-4 md:px-6";
   return (
-    <dl className="panel mb-8 grid grid-cols-2 divide-line max-md:[&>div:nth-child(n+3)]:border-t max-md:[&>div:nth-child(even)]:border-l md:grid-cols-4 md:divide-x">
-      <div className={stat}>
-        <dt className="text-sm text-ink-2">Value locked{value !== null && priced.length < rows.length && `, ${priced.length} of ${rows.length} priced`}</dt>
-        <dd className="mt-1 text-xl font-bold">{fmtUsd(value)}</dd>
+    <dl className="stat flex gap-6 md:gap-8">
+      <div>
+        <dt>
+          Value locked{priced.length < rows.length && <span className="max-sm:hidden">{`, ${priced.length} of ${rows.length} priced`}</span>}
+        </dt>
+        <dd>{fmtUsd(priced.length ? priced.reduce((a, b) => a + b, 0) : null)}</dd>
       </div>
-      <div className={`${stat} border-line`}>
-        <dt className="text-sm text-ink-2">Coins with a real lock</dt>
-        <dd className="mt-1 text-xl font-bold">{rows.length}</dd>
+      <div>
+        <dt>Coins locked</dt>
+        <dd>{rows.length}</dd>
       </div>
-      <div className={`${stat} border-line`}>
-        <dt className="text-sm text-ink-2">Half or more locked</dt>
-        <dd className="mt-1 text-xl font-bold">{half}</dd>
-      </div>
-      <div className={`${stat} border-line`}>
-        <dt className="truncate text-sm text-ink-2">Next unlock{next?.symbol ? `, ${next.symbol}` : ""}</dt>
-        <dd className="mt-1 text-xl font-bold">{next ? <TimeLeft until={Number(next.nearest)} /> : "--"}</dd>
+      <div className="min-w-0">
+        <dt className="truncate">Next unlock{next?.symbol ? `, ${next.symbol}` : ""}</dt>
+        <dd>{next ? <TimeLeft until={Number(next.nearest)} /> : NONE}</dd>
       </div>
     </dl>
   );
@@ -112,7 +54,7 @@ const TxLink = ({ tx }: { tx: string }) => (
   </a>
 );
 
-const LINE = "relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-raised md:px-6";
+const LINE = "gut relative flex min-h-16 items-center gap-3 border-b border-line transition-colors hover:bg-panel";
 const STRETCH = "after:absolute after:inset-0";
 
 export function PositionLine({ p }: { p: PositionRow }) {
@@ -120,12 +62,12 @@ export function PositionLine({ p }: { p: PositionRow }) {
     <li className={LINE}>
       {p.pair && <PairIcon a={p.pair[0]} b={p.pair[1]} />}
       <div className="min-w-0 flex-1">
-        <p className="truncate font-bold">
+        <p className="truncate text-base leading-5 font-semibold">
           <Link href={`/lock/${p.id}`} className={STRETCH}>
             {p.pair ? `${p.pair[0].symbol} / ${p.pair[1].symbol}` : `Position #${p.tokenId}`}
           </Link>
         </p>
-        <p className="text-sm text-ink-2">
+        <p className="mt-1 text-xs leading-4 text-ink-3">
           {p.kind} liquidity · <Opens permanent={p.permanent} unlockTime={p.unlockTime} />
         </p>
       </div>
@@ -142,12 +84,12 @@ function VaultLock({ r }: { r: VaultRow }) {
     <li className={LINE}>
       {!r.isNFT && <TokenIcon address={r.token} symbol={r.symbol} size={36} />}
       <div className="min-w-0 flex-1">
-        <p className="truncate font-bold">
+        <p className="truncate text-base leading-5 font-semibold">
           <Link href={`/lock/${r.id}`} className={STRETCH}>
             {r.what}
           </Link>
         </p>
-        <p className="text-sm text-ink-2">
+        <p className="mt-1 text-xs leading-4 text-ink-3">
           <Opens permanent={r.permanent} unlockTime={r.unlockTime} released={r.released} />
           {r.ours && " · by the Q-Lock team"}
         </p>
@@ -161,39 +103,42 @@ function VaultLock({ r }: { r: VaultRow }) {
 }
 
 export async function Board() {
-  const { rows, positions, vault, complete } = await readBoard();
+  const { rows, hot, positions, vault, readAt, complete } = await readBoard();
   return (
     <>
-      {rows.length > 0 && <Stats rows={rows} />}
       {!complete && (
-        <p role="status" className="mb-4 flex items-start gap-3 rounded-panel border border-warn/40 p-4 text-sm leading-5">
-          <WarningCircle size={20} className="shrink-0 text-warn" aria-hidden="true" />
-          One of the lock sources did not answer, so this list may be missing tokens. Reload in a minute.
+        <p role="status" className="gut flex items-center gap-2 border-b border-line py-3 text-ink-2">
+          <WarningCircle size={16} className="shrink-0 text-warn" aria-hidden="true" />
+          One of the lock sources did not answer, so this list may be missing locks. Reload in a minute.
         </p>
       )}
-      <BoardTable rows={rows} />
+      <BoardTable rows={rows} hot={hot} readAt={readAt} />
       {vault && vault.rows.length > 0 && (
-        <section aria-labelledby="own" className="mt-12">
-          <h2 id="own" className="text-2xl font-bold">
-            Latest Quantum-Locks
-          </h2>
-          <p className="mt-1 text-ink-2">
-            {vault.total.toString()} made so far, read at block <span className="font-mono text-sm">{vault.block.toLocaleString("en-US")}</span>.
-          </p>
-          <ul className="panel mt-4 divide-y divide-line overflow-hidden">
+        <section aria-labelledby="own">
+          <div className="gut flex flex-wrap items-center gap-x-4 border-b border-line py-3">
+            <h2 id="own" className="text-base font-semibold">
+              Latest Quantum-Locks
+            </h2>
+            <p className="text-xs text-ink-3">
+              {vault.total.toString()} made so far, read at block {vault.block.toLocaleString("en-US")}
+            </p>
+            <div className="md:ml-auto">
+              <VaultLine vault={vault.address} />
+            </div>
+          </div>
+          <ul>
             {vault.rows.map((r) => (
               <VaultLock key={r.id.toString()} r={r} />
             ))}
           </ul>
-          <VaultLine vault={vault.address} />
         </section>
       )}
       {positions.length > 0 && (
-        <section aria-labelledby="positions" className="mt-12">
-          <h2 id="positions" className="text-2xl font-bold">
+        <section aria-labelledby="positions">
+          <h2 id="positions" className="gut border-b border-line py-3 text-base font-semibold">
             Locked liquidity
           </h2>
-          <ul className="panel mt-4 divide-y divide-line overflow-hidden">
+          <ul>
             {positions.map((p) => (
               <PositionLine key={p.key} p={p} />
             ))}
@@ -208,17 +153,18 @@ export function BoardSkeleton() {
   return (
     <div role="status" aria-busy="true">
       <p className="sr-only">Reading the locks on X Layer</p>
-      <div className="skeleton mb-8 h-20 rounded-panel" />
-      <div className="skeleton mb-4 h-11 w-72" />
-      <div className="panel divide-y divide-line">
-        {Array.from({ length: 7 }, (_, i) => (
-          <div key={i} className="flex h-[72px] items-center gap-3 px-4">
-            <div className="skeleton h-11 w-11 rounded-control" />
-            <div className="skeleton h-4 w-32" />
-            <div className="skeleton ml-auto h-4 w-24" />
-          </div>
-        ))}
+      <div className="gut flex h-12 items-center border-b border-line">
+        <div className="skeleton h-4 w-72" />
       </div>
+      <div className="h-10 border-b border-line bg-panel" />
+      {Array.from({ length: 10 }, (_, i) => (
+        <div key={i} className="gut flex h-16 items-center gap-3 border-b border-line">
+          <div className="skeleton h-9 w-9" />
+          <div className="skeleton h-4 w-28" />
+          <div className="skeleton ml-auto h-4 w-20" />
+          <div className="skeleton h-4 w-20 max-sm:hidden" />
+        </div>
+      ))}
     </div>
   );
 }

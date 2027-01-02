@@ -4,28 +4,24 @@ import { Account } from "./connect";
 import { TabBar, TopNav } from "./nav";
 import { Mark } from "./padlock";
 import { ScanForm } from "./scan-form";
+import { readBoard } from "./vault-data";
 
-/** The home page carries its own large search, so it turns this one off. */
-export function SiteHeader({ search = true }: { search?: boolean }) {
+export function SiteHeader() {
   return (
     <>
-      <header className="border-b border-line">
-        <div className="wrap flex min-h-16 flex-wrap items-center gap-x-4 py-2">
-          <Link href="/" className="flex min-h-11 items-center gap-2" aria-label="Q-Lock home">
-            <Mark size={28} />
-            <span className="text-xl font-extrabold tracking-[-0.02em]">Q-Lock</span>
+      <header className="sticky top-0 z-30 border-b border-line bg-ground">
+        <div className="gut flex h-14 items-center gap-3 md:gap-6">
+          <Link href="/" className="flex min-h-11 shrink-0 items-center gap-2" aria-label="Q-Lock home">
+            <Mark size={24} />
+            <span className="text-base font-bold max-sm:hidden">Q-Lock</span>
           </Link>
-          <Suspense fallback={<div className="hidden md:block md:w-64" />}>
+          <Suspense fallback={<div className="hidden w-56 md:block" />}>
             <TopNav />
           </Suspense>
-          {search && (
-            <div className="order-last w-full py-2 md:order-none md:ml-auto md:w-80 md:py-0">
-              <ScanForm compact />
-            </div>
-          )}
-          <div className={`ml-auto flex items-center gap-2 ${search ? "md:ml-0" : ""}`}>
-            <Account />
+          <div className="min-w-0 flex-1 md:ml-auto md:max-w-80">
+            <ScanForm />
           </div>
+          <Account />
         </div>
       </header>
       <Suspense fallback={null}>
@@ -35,18 +31,32 @@ export function SiteHeader({ search = true }: { search?: boolean }) {
   );
 }
 
-export function SiteFooter() {
+async function ReadAt() {
+  const { block, complete } = await readBoard();
   return (
-    <footer className="mt-auto border-t border-line pb-24 md:pb-0">
-      <div className="wrap flex flex-wrap items-center gap-x-6 gap-y-1 py-4 text-sm text-ink-2">
-        <p className="mr-auto flex items-center gap-2">
-          <Mark size={18} color="#a8b0ba" /> Locks on X Layer that a stolen wallet key cannot open.
-        </p>
-        <a className="inline-flex min-h-11 items-center hover:text-ink" href="https://github.com/kamalbuilds/q-lock" target="_blank" rel="noopener noreferrer">
-          Source code
-        </a>
-        <a className="inline-flex min-h-11 items-center hover:text-ink" href="https://github.com/kamalbuilds/q-lock/blob/master/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">
+    <span className="flex items-center gap-2">
+      <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${complete ? "bg-up" : "bg-warn"}`} />
+      {block === null ? "Lock records did not answer" : `X Layer, block ${block.toLocaleString("en-US")}`}
+    </span>
+  );
+}
+
+/** The fixed bar trading desks keep at the bottom. On small screens it is an ordinary footer. */
+export function SiteFooter() {
+  const out = "-mb-2 inline-flex min-h-11 items-center hover:text-ink lg:mb-0 lg:min-h-8";
+  return (
+    <footer className="mt-auto border-t border-line bg-ground text-xs text-ink-3 lg:fixed lg:inset-x-0 lg:bottom-0 lg:z-20 lg:h-8">
+      <div className="gut flex flex-wrap items-center gap-x-6 max-lg:py-3 lg:h-full">
+        <Suspense fallback={<span className="skeleton h-3 w-40" />}>
+          <ReadAt />
+        </Suspense>
+        <span className="lg:mr-auto">Market data: OKX and GeckoTerminal</span>
+        <span className="basis-full lg:hidden" />
+        <a className={out} href="https://github.com/kamalbuilds/q-lock/blob/master/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">
           How it works
+        </a>
+        <a className={out} href="https://github.com/kamalbuilds/q-lock" target="_blank" rel="noopener noreferrer">
+          Source code
         </a>
       </div>
     </footer>

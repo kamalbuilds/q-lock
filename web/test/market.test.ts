@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getAddress, type Address } from "viem";
-import { isMajor, parseOkxPage, poolFacts, readMarkets, toCandles, tokensOfPools, toTrades, usableLogo } from "../lib/market.ts";
+import { isMajor, listedOfPools, parseListed, parseOkxPage, readListed, readMarket, toCandles, tokensOfPools, toTrades, usableLogo } from "../lib/market.ts";
 
 const A = "0xaCfC9277254f63Ede9C6Bb0521B20121C8654665";
 const page = (o: unknown) => `<script>window.__INIT_STATE__.appContext = parseData(${JSON.stringify(JSON.stringify(o))}, 'appContext');</script>`;
@@ -47,27 +47,64 @@ function upstream(okxKnows: (a: string) => boolean, gecko: Record<string, unknow
   return () => void (globalThis.fetch = real);
 }
 
-test("a token's price comes from the same source alone or anywhere in a long list", async () => {
+const nth = (i: number): Address => getAddress(`0x${i.toString(16).padStart(40, "0")}`);
+
+test("a list takes every token from one source, whatever its place in the list", async () => {
   const restore = upstream(() => true);
   try {
-    const many = Array.from({ length: 40 }, (_, i): Address => getAddress(`0x${(i + 1).toString(16).padStart(40, "0")}`));
-    const list = await readMarkets(many);
-    const alone = await readMarkets([many[39]]);
+    const many = Array.from({ length: 40 }, (_, i) => nth(i + 1));
+    const list = await readListed(many);
     assert.equal(list.size, 40);
-    assert.ok([...list.values()].every((m) => m.source === "OKX" && m.priceUsd === 1));
-    assert.deepEqual(list.get(many[39]), alone.get(many[39]));
+    assert.ok([...list.values()].every((m) => m.source === "GeckoTerminal" && m.priceUsd === 2));
+    assert.deepEqual(list.get(many[39]), (await readListed([many[39]])).get(many[39]));
+  } finally {
+    restore();
+  }
+});
+
+test("when the list call is refused, rows keep what the pool listing said, then OKX", async () => {
+  const real = globalThis.fetch;
+  let okxAsked = 0;
+  globalThis.fetch = (async (input: string) => {
+    const url = new URL(input);
+    if (url.hostname !== "web3.okx.com") return new Response("slow down", { status: 429 });
+    okxAsked++;
+    return new Response(wrap({ tokenContractAddress: url.pathname.split("/").at(-1), price: "1" }));
+  }) as typeof fetch;
+  try {
+    const pool = (id: string, base: string, usd: string) => ({ id, type: "pool", attributes: { address: id, base_token_price_usd: usd, reserve_in_usd: "10", volume_usd: { h24: "4" }, transactions: { h24: { buys: 2, sells: 1 } }, pool_created_at: "2026-12-30T00:00:00Z" }, relationships: { base_token: { data: { id: `x-layer_${base.toLowerCase()}` } } } });
+    // the same pool is on two pages and must count once
+    const known = listedOfPools([{ data: [pool("p1", nth(50), "3")] }, { data: [pool("p1", nth(50), "3"), pool("p2", nth(50), "9")] }, null]);
+    const got = await readListed(Array.from({ length: 30 }, (_, i) => nth(i + 50)), known);
+    const a = got.get(nth(50))!;
+    assert.deepEqual([a.source, a.priceUsd, a.liquidityUsd, a.volume24hUsd, a.buys24h], ["GeckoTerminal", 3, 20, 8, 4]);
+    assert.equal(got.get(nth(51))?.source, "OKX");
+    assert.equal(okxAsked, 12, "never more than OKX answers");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("one token comes from OKX, and an empty OKX page is not remembered", async () => {
+  let up = false;
+  const restore = upstream(() => up);
+  try {
+    const a = nth(900);
+    assert.equal((await readMarket(a))?.source, "GeckoTerminal");
+    up = true;
+    assert.equal((await readMarket(a))?.source, "OKX");
+    up = false;
+    assert.equal((await readMarket(a))?.source, "OKX", "a full page is kept for a while");
   } finally {
     restore();
   }
 });
 
 test("a fully diluted value is never reported as market cap", async () => {
-  const restore = upstream(() => false, { market_cap_usd: null, fdv_usd: "90000000" });
+  const restore = upstream(() => false, { market_cap_usd: null, fdv_usd: "900" });
   try {
-    const m = (await readMarkets([A])).get(A)!;
-    assert.equal(m.source, "GeckoTerminal");
-    assert.equal(m.marketCapUsd, null);
-    assert.equal(m.fdvUsd, 90_000_000);
+    const m = (await readListed([nth(901)])).get(nth(901))!;
+    assert.deepEqual([m.marketCapUsd, m.fdvUsd], [null, 900]);
   } finally {
     restore();
   }
@@ -93,8 +130,11 @@ test("a trade is a buy when the token comes out of the pool, whichever side of i
   assert.deepEqual(toTrades(null, A), []);
 });
 
-test("a token's age is its earliest pool, its pool the deepest one listed", () => {
-  const d = { data: [{ id: "t", type: "token", attributes: { address: A }, relationships: { top_pools: { data: [{ id: "deep" }, { id: "old" }] } } }], included: [{ id: "deep", type: "pool", attributes: { address: "0xdeep", pool_created_at: "2026-12-31T00:00:00Z" } }, { id: "old", type: "pool", attributes: { address: "0xold", pool_created_at: "2026-12-30T00:00:00Z" } }] };
-  assert.deepEqual(poolFacts(d).get(A), { pool: "0xdeep", openedAt: Date.parse("2026-12-30T00:00:00Z") / 1000 });
-  assert.equal(poolFacts(null).size, 0);
+test("a token's age is its earliest pool, its trades count from its own side of each pool", () => {
+  const pool = (id: string, base: string, created: string, buys: number, sells: number) => ({ id, type: "pool", attributes: { address: `0x${id}`, pool_created_at: created, price_change_percentage: { h24: "5" }, transactions: { h24: { buys, sells } } }, relationships: { base_token: { data: { id: base } } } });
+  const d = (first: string) => ({ data: [{ id: "t", type: "token", attributes: { address: A, price_usd: "1" }, relationships: { top_pools: { data: [{ id: first }, { id: first === "deep" ? "old" : "deep" }] } } }], included: [pool("deep", "t", "2026-12-31T00:00:00Z", 10, 3), pool("old", "other", "2026-12-30T00:00:00Z", 7, 1)] });
+  const m = parseListed(d("deep")).get(A)!;
+  assert.deepEqual([m.pool, m.openedAt, m.buys24h, m.sells24h, m.change24h], ["0xdeep", Date.parse("2026-12-30T00:00:00Z") / 1000, 11, 10, 5]);
+  assert.equal(parseListed(d("old")).get(A)!.change24h, null, "the change of a pool it is not the base of is another token's");
+  assert.equal(parseListed(null).size, 0);
 });

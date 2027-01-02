@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   const locked = new Map(board.rows.map((r) => [r.token, r]));
   const own = board.rows
     .filter((r) => r.symbol?.toLowerCase().includes(needle) || r.name?.toLowerCase().includes(needle))
-    .map((r) => ({ address: r.token, symbol: r.symbol ?? "", name: r.name ?? "", liquidityUsd: r.liquidity, lockedPercent: r.percent }));
+    .map((r) => ({ address: r.token, symbol: r.symbol ?? "", name: r.name ?? "", liquidityUsd: r.market?.liquidityUsd ?? null, lockedPercent: r.percent }));
   const seen = new Set(own.map((t) => t.address));
   const rest = traded.filter((t) => !seen.has(t.address)).map((t) => ({ address: t.address, symbol: t.symbol, name: t.name, liquidityUsd: t.liquidityUsd, lockedPercent: locked.get(t.address)?.percent ?? null }));
   return Response.json({ tokens: [...own, ...rest].slice(0, 8) }, { headers: { "cache-control": "public, max-age=30, s-maxage=60" } });

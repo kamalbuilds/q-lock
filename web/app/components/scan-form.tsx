@@ -13,7 +13,7 @@ type Hit = { address: string; symbol: string; name: string; liquidityUsd: number
 const isTicker = (s: string) => s.length >= 2 && s.length <= 40 && !/^0x[0-9a-f]{6}/i.test(s) && !/[/:]/.test(s);
 
 /** One field for an address, an OKX link or a ticker. Suggestions come from the board and from pools on X Layer. */
-export function ScanForm({ compact = false }: { compact?: boolean }) {
+export function ScanForm() {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
@@ -45,6 +45,17 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
     };
   }, [q, searching]);
   const hits = searching && found?.q === q ? found.hits : null;
+
+  // "/" jumps to the search, as on the sites traders come from
+  useEffect(() => {
+    const jump = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea, select, [contenteditable]")) return;
+      e.preventDefault();
+      input.current?.focus();
+    };
+    document.addEventListener("keydown", jump);
+    return () => document.removeEventListener("keydown", jump);
+  }, []);
 
   function visit(address: string) {
     setError(null);
@@ -99,7 +110,7 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
         Token address or ticker on X Layer
       </label>
       <div className="relative">
-        <MagnifyingGlass size={compact ? 18 : 22} className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
+        <MagnifyingGlass size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3" aria-hidden="true" />
         <input
           ref={input}
           id={id}
@@ -111,7 +122,7 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
           aria-controls={`${id}-list`}
           aria-autocomplete="list"
           aria-activedescendant={list && active >= 0 ? `${id}-${active}` : undefined}
-          placeholder="Ticker or 0x address"
+          placeholder="Ticker or address"
           autoComplete="off"
           autoCapitalize="off"
           autoCorrect="off"
@@ -133,24 +144,28 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
             setOpen(true);
             setActive((a) => (e.key === "ArrowDown" ? (a + 1) % hits.length : (a <= 0 ? hits.length : a) - 1));
           }}
-          className={`field ${compact ? "!min-h-11 pr-22 pl-11 text-base md:text-base" : "!min-h-16 pr-34 pl-12 text-base sm:pr-44 sm:pl-13 "}`}
+          className="field !min-h-11 !border-transparent !bg-raised !pr-11 !pl-9 lg:!pr-18 max-sm:!text-base sm:text-sm md:!min-h-9"
         />
-        <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1.5">
-          {!text && (
-            <button type="button" onClick={paste} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control bg-raised px-3 text-sm font-semibold text-ink-2 hover:text-ink ${compact ? "hit h-8" : "h-12"}`}>
-              <ClipboardText size={16} aria-hidden="true" /> <span className={compact ? "" : "max-sm:sr-only"}>Paste</span>
+        <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-2">
+          {text ? (
+            <button type="submit" disabled={pending} data-busy={pending} className="icon-btn" aria-label="Check token">
+              <ArrowRight size={16} weight="bold" aria-hidden="true" />
             </button>
-          )}
-          {(!compact || text) && (
-            <button type="submit" disabled={pending} data-busy={pending} className={`btn btn-primary ${compact ? "hit !min-h-8 !px-3" : "!min-h-[52px] max-sm:!px-4"}`}>
-              {compact ? <ArrowRight size={16} weight="bold" aria-label="Check token" /> : pending ? "Checking" : "Check"}
-            </button>
+          ) : (
+            <>
+              <button type="button" onClick={paste} className="icon-btn" aria-label="Paste an address">
+                <ClipboardText size={16} aria-hidden="true" />
+              </button>
+              <kbd aria-hidden="true" className="chip font-sans text-ink-3 ring-1 ring-line-strong max-lg:hidden">
+                /
+              </kbd>
+            </>
           )}
         </div>
       </div>
       {list && (
-        <div className="fade absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-panel border border-line-strong bg-raised shadow-[0_12px_32px_rgb(0_0_0/0.45)]">
-          <ul id={`${id}-list`} role="listbox" aria-label="Matching tokens" className="max-h-96 overflow-y-auto p-1.5">
+        <div className="fade absolute inset-x-0 top-full z-30 mt-2 overflow-hidden rounded-panel border border-line-strong bg-raised shadow-[0_12px_32px_rgb(0_0_0/0.45)] max-md:fixed max-md:inset-x-4 max-md:top-14">
+          <ul id={`${id}-list`} role="listbox" aria-label="Matching tokens" className="max-h-96 overflow-y-auto p-2">
             {hits?.map((t, i) => (
               <li
                 key={t.address}
@@ -161,14 +176,14 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => visit(t.address)}
                 onMouseMove={() => setActive(i)}
-                className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-control px-2.5 ${i === active ? "bg-line" : ""}`}
+                className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-control px-2 ${i === active ? "bg-line" : ""}`}
               >
                 <TokenIcon address={t.address} symbol={t.symbol} size={36} />
                 <span className="min-w-0 flex-1 leading-5">
                   <span className="block truncate font-semibold">{t.symbol || t.name}</span>
                   <span className="block truncate font-mono text-xs text-ink-2">{shortAddress(t.address)}</span>
                 </span>
-                <span className="text-right text-[13px] leading-5">
+                <span className="text-right text-xs leading-5">
                   <span className="block font-semibold">{t.lockedPercent !== null ? `${fmtPercent(t.lockedPercent)} locked` : ""}</span>
                   <span className="block text-ink-2">{fmtUsd(t.liquidityUsd)} liquidity</span>
                 </span>
@@ -179,9 +194,9 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
           {hits?.length === 0 && <p className="px-4 pb-4 text-sm leading-5 text-ink-2">No token called &quot;{q}&quot; trades on X Layer. Paste its 0x address to check it anyway.</p>}
         </div>
       )}
-      <div aria-live="polite" className={compact ? "md:absolute md:inset-x-0 md:top-full md:z-30" : ""}>
+      <div aria-live="polite" className="absolute inset-x-0 top-full z-30 max-md:fixed max-md:inset-x-4 max-md:top-14">
         {error && (
-          <p id={`${id}-err`} className={`mt-2 text-sm leading-5 text-down ${compact ? "md:rounded-control md:border md:border-line-strong md:bg-raised md:p-3" : ""}`}>
+          <p id={`${id}-err`} className="mt-2 rounded-control border border-line-strong bg-raised p-3 text-sm leading-5 text-down">
             {error}
           </p>
         )}

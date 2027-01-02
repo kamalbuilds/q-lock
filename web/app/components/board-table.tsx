@@ -1,146 +1,209 @@
 "use client";
 
-import { ArrowDown, CaretRight } from "@phosphor-icons/react";
+import { CaretDown, CaretUp, Key, LockSimpleOpen, ShieldCheck } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useState } from "react";
-import { shortAddress } from "./address";
+import { okxBuyUrl, shortAddress } from "./address";
+import { arrange, dirOf, inTab, tradesOf, type SortKey, type Tab } from "./arrange";
+import { CopyButton } from "./copy";
 import { TimeLeft } from "./countdown";
-import { fmtChange, fmtDate, fmtPercent, fmtUsd } from "./format";
-import { KeyChip } from "./key-chip";
-import { isoOf } from "./proof";
+import { fmtAge, fmtChange, fmtDate, fmtPercent, fmtPrice, fmtUsd, NONE, toneOf } from "./format";
+import { isoOf, MIN_DAYS, MIN_PERCENT } from "./proof";
 import { SupplyBar } from "./supply-bar";
 import { TokenIcon } from "./token-icon";
 import type { BoardRow } from "./vault-data";
 
-type Sort = "liquidity" | "value" | "percent" | "nearest";
-type Filter = "all" | "quantum" | "wallet";
-const SORTS: { id: Sort; short: string }[] = [
-  { id: "liquidity", short: "Liquidity" },
-  { id: "value", short: "Value" },
-  { id: "percent", short: "Share" },
-  { id: "nearest", short: "Unlocks soonest" },
+const TABS: { id: Tab; label: string }[] = [
+  { id: "hot", label: "Trending" },
+  { id: "locked", label: "Locked" },
+  { id: "soon", label: "Unlocking soon" },
+  { id: "quantum", label: "Quantum-Locked" },
 ];
-const by: Record<Sort, (a: BoardRow, b: BoardRow) => number> = {
-  liquidity: (a, b) => (b.liquidity ?? -1) - (a.liquidity ?? -1) || b.percent - a.percent,
-  value: (a, b) => (b.value ?? -1) - (a.value ?? -1) || b.percent - a.percent,
-  percent: (a, b) => b.percent - a.percent,
-  nearest: (a, b) => (a.nearest === b.nearest ? 0 : a.nearest === null ? 1 : b.nearest === null ? -1 : a.nearest < b.nearest ? -1 : 1),
+const EMPTY: Record<Tab, { title: string; text: string }> = {
+  hot: { title: "Trending coins are not loading", text: "The market source did not answer. The Locked tab still works." },
+  locked: { title: "No locks to rank", text: `A coin lands here when ${MIN_PERCENT}% or more of its supply is locked for ${MIN_DAYS} days or longer.` },
+  soon: { title: "Nothing opens in the next 30 days", text: "Coins whose first unlock is less than a month away show up here." },
+  quantum: { title: "Rank 1 is open", text: `Lock ${MIN_PERCENT}% or more of your supply with a post-quantum key and your coin leads this list.` },
 };
-const COLS = "md:grid md:grid-cols-[28px_minmax(0,1.5fr)_minmax(0,1.3fr)_108px_124px_108px_20px] md:items-center md:gap-x-6";
 
-function Row({ r, rank }: { r: BoardRow; rank: number }) {
-  const name = r.symbol ?? r.name ?? shortAddress(r.token);
-  const unlock = r.nearest === null ? "Never" : <TimeLeft until={Number(r.nearest)} />;
-  const date = r.nearest === null ? "Locked for good" : fmtDate(isoOf(r.nearest));
+// phone: token, market cap, locked. Each wider screen adds columns and never scrolls sideways.
+const COLS = "grid grid-cols-[minmax(0,1fr)_80px_88px] items-center gap-x-3 md:grid-cols-[minmax(0,1.3fr)_96px_88px_minmax(0,1fr)_88px_72px] md:gap-x-4 lg:grid-cols-[minmax(0,1.3fr)_104px_88px_88px_88px_minmax(0,1fr)_96px_80px] xl:grid-cols-[24px_minmax(0,1.3fr)_112px_96px_96px_96px_80px_minmax(0,1.1fr)_112px_88px] xl:gap-x-6";
+
+const Change = ({ n }: { n: number | null }) => <p className={`text-xs leading-4 ${toneOf(n)}`}>{fmtChange(n)}</p>;
+
+function Cap({ r }: { r: BoardRow }) {
+  const m = r.market;
+  const fdv = m?.marketCapUsd == null && m?.fdvUsd != null;
   return (
-    <li className={`relative px-4 py-3 transition-colors hover:bg-raised md:min-h-[72px] md:px-6 ${COLS}`}>
-      <span className="hidden text-sm font-semibold text-ink-3 md:block" aria-hidden="true">
+    <p className="text-warn">
+      {fmtUsd(m?.marketCapUsd ?? m?.fdvUsd ?? null)}
+      {fdv && <span className="ml-1 text-xs text-ink-3">FDV</span>}
+    </p>
+  );
+}
+
+function Locked({ r }: { r: BoardRow }) {
+  if (r.unread) return <span className="text-ink-3">Not read</span>;
+  if (r.percent < MIN_PERCENT)
+    return (
+      <span className="inline-flex items-center gap-1 text-ink-2">
+        <LockSimpleOpen size={14} className="text-down" aria-hidden="true" /> {r.percent > 0 ? `Under ${MIN_PERCENT}%` : "No lock"}
+      </span>
+    );
+  const Icon = r.quantum * 2 >= r.percent ? ShieldCheck : Key;
+  return (
+    <span className="flex items-center justify-end gap-3 md:justify-start">
+      <span className="hidden min-w-0 flex-1 md:block">
+        <SupplyBar quantum={r.quantum} wallet={r.percent - r.quantum} />
+      </span>
+      <span className="inline-flex shrink-0 items-center gap-1 font-semibold md:w-16">
+        <Icon size={14} weight="fill" className={Icon === Key ? "text-steel" : "text-ice"} aria-hidden="true" />
+        <span className="sr-only">{Icon === Key ? "wallet key, " : "post-quantum key, "}</span>
+        {fmtPercent(r.percent)}
+      </span>
+    </span>
+  );
+}
+
+const Opens = ({ r }: { r: BoardRow }) => (r.percent < MIN_PERCENT ? <span className="text-ink-3">{NONE}</span> : r.nearest === null ? <>Never</> : <TimeLeft until={Number(r.nearest)} />);
+
+function Row({ r, rank, readAt }: { r: BoardRow; rank: number; readAt: number }) {
+  const name = r.symbol ?? r.name ?? shortAddress(r.token);
+  return (
+    <li className={`gut relative min-h-16 border-b border-line transition-colors hover:bg-panel ${COLS}`}>
+      <span className="hidden text-xs text-ink-3 xl:block" aria-hidden="true">
         {rank}
       </span>
       <div className="flex min-w-0 items-center gap-3">
-        <TokenIcon address={r.token} symbol={r.symbol} size={44} />
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate text-base leading-5 font-bold">
-            <Link href={`/t/${r.token}`} prefetch={false} className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-control focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ice">
+        <TokenIcon address={r.token} symbol={r.symbol} size={36} />
+        <div className="min-w-0">
+          <h3 className="flex min-w-0 items-baseline gap-2 text-base leading-5 font-semibold">
+            <Link href={`/t/${r.token}`} prefetch={false} className="truncate after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ice">
               {name}
             </Link>
+            {r.name && r.name !== name && <span className="truncate text-xs font-normal text-ink-3 max-lg:hidden">{r.name}</span>}
           </h3>
-          <div className="mt-1.5 flex items-center gap-2">
-            {r.quantum > 0 && <KeyChip quantum />}
-            {r.lockers.includes("PinkLock") && <KeyChip quantum={false} />}
-            <span className="hidden truncate font-mono text-xs text-ink-3 lg:inline">{shortAddress(r.token)}</span>
-          </div>
-        </div>
-        {/* phone: share and countdown sit opposite the name */}
-        <div className="text-right leading-5 md:hidden">
-          <p className="text-base font-bold">{fmtPercent(r.percent)}</p>
-          <p className="mt-1.5 text-[13px] text-ink-2">{unlock}</p>
+          <p className="mt-1 flex items-center gap-2 text-xs leading-4 text-ink-3">
+            {r.market?.openedAt != null && <span title="Since its first known pool opened">{fmtAge(readAt - r.market.openedAt)}</span>}
+            <span className="font-mono sm:hidden">{r.token.slice(0, 6)}</span>
+            <span className="font-mono max-sm:hidden">{shortAddress(r.token)}</span>
+            <span className="relative z-1 -my-1 inline-flex">
+              <CopyButton text={r.token} what="Address" />
+            </span>
+          </p>
         </div>
       </div>
-      <div className="mt-3 flex items-center gap-3 md:mt-0">
-        <SupplyBar quantum={r.quantum} wallet={r.percent - r.quantum} />
-        <span className="hidden w-14 shrink-0 text-right font-bold md:block">{fmtPercent(r.percent)}</span>
-        <span className="shrink-0 text-[13px] text-ink-2 md:hidden">{r.value === null ? "No price" : `${fmtUsd(r.value)} locked`}</span>
+      <div className="hidden text-right md:block">
+        <p>{fmtPrice(r.market?.priceUsd ?? null)}</p>
+        <Change n={r.market?.change24h ?? null} />
       </div>
-      <p className="hidden text-right font-bold md:block">{fmtUsd(r.value)}</p>
-      <div className="hidden text-right leading-5 md:block">
-        <p className="font-semibold">{unlock}</p>
-        <p className="text-[13px] text-ink-2">{date}</p>
+      <div className="text-right">
+        <Cap r={r} />
+        <span className="md:hidden">
+          <Change n={r.market?.change24h ?? null} />
+        </span>
       </div>
-      <div className="hidden text-right leading-5 md:block">
-        <p className="font-semibold">{fmtUsd(r.liquidity)}</p>
-        {r.change24h !== null && <p className={`text-[13px] ${r.change24h > 0 ? "text-up" : r.change24h < 0 ? "text-down" : "text-ink-2"}`}>{fmtChange(r.change24h)}</p>}
+      <p className="hidden text-right lg:block">{fmtUsd(r.market?.liquidityUsd ?? null)}</p>
+      <p className="hidden text-right lg:block">{fmtUsd(r.market?.volume24hUsd ?? null)}</p>
+      <div className="hidden text-right xl:block">
+        <p>{tradesOf(r.market)?.toLocaleString("en-US") ?? NONE}</p>
+        {tradesOf(r.market) !== null && (
+          <p className="text-xs leading-4">
+            <span className="text-up">{r.market!.buys24h}</span>
+            <span className="text-ink-3">/</span>
+            <span className="text-down">{r.market!.sells24h}</span>
+          </p>
+        )}
       </div>
-      <CaretRight size={16} className="hidden text-ink-3 md:block" aria-hidden="true" />
+      <div className="text-right md:pl-4 md:text-left">
+        <Locked r={r} />
+        {r.percent >= MIN_PERCENT && (
+          <p className="text-xs leading-4 text-ink-3 md:hidden">
+            <Opens r={r} />
+          </p>
+        )}
+      </div>
+      <div className="hidden text-right md:block">
+        <p>
+          <Opens r={r} />
+        </p>
+        {r.nearest !== null && r.percent >= MIN_PERCENT && <p className="text-xs leading-4 text-ink-3">{fmtDate(isoOf(r.nearest))}</p>}
+      </div>
+      <a className="btn btn-buy relative z-1 hidden !min-h-8 !px-3 md:inline-flex" href={okxBuyUrl(r.token)} target="_blank" rel="noopener noreferrer" aria-label={`Buy ${name} on OKX DEX, opens in a new tab`}>
+        Buy
+      </a>
     </li>
   );
 }
 
-export function BoardTable({ rows }: { rows: BoardRow[] }) {
-  const [sort, setSort] = useState<Sort>("liquidity");
-  const [filter, setFilter] = useState<Filter>("all");
-  const shown = rows.filter((r) => (filter === "all" ? true : filter === "quantum" ? r.quantum > 0 : r.lockers.includes("PinkLock"))).sort(by[sort]);
-  const head = (id: Sort, label: string, align = "justify-end") => (
-    <button type="button" aria-pressed={sort === id} onClick={() => setSort(id)} className={`flex min-h-11 w-full cursor-pointer items-center gap-1 whitespace-nowrap hover:text-ink ${align} ${sort === id ? "text-ink" : ""}`}>
-      {sort === id && <ArrowDown size={13} weight="bold" aria-hidden="true" className={id === "nearest" ? "rotate-180" : ""} />}
-      {label}
-    </button>
-  );
+export function BoardTable({ rows, hot, readAt }: { rows: BoardRow[]; hot: BoardRow[]; readAt: number }) {
+  const [tab, setTab] = useState<Tab>(hot.length ? "hot" : "locked");
+  const [sort, setSort] = useState<{ key: SortKey; up: boolean } | null>(null);
+  const lists = Object.fromEntries(TABS.map((t) => [t.id, inTab(t.id, rows, hot, readAt)])) as Record<Tab, BoardRow[]>;
+  const shown = sort ? arrange(lists[tab], sort.key, sort.up) : lists[tab];
+  const head = (key: SortKey, label: string, cls = "") => {
+    const on = sort?.key === key;
+    return (
+      <div role="columnheader" aria-sort={on ? (sort.up ? "ascending" : "descending") : "none"} className={cls}>
+        <button type="button" onClick={() => setSort(on ? { key, up: !sort.up } : { key, up: dirOf(key) })} className={`inline-flex min-h-10 cursor-pointer items-center gap-1 whitespace-nowrap hover:text-ink ${on ? "text-ink" : ""}`}>
+          {label}
+          {on && (sort.up ? <CaretUp size={10} weight="fill" aria-hidden="true" /> : <CaretDown size={10} weight="fill" aria-hidden="true" />)}
+        </button>
+      </div>
+    );
+  };
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <div className="seg max-w-full overflow-x-auto" role="group" aria-label="What opens the lock">
-          {(
-            [
-              ["all", "All"],
-              ["quantum", "Quantum-Locked"],
-              ["wallet", "Wallet key"],
-            ] as const
-          ).map(([id, label]) => (
-            <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>
-              {label}
+      <div className="gut flex items-center justify-between gap-4 border-b border-line">
+        <div className="tabs" role="group" aria-label="Lists">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              aria-pressed={tab === t.id}
+              onClick={() => {
+                setTab(t.id);
+                setSort(null);
+              }}
+              className="!text-base"
+            >
+              {t.label}
+              {t.id !== "hot" && <span className="ml-1 text-xs font-medium text-ink-3">{lists[t.id].length}</span>}
             </button>
           ))}
         </div>
-        <label className="flex items-center gap-2 text-sm text-ink-2 md:hidden">
-          Sort
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="min-h-11 rounded-control border border-line bg-raised px-3 text-base font-semibold text-ink">
-            {SORTS.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.short}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
       {shown.length ? (
-        <div className="panel overflow-hidden">
-          <div className={`hidden bg-raised px-6 text-[13px] font-semibold text-ink-2 ${COLS}`}>
-            <span aria-hidden="true">#</span>
-            <span>Token</span>
-            {head("percent", "Share of supply locked", "justify-start")}
-            {head("value", "Value locked")}
-            {head("nearest", "Unlocks in")}
-            {head("liquidity", "Liquidity, 24h")}
-            <span />
+        <>
+          <div role="row" className={`gut sticky top-14 z-10 h-10 border-b border-line bg-panel text-xs text-ink-3 ${COLS}`}>
+            <span className="hidden xl:block" aria-hidden="true">
+              #
+            </span>
+            {head("age", "Token / Age")}
+            {head("change", "Price / 24h", "hidden text-right md:block")}
+            {head("cap", "MCap", "text-right")}
+            {head("liquidity", "Liquidity", "hidden text-right lg:block")}
+            {head("volume", "24h volume", "hidden text-right lg:block")}
+            {head("trades", "24h trades", "hidden text-right xl:block")}
+            {head("percent", "Supply locked", "text-right md:pl-4 md:text-left")}
+            {head("nearest", "Unlocks in", "hidden text-right md:block")}
+            <span className="hidden md:block" />
           </div>
-          <ol className="divide-y divide-line">
+          <ol>
             {shown.map((r, i) => (
-              <Row key={r.token} r={r} rank={i + 1} />
+              <Row key={r.token} r={r} rank={i + 1} readAt={readAt} />
             ))}
           </ol>
-        </div>
+        </>
       ) : (
-        <div className="panel flex flex-col items-start gap-4 p-6 md:flex-row md:items-center md:justify-between md:p-8">
-          <div>
-            <p className="text-xl font-bold">{filter === "quantum" ? "Rank 1 is open" : "No locks to rank"}</p>
-            <p className="mt-1 max-w-xl text-ink-2">
-              {filter === "quantum" ? "Lock 1% or more of your supply with a post-quantum key for 7 days or longer and your coin leads this list." : "A token lands here when 1% or more of its supply is locked for 7 days or longer."}
-            </p>
-          </div>
-          <Link href="/lock" className="btn btn-primary">
-            Lock your supply
-          </Link>
+        <div className="gut flex min-h-80 flex-col items-center justify-center border-b border-line py-12 text-center">
+          <p className="text-base font-semibold">{EMPTY[tab].title}</p>
+          <p className="mt-1 max-w-sm text-ink-2">{EMPTY[tab].text}</p>
+          {tab !== "hot" && (
+            <Link href="/lock" className="btn btn-tint mt-4">
+              Lock your supply
+            </Link>
+          )}
         </div>
       )}
     </>

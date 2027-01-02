@@ -9,8 +9,8 @@ import { Mark } from "./padlock";
 import { SHACKLE, SWING, TONE, type LockKind } from "./token-icon";
 
 export const OG = { width: 1200, height: 630 };
-const INK = "#f2f4f6";
-export const MUTED = "#a8b0ba";
+const INK = "#f4f5f6";
+export const MUTED = "#a3aab2";
 
 const load = (f: string) => readFile(join(process.cwd(), "app/components/fonts", f));
 const fonts = async () => {
@@ -37,7 +37,7 @@ export function OgLock({ logo, letters, kind, state, size }: { logo: string | nu
           <path d={SHACKLE} fill="none" stroke={tone} strokeWidth="11" strokeLinecap="round" strokeDasharray={state === "unavailable" ? "2 17" : undefined} />
         </g>
       </svg>
-      <div style={{ display: "flex", position: "absolute", bottom: 0, left: 0, width: size, height: size, borderRadius: size * 0.22, border: `9px solid ${tone}`, background: "#1d2126", overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
+      <div style={{ display: "flex", position: "absolute", bottom: 0, left: 0, width: size, height: size, borderRadius: size * 0.22, border: `9px solid ${tone}`, background: "#1a1d21", overflow: "hidden", alignItems: "center", justifyContent: "center" }}>
         {logo ? (
           // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- drawn into a PNG, not a page
           <img src={logo} width={size - 18} height={size - 18} style={{ objectFit: "cover", borderRadius: size * 0.18 }} />
@@ -52,13 +52,13 @@ export function OgLock({ logo, letters, kind, state, size }: { logo: string | nu
 export async function ogImage(children: ReactNode, foot: string) {
   return new ImageResponse(
     (
-      <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", padding: "52px 64px", background: "#0e1013", color: INK, fontFamily: "Hanken", fontWeight: 600 }}>
+      <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", padding: 56, background: "#090a0c", color: INK, fontFamily: "Hanken", fontWeight: 600 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            <Mark size={46} />
-            <div style={{ display: "flex", fontSize: 38, fontWeight: 800, letterSpacing: -0.8 }}>Q-Lock</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+            <Mark size={48} />
+            <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>Q-Lock</div>
           </div>
-          <div style={{ display: "flex", fontSize: 26, color: MUTED }}>{foot}</div>
+          <div style={{ display: "flex", fontSize: 28, color: MUTED }}>{foot}</div>
         </div>
         <div style={{ display: "flex", flex: 1, alignItems: "center" }}>{children}</div>
       </div>
@@ -66,3 +66,15 @@ export async function ogImage(children: ReactNode, foot: string) {
     { ...OG, fonts: await fonts() },
   );
 }
+
+/** Label and value pairs along the bottom of a card. */
+export const OgFacts = ({ facts }: { facts: [string, string][] }) => (
+  <div style={{ display: "flex", gap: 48, marginTop: 32 }}>
+    {facts.map(([k, v]) => (
+      <div key={k} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ display: "flex", fontSize: 24, color: MUTED }}>{k}</div>
+        <div style={{ display: "flex", fontSize: 32 }}>{v}</div>
+      </div>
+    ))}
+  </div>
+);

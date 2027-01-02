@@ -7,9 +7,9 @@ import { verifiedSource } from "./vault-data";
 export async function VaultLine({ vault }: { vault: string }) {
   const source = await verifiedSource(vault as `0x${string}`);
   return (
-    <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-ink-2">
+    <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-2">
       Q-Lock vault
-      <a className="link inline-flex min-h-11 items-center font-mono text-[13px]" href={explorerUrl(vault)} target="_blank" rel="noopener noreferrer">
+      <a className="link inline-flex min-h-11 items-center font-mono" href={explorerUrl(vault)} target="_blank" rel="noopener noreferrer">
         {shortAddress(vault)}
         <span className="sr-only"> (opens the explorer)</span>
       </a>

@@ -14,7 +14,7 @@ export const Err = ({ id, children }: { id?: string; children: ReactNode }) => (
 );
 
 export const Label = ({ htmlFor, children }: { htmlFor: string; children: ReactNode }) => (
-  <label htmlFor={htmlFor} className="mb-2 block text-sm font-semibold text-ink-2">
+  <label htmlFor={htmlFor} className="mb-2 block text-xs text-ink-3">
     {children}
   </label>
 );

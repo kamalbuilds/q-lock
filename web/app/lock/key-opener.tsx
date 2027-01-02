@@ -68,7 +68,7 @@ export function KeyOpener({ onOpen, label = "Open key file", expect }: { onOpen:
         {file ? <FileLock size={28} weight="fill" className="shrink-0 text-ice" aria-hidden="true" /> : <UploadSimple size={28} className="shrink-0 text-ink-3" aria-hidden="true" />}
         <span className="min-w-0">
           <span className="block truncate font-semibold">{file ? file.name : "Choose your key file"}</span>
-          <span className="block text-sm text-ink-2">{file ? "Tap to choose another" : "Or drop it here. It starts with qlock-key."}</span>
+          <span className="block text-xs text-ink-3">{file ? "Tap to choose another" : "Or drop it here. It starts with qlock-key."}</span>
         </span>
         <input id={`${id}-f`} type="file" accept=".json,application/json" onChange={(e) => take(e.target.files?.[0])} className="sr-only" />
       </label>
@@ -77,7 +77,7 @@ export function KeyOpener({ onOpen, label = "Open key file", expect }: { onOpen:
         <input id={`${id}-p`} type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} className="field" />
       </div>
       <Err>{error}</Err>
-      <button type="submit" disabled={busy} data-busy={busy} className="btn btn-primary w-full sm:w-auto">
+      <button type="submit" disabled={busy} data-busy={busy} className="btn btn-secondary btn-lg w-full">
         {busy ? "Opening" : label}
       </button>
     </form>

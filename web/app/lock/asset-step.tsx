@@ -1,7 +1,7 @@
 "use client";
 
 import { CaretRight } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { erc20Abi, formatUnits, getAddress, isAddress, type Address } from "viem";
 import type { Market } from "@/lib/market";
 import { erc721Abi } from "@/lib/vault/abi";
@@ -10,6 +10,7 @@ import { checkLockTarget } from "@/lib/vault/read";
 import { shortAddress } from "../components/address";
 import { fmtAmount, fmtPercent, fmtUsd } from "../components/format";
 import { MIN_PERCENT, percentOf } from "../components/proof";
+import { ConnectButton } from "../components/connect";
 import { PairIcon, TokenIcon } from "../components/token-icon";
 import { readHoldings, readV3Positions, type Position, type Token } from "./holdings";
 import { Err, Label } from "./ui";
@@ -30,13 +31,14 @@ const Loading = ({ label }: { label: string }) => (
   </div>
 );
 
-/** Pick from the wallet, or paste any address. */
-export function TokenPicker({ account, wanted, onPick }: { account: Address; wanted: string; onPick: (t: Token) => void }) {
+/** Pick from the wallet, or paste any address. Works before a wallet is connected, with a balance of 0. The token the page was opened for picks itself. */
+export function TokenPicker({ account, wanted, onPick }: { account: Address | null; wanted: string; onPick: (t: Token) => void }) {
   const [held, setHeld] = useState<{ account: Address; tokens: Token[]; failed?: boolean } | null>(null);
   const [text, setText] = useState(wanted);
   const [res, setRes] = useState<{ key: string; token?: Token; error?: string } | null>(null);
 
   useEffect(() => {
+    if (!account) return;
     let live = true;
     (async () => {
       try {
@@ -52,6 +54,11 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
     };
   }, [account]);
 
+  const pick = useRef(onPick);
+  useEffect(() => {
+    pick.current = onPick;
+  });
+
   const typed = text.trim();
   const key = `${account}|${typed}`;
   const valid = isAddress(typed, { strict: false });
@@ -63,8 +70,11 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
       try {
         if ((await checkLockTarget(publicClient, address)) === "nft") return live && setRes({ key, error: "That is a position manager. Use the Liquidity tab for it." });
         const read = (functionName: "symbol" | "decimals" | "totalSupply") => publicClient.readContract({ address, abi: erc20Abi, functionName });
-        const [symbol, decimals, supply, balance] = await Promise.all([read("symbol"), read("decimals"), read("totalSupply"), publicClient.readContract({ address, abi: erc20Abi, functionName: "balanceOf", args: [account] })]);
-        if (live) setRes({ key, token: { address, symbol: symbol as string, decimals: decimals as number, supply: supply as bigint, balance } });
+        const [symbol, decimals, supply, balance] = await Promise.all([read("symbol"), read("decimals"), read("totalSupply"), account ? publicClient.readContract({ address, abi: erc20Abi, functionName: "balanceOf", args: [account] }) : 0n]);
+        if (!live) return;
+        const token = { address, symbol: symbol as string, decimals: decimals as number, supply: supply as bigint, balance };
+        setRes({ key, token });
+        if (typed === wanted) pick.current(token);
       } catch (e) {
         if (live) setRes({ key, error: e instanceof NftNotAllowedError ? "Only tokens and Uniswap V3 or V4 positions can be locked." : noAnswer(e) ? "X Layer did not answer. Wait a few seconds and paste the address again." : "That address is not a token on X Layer." });
       }
@@ -72,7 +82,7 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
     return () => {
       live = false;
     };
-  }, [account, typed, valid, key]);
+  }, [account, typed, valid, key, wanted]);
   const hit = res?.key === key ? res : null;
   const error = typed && !valid ? "A token address starts with 0x and is 42 characters long." : hit?.error;
   const list = typed ? (hit?.token ? [hit.token] : []) : held?.account === account ? held.tokens : null;
@@ -80,11 +90,16 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
   return (
     <div>
       <Label htmlFor="token">Token address</Label>
-      <input id="token" className="field font-mono text-base" value={text} onChange={(e) => setText(e.target.value)} placeholder="0x..." autoComplete="off" spellCheck={false} aria-invalid={!!error} aria-describedby="token-err" />
+      <input id="token" className="field font-mono" value={text} onChange={(e) => setText(e.target.value)} placeholder="0x..." autoComplete="off" spellCheck={false} aria-invalid={!!error} aria-describedby="token-err" />
       <Err id="token-err">{error}</Err>
-      <p className="mt-4 mb-2 text-sm font-semibold text-ink-2">{typed ? "Token found" : "In your wallet"}</p>
+      <p className="mt-4 mb-2 text-xs text-ink-3">{typed ? "Token found" : "In your wallet"}</p>
       <div className="overflow-hidden rounded-control border border-line">
-        {list === null || (typed && valid && !hit) ? (
+        {!account && !typed ? (
+          <div className="px-4 py-8 text-center">
+            <p className="mb-4 text-ink-2">Connect to pick from the coins you hold, biggest share of supply first.</p>
+            <ConnectButton className="btn btn-primary" label="Connect wallet" />
+          </div>
+        ) : list === null || (typed && valid && !hit) ? (
           <Loading label="Reading your tokens" />
         ) : list.length ? (
           <ul className="max-h-80 divide-y divide-line overflow-y-auto">
@@ -93,12 +108,12 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
                 <button type="button" className={ROW} onClick={() => onPick(t)}>
                   <TokenIcon address={t.address} symbol={t.symbol} size={36} />
                   <span className="min-w-0 flex-1 leading-5">
-                    <span className="block truncate font-bold">{t.symbol}</span>
-                    <span className="block font-mono text-xs text-ink-2">{shortAddress(t.address)}</span>
+                    <span className="block truncate font-semibold">{t.symbol}</span>
+                    <span className="block font-mono text-xs text-ink-3">{shortAddress(t.address)}</span>
                   </span>
                   <span className="text-right text-sm leading-5">
-                    <span className="block font-semibold">{fmtAmount(t.balance, t.decimals)}</span>
-                    <span className="block text-ink-2">{fmtPercent(percentOf(t.balance, t.supply))} of supply</span>
+                    <span className="block">{fmtAmount(account ? t.balance : t.supply, t.decimals)}</span>
+                    <span className="block text-xs text-ink-3">{account ? `${fmtPercent(percentOf(t.balance, t.supply))} of supply` : "total supply"}</span>
                   </span>
                   <CaretRight size={16} className="text-ink-3" aria-hidden="true" />
                 </button>
@@ -114,20 +129,20 @@ export function TokenPicker({ account, wanted, onPick }: { account: Address; wan
 }
 
 /** The amount, with what it means: dollars and share of supply. */
-export function AmountField({ token, market, text, onText, error }: { token: Token; market: Market | null; text: string; onText: (s: string) => void; error: string | null }) {
+export function AmountField({ connected, token, market, text, onText, error }: { connected: boolean; token: Token; market: Market | null; text: string; onText: (s: string) => void; error: string | null }) {
   const n = Number(text);
   const value = text && Number.isFinite(n) ? n : 0;
   const supply = Number(formatUnits(token.supply, token.decimals));
   const pct = supply > 0 ? Math.min(100, (value / supply) * 100) : 0;
   return (
     <div>
-      <div className={`rounded-control border bg-ground p-4 focus-within:border-ice ${error ? "border-down" : "border-line-strong"}`}>
+      <div className={`rounded-control border bg-panel p-4 focus-within:border-ice ${error ? "border-down" : "border-line-strong"}`}>
         <div className="flex items-center gap-3">
           <label htmlFor="amount" className="sr-only">
             Amount of {token.symbol} to lock
           </label>
-          <input id="amount" className="w-full min-w-0 bg-transparent text-[32px] leading-10 font-bold placeholder:text-ink-3 focus:outline-none" inputMode="decimal" value={text} onChange={(e) => onText(e.target.value.replace(",", "."))} placeholder="0" autoComplete="off" aria-invalid={!!error} aria-describedby="amount-note" />
-          <span className="flex shrink-0 items-center gap-2 rounded-control bg-raised py-1.5 pr-3 pl-1.5 font-bold">
+          <input id="amount" className="w-full min-w-0 bg-transparent text-[32px] leading-10 font-semibold placeholder:text-ink-3 focus:outline-none" inputMode="decimal" value={text} onChange={(e) => onText(e.target.value.replace(",", "."))} placeholder="0" autoComplete="off" aria-invalid={!!error} aria-describedby="amount-note" />
+          <span className="flex shrink-0 items-center gap-2 rounded-control bg-raised py-2 pr-3 pl-2 font-semibold">
             <TokenIcon address={token.address} symbol={token.symbol} size={28} />
             <span className="max-w-28 truncate">{token.symbol}</span>
           </span>
@@ -136,12 +151,12 @@ export function AmountField({ token, market, text, onText, error }: { token: Tok
           <span>
             {fmtPercent(pct)} of supply{market?.priceUsd ? ` · ${fmtUsd(value * market.priceUsd)}` : ""}
           </span>
-          <span>You hold {fmtAmount(token.balance, token.decimals)}</span>
+          <span>{connected ? `You hold ${fmtAmount(token.balance, token.decimals)}` : `Supply ${fmtAmount(token.supply, token.decimals)}`}</span>
         </p>
       </div>
       <div className="mt-2 grid grid-cols-4 gap-2">
         {[25n, 50n, 75n, 100n].map((p) => (
-          <button key={p.toString()} type="button" className="btn btn-secondary btn-sm !px-2" onClick={() => onText(formatUnits((token.balance * p) / 100n, token.decimals))}>
+          <button key={p.toString()} type="button" className="btn btn-secondary !px-2" onClick={() => onText(formatUnits(((connected ? token.balance : token.supply) * p) / 100n, token.decimals))}>
             {p === 100n ? "All" : `${p}%`}
           </button>
         ))}
@@ -190,7 +205,7 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
   return (
     <div className="space-y-5">
       <div>
-        <p className="mb-2 text-sm font-semibold text-ink-2">Uniswap V3 positions in your wallet</p>
+        <p className="mb-2 text-xs text-ink-3">Uniswap V3 positions in your wallet</p>
         <div className="overflow-hidden rounded-control border border-line">
           {list === null ? (
             <Loading label="Reading your positions" />
@@ -203,7 +218,7 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
                     <button type="button" aria-pressed={on} className={`${ROW} ${on ? "bg-raised" : ""}`} onClick={() => onPick({ manager: NFT_MANAGERS.uniswapV3, tokenId: p.tokenId, pair: p.pair })}>
                       <PairIcon a={p.pair[0]} b={p.pair[1]} />
                       <span className="min-w-0 flex-1 leading-5">
-                        <span className="block truncate font-bold">
+                        <span className="block truncate font-semibold">
                           {p.pair[0].symbol} / {p.pair[1].symbol}
                         </span>
                         <span className="block text-sm text-ink-2">
@@ -232,7 +247,7 @@ export function PositionPicker({ account, picked, onPick }: { account: Address; 
         </div>
         <Err>{error}</Err>
         {hit && !error && tokenId !== null && (
-          <button type="button" className="btn btn-secondary btn-sm mt-3" onClick={() => onPick({ manager, tokenId, pair: null })}>
+          <button type="button" className="btn btn-secondary mt-3" onClick={() => onPick({ manager, tokenId, pair: null })}>
             Use position {typed}
           </button>
         )}

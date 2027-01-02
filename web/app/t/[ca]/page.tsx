@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr";
 import { getAddress } from "viem";
-import { readMarket, type Market } from "@/lib/market";
+import { readListed, readMarket, type Market } from "@/lib/market";
 import { ScanError, scanToken, type TokenScan } from "@/lib/scan";
 import { NFT_MANAGERS } from "@/lib/vault/config";
 import { diagnoseAddress, shortAddress } from "../../components/address";
@@ -52,9 +52,9 @@ const SCAN_ERRORS: Record<ScanError["code"], { title: string; text: (a: string) 
 
 function Problem({ title, text, input, retry }: { title: string; text: string; input: string; retry?: boolean }) {
   return (
-    <section role="alert" className="panel mx-auto max-w-xl p-6 md:p-8">
+    <section role="alert" className="gut mx-auto flex max-w-md flex-col items-center py-16 text-center">
       <WarningCircle size={32} className="text-warn" aria-hidden="true" />
-      <h1 className="mt-4 text-2xl leading-8 font-extrabold tracking-[-0.02em]">{title}</h1>
+      <h1 className="mt-4 text-xl font-bold">{title}</h1>
       <p className="mt-2 text-ink-2">{text}</p>
       <div className="mt-6 flex flex-col gap-2 sm:flex-row">
         {retry && (
@@ -82,7 +82,7 @@ async function Result({ params }: Props) {
   const raw = safeDecode((await params).ca);
   const d = diagnoseAddress(raw);
   let scan: TokenScan | null = null;
-  let read: { proof: Proof; market: Market | null; positions: PositionRow[] } | null = null;
+  let read: { proof: Proof; market: Market | null; positions: PositionRow[]; openedAt: number | null } | null = null;
   const now = nowSec();
   let problem: { title: string; text: string; retry: boolean } | null = null;
   if (!d.ok) problem = { title: "That is not an address", text: d.message, retry: false };
@@ -92,8 +92,8 @@ async function Result({ params }: Props) {
     try {
       scan = await scanToken(d.address);
       const token = getAddress(scan.address);
-      const [proof, market, positions] = await Promise.all([readProof(scan, now), readMarket(token), readTokenPositions(token, now)]);
-      read = { proof, market, positions };
+      const [proof, market, positions, listed] = await Promise.all([readProof(scan, now), readMarket(token), readTokenPositions(token, now), readListed([token])]);
+      read = { proof, market, positions, openedAt: listed.get(token)?.openedAt ?? null };
     } catch (e) {
       if (!(e instanceof ScanError)) throw e;
       const m = SCAN_ERRORS[e.code];
@@ -108,7 +108,7 @@ export default function TokenPage({ params }: Props) {
   return (
     <>
       <SiteHeader />
-      <main id="main" className="wrap py-6 md:py-10">
+      <main id="main">
         <Suspense fallback={<ProofSkeleton />}>
           <Result params={params} />
         </Suspense>

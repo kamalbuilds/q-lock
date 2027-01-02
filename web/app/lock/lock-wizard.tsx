@@ -47,11 +47,11 @@ type Face = { address: string; symbol: string } | null;
 
 function Stepper({ step, reach, onGo }: { step: number; reach: number; onGo: (n: number) => void }) {
   return (
-    <ol className="grid grid-cols-4 gap-2" aria-label="Steps">
+    <ol className="tabs gut border-b border-line max-sm:justify-between max-sm:!gap-2" aria-label="Steps">
       {STEPS.map((s, i) => (
         <li key={s}>
-          <button type="button" disabled={i > reach} aria-current={i === step ? "step" : undefined} onClick={() => onGo(i)} className={`w-full cursor-pointer pt-3 pb-2 text-left text-[13px] leading-4 font-semibold disabled:cursor-default sm:text-sm ${i === step ? "text-ink" : "text-ink-2"}`}>
-            <span aria-hidden="true" className={`mb-2 block h-1 rounded-full ${i === step ? "bg-ink" : i < step ? "bg-ice" : "bg-line"}`} />
+          <button type="button" disabled={i > reach} aria-current={i === step ? "step" : undefined} onClick={() => onGo(i)} className="flex items-center gap-2 disabled:!cursor-default disabled:hover:!text-ink-3 max-sm:!text-xs">
+            {i < step ? <CheckCircle size={16} weight="fill" className="text-up max-sm:hidden" aria-hidden="true" /> : <span aria-hidden="true" className="max-sm:hidden">{i + 1}</span>}
             {s}
           </button>
         </li>
@@ -61,16 +61,16 @@ function Stepper({ step, reach, onGo }: { step: number; reach: number; onGo: (n:
 }
 
 const Next = ({ ready, label, missing, onClick }: { ready: boolean; label: string; missing: string; onClick: () => void }) => (
-  <button type="button" disabled={!ready} onClick={onClick} className="btn btn-primary mt-6 w-full">
+  <button type="button" disabled={!ready} onClick={onClick} className="btn btn-primary btn-lg mt-6 w-full">
     {ready ? label : missing}
   </button>
 );
 
 function Line({ k, children }: { k: string; children: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 py-2.5">
-      <dt className="shrink-0 text-sm text-ink-2">{k}</dt>
-      <dd className="min-w-0 text-right text-base font-semibold break-words">{children}</dd>
+    <div className="flex min-h-10 items-center justify-between gap-4 py-2">
+      <dt className="shrink-0 text-ink-3">{k}</dt>
+      <dd className="min-w-0 text-right font-medium break-words">{children}</dd>
     </div>
   );
 }
@@ -85,7 +85,9 @@ export function LockWizard() {
 function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
   const [step, setStep] = useState(0);
   const [kind, setKind] = useState<"token" | "position">("token");
-  const [picked, setPicked] = useState<{ account: Address; token: Token } | null>(null);
+  const [picked, setPicked] = useState<{ account: Address | null; token: Token } | null>(null);
+  // the token to look up again when the wallet changes, so connecting late keeps the draft
+  const [want, setWant] = useState(wanted);
   const [market, setMarket] = useState<{ address: Address; market: Market | null } | null>(null);
   const [amountText, setAmountText] = useState("");
   const [pos, setPos] = useState<{ account: Address; position: PickedPosition } | null>(null);
@@ -143,7 +145,8 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [phase]);
 
-  const token = picked && picked.account === wallet?.account ? picked.token : null;
+  const account = wallet?.account ?? null;
+  const token = picked && picked.account === account ? picked.token : null;
   const position = pos && pos.account === wallet?.account ? pos.position : null;
   const address = token?.address;
   useEffect(() => {
@@ -168,7 +171,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       return null;
     }
   }, [token, amountText]);
-  const amountError = token && amountText.trim() ? (amount === null ? "Enter a number above zero." : amount > token.balance ? `This wallet holds ${fmtAmount(token.balance, token.decimals)} ${token.symbol}.` : null) : null;
+  const amountError = token && amountText.trim() ? (amount === null ? "Enter a number above zero." : wallet && amount > token.balance ? `This wallet holds ${fmtAmount(token.balance, token.decimals)} ${token.symbol}.` : null) : null;
 
   // The unlock time is fixed when the user presses Lock, so presets count from that moment.
   const unlockTimeAt = (at: bigint): bigint | null => {
@@ -276,44 +279,47 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
 
   const opens = preset === "permanent" ? "Never" : dateOk ? fmtDate(isoOf(preview!)) : null;
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="mx-auto w-full max-w-5xl border-line lg:grid lg:min-h-[calc(100dvh-160px)] lg:grid-cols-[minmax(0,1fr)_360px] lg:border-x">
       <div>
         <Stepper step={at} reach={reach} onGo={setStep} />
         {!vaultReady && (
-          <p role="status" className="mt-4 flex items-start gap-3 rounded-panel border border-line-strong p-4 text-sm leading-5">
-            <Info size={20} className="shrink-0 text-ice" aria-hidden="true" /> {VAULT_SOON}
+          <p role="status" className="gut flex items-start gap-2 border-b border-line py-3 text-ink-2">
+            <Info size={16} className="mt-0.5 shrink-0 text-ice" aria-hidden="true" /> {VAULT_SOON}
           </p>
         )}
-        <section aria-labelledby="step" className="panel mt-4 p-4 sm:p-6">
-          <h2 id="step" className="mb-4 text-2xl font-bold tracking-[-0.01em]">
+        <section aria-labelledby="step" className="gut py-6">
+          <h2 id="step" className="mb-4 text-base font-semibold">
             {["What are you locking?", "When can it open?", keys && !verified ? "Prove your key file works" : "Create your key file", "Check it, then lock"][at]}
           </h2>
 
           {at === 0 && (
             <>
-              <div className="seg mb-4" role="tablist" aria-label="Kind of lock">
+              <div className="seg -ml-1 mb-4" role="group" aria-label="Kind of lock">
                 {(["token", "position"] as const).map((k) => (
-                  <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}>
+                  <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>
                     {k === "token" ? "Token" : "Liquidity"}
                   </button>
                 ))}
               </div>
-              {!wallet ? (
-                <div className="py-8 text-center">
-                  <p className="font-bold">Connect the wallet that holds it</p>
-                  <p className="mx-auto mt-1 mb-4 max-w-sm text-sm leading-5 text-ink-2">{kind === "token" ? "Your X Layer coins show up here, biggest share first." : "Your Uniswap V3 positions show up here. V4 positions are entered by number."}</p>
-                  <ConnectButton className="btn btn-primary" label="Connect wallet" />
-                </div>
-              ) : kind === "position" ? (
-                <PositionPicker key={wallet.account} account={wallet.account} picked={position} onPick={(p) => setPos(p && { account: wallet.account, position: p })} />
+              {kind === "position" ? (
+                wallet ? (
+                  <PositionPicker key={wallet.account} account={wallet.account} picked={position} onPick={(p) => setPos(p && { account: wallet.account, position: p })} />
+                ) : (
+                  <div className="rounded-control border border-line py-10 text-center">
+                    <p className="font-semibold">Connect the wallet that holds the position</p>
+                    <p className="mx-auto mt-1 mb-4 max-w-sm text-ink-2">Uniswap V3 positions show up here. V4 positions are entered by number.</p>
+                    <ConnectButton className="btn btn-primary" label="Connect wallet" />
+                  </div>
+                )
               ) : token ? (
                 <>
-                  <AmountField token={token} market={quote} text={amountText} onText={setAmountText} error={amountError} />
+                  <AmountField connected={!!wallet} token={token} market={quote} text={amountText} onText={setAmountText} error={amountError} />
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm mt-2 -ml-3.5"
+                    className="link mt-3 inline-flex min-h-11 cursor-pointer items-center text-ink-2"
                     onClick={() => {
                       setPicked(null);
+                      setWant("");
                       setAmountText("");
                     }}
                   >
@@ -321,9 +327,17 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                   </button>
                 </>
               ) : (
-                <TokenPicker key={wallet.account} account={wallet.account} wanted={wanted} onPick={(t) => setPicked({ account: wallet.account, token: t })} />
+                <TokenPicker
+                  key={account}
+                  account={account}
+                  wanted={want}
+                  onPick={(t) => {
+                    setPicked({ account, token: t });
+                    setWant(t.address);
+                  }}
+                />
               )}
-              {wallet && (kind === "position" || token) && <Next ready={assetOk} label="Continue" missing={kind === "token" ? (amountError ? "Fix the amount" : "Enter an amount") : "Pick a position"} onClick={() => setStep(1)} />}
+              {(kind === "position" ? wallet : token) && <Next ready={assetOk} label="Continue" missing={kind === "token" ? (amountError ? "Fix the amount" : "Enter an amount") : "Pick a position"} onClick={() => setStep(1)} />}
             </>
           )}
 
@@ -331,7 +345,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
             <>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Lock length">
                 {[...PRESETS.map((p) => ({ id: p.id as Preset, label: p.label })), { id: "custom" as Preset, label: "Pick a date" }, { id: "permanent" as Preset, label: "Permanent" }].map((p) => (
-                  <button key={p.id} type="button" role="radio" aria-checked={preset === p.id} onClick={() => setPreset(p.id)} className={`min-h-14 cursor-pointer rounded-control border px-4 text-left font-semibold transition-colors ${preset === p.id ? "border-ice bg-raised text-ink" : "border-line text-ink-2 hover:border-line-strong hover:text-ink"}`}>
+                  <button key={p.id} type="button" role="radio" aria-checked={preset === p.id} onClick={() => setPreset(p.id)} className={`min-h-12 cursor-pointer rounded-control border px-4 text-left font-semibold transition-colors ${preset === p.id ? "border-ink bg-raised text-ink" : "border-line text-ink-2 hover:border-line-strong hover:text-ink"}`}>
                     {p.label}
                   </button>
                 ))}
@@ -362,10 +376,10 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                   void createKey();
                 }}
               >
-                <ul className="space-y-3 text-base leading-6">
+                <ul className="space-y-2">
                   {["This file, not your wallet, opens the lock.", "It is made in this browser and encrypted with your passphrase. It is never uploaded.", "Nobody can replace a lost file or passphrase, so keep two copies."].map((t) => (
-                    <li key={t} className="flex gap-3">
-                      <ShieldCheck size={20} weight="fill" className="mt-0.5 shrink-0 text-ice" aria-hidden="true" /> {t}
+                    <li key={t} className="flex gap-2">
+                      <ShieldCheck size={16} weight="fill" className="mt-0.5 shrink-0 text-ice" aria-hidden="true" /> {t}
                     </li>
                   ))}
                 </ul>
@@ -397,22 +411,22 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                   ))}
                 </ul>
                 <Err>{keyError}</Err>
-                <button type="submit" disabled={keyBusy} data-busy={keyBusy} className="btn btn-primary mt-6 w-full">
+                <button type="submit" disabled={keyBusy} data-busy={keyBusy} className="btn btn-primary btn-lg mt-6 w-full">
                   <DownloadSimple size={18} weight="bold" aria-hidden="true" /> {keyBusy ? "Creating" : "Create and save key file"}
                 </button>
               </form>
             ) : verified ? (
               <>
-                <p className="flex gap-3 text-base leading-6">
-                  <CheckCircle size={22} weight="fill" className="mt-0.5 shrink-0 text-up" aria-hidden="true" /> Your saved file opens with your passphrase. Put a second copy somewhere else before you lock.
+                <p className="flex gap-2">
+                  <CheckCircle size={16} weight="fill" className="mt-0.5 shrink-0 text-up" aria-hidden="true" /> Your saved file opens with your passphrase. Put a second copy somewhere else before you lock.
                 </p>
                 {file && <SaveAgain file={file} />}
                 <Next ready label="Continue" missing="" onClick={() => setStep(3)} />
               </>
             ) : (
               <>
-                <p className="mb-4 text-base leading-6 text-ink-2">
-                  <span className="font-mono text-[13px] break-all text-ink">{file?.name}</span> is in your downloads. Open it here once, so you know it works before any token moves.
+                <p className="mb-4 text-ink-2">
+                  <span className="font-mono text-xs break-all text-ink">{file?.name}</span> is in your downloads. Open it here once, so you know it works before any token moves.
                 </p>
                 <KeyOpener
                   label="Check my file"
@@ -439,7 +453,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                 <Line k="Opens">{preset === "permanent" ? "Never" : fmtDate(isoOf(preview!))}</Line>
                 <Line k="Opens with">{preset === "permanent" ? "Nothing" : "Your key file only"}</Line>
                 <Line k="Key fingerprint">
-                  <span className="font-mono text-[13px]">{shortAddress(keccak256(keys!.mlDsa))}</span>
+                  <span className="font-mono text-xs">{shortAddress(keccak256(keys!.mlDsa))}</span>
                 </Line>
                 <Line k="Q-Lock fee">{fee === null ? "Shown in your wallet" : fee === 0n ? "Free, you pay network gas" : `${formatUnits(fee, 18)} OKB plus network gas`}</Line>
               </dl>
@@ -449,7 +463,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
               {phase !== null && (
                 <ol className="mt-4 space-y-3" aria-live="polite">
                   {PHASES.map((p, i) => (
-                    <li key={p} className={`flex items-center gap-3 text-base ${i === phase ? "font-semibold" : "text-ink-2"}`}>
+                    <li key={p} className={`flex items-center gap-3 ${i === phase ? "font-semibold" : "text-ink-2"}`}>
                       {i < phase ? <CheckCircle size={20} weight="fill" className="text-up" aria-hidden="true" /> : i === phase ? <CircleNotch size={20} weight="bold" className="text-ink-2 motion-safe:animate-spin" aria-hidden="true" /> : <Circle size={20} aria-hidden="true" />}
                       {p}
                       <span className="sr-only">{i < phase ? "done" : i === phase ? "in progress" : "waiting"}</span>
@@ -458,21 +472,33 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
                 </ol>
               )}
               <Err>{lockError}</Err>
-              <button type="button" onClick={lock} disabled={phase !== null || !ready} data-busy={phase !== null} className="btn btn-primary mt-6 w-full">
-                {phase !== null ? "Locking" : vaultReady ? `Lock ${what}` : "Opens with the vault"}
-              </button>
+              {wallet || !vaultReady ? (
+                <button type="button" onClick={lock} disabled={phase !== null || !ready} data-busy={phase !== null} className="btn btn-primary btn-lg mt-6 w-full">
+                  {phase !== null ? "Locking" : vaultReady ? `Lock ${what}` : "Opens with the vault"}
+                </button>
+              ) : (
+                <ConnectButton className="btn btn-primary btn-lg mt-6 w-full" label="Connect wallet to lock" full="Connect wallet to lock" />
+              )}
             </>
           )}
         </section>
       </div>
 
-      <aside aria-label="Your lock" className="panel p-4 max-lg:hidden lg:sticky lg:top-6">
-        <div className="flex justify-center pt-3 pb-4">
-          <LockedToken key={`${face?.address}-${at === 3}`} address={face?.address ?? null} symbol={face?.symbol} kind={what ? "quantum" : "unknown"} state={at === 3 ? "locked" : what ? "partly_locked" : "unavailable"} size={124} />
+      <aside aria-label="Your lock" className="gut border-line py-6 max-lg:border-t lg:border-l">
+        <h2 className="text-base font-semibold">What holders will see</h2>
+        <div className="flex justify-center py-6">
+          <LockedToken key={`${face?.address}-${at === 3}`} address={face?.address ?? null} symbol={face?.symbol} kind={what ? "quantum" : "unknown"} state={at === 3 ? "locked" : what ? "partly_locked" : "unavailable"} size={96} />
         </div>
         <dl className="divide-y divide-line">
           <Line k="Locking">{what ?? "Not picked"}</Line>
+          {kind === "token" && token && amount !== null && (
+            <Line k="Share of supply">
+              {fmtPercent(percentOf(amount, token.supply))}
+              {quote?.priceUsd ? `, ${fmtUsd(quote.priceUsd * Number(formatUnits(amount, token.decimals)))}` : ""}
+            </Line>
+          )}
           <Line k="Opens">{opens ?? "Not picked"}</Line>
+          <Line k="Opens with">{preset === "permanent" ? "Nothing" : "Your key file only"}</Line>
           <Line k="Key file">{verified ? "Saved and tested" : keys ? "Saved, check it next" : "Not made yet"}</Line>
         </dl>
       </aside>
@@ -481,7 +507,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
 }
 
 const SaveAgain = ({ file }: { file: { name: string; text: string } }) => (
-  <button type="button" className="btn btn-secondary btn-sm mt-4" onClick={() => downloadText(file.name, file.text)}>
+  <button type="button" className="btn btn-secondary mt-4" onClick={() => downloadText(file.name, file.text)}>
     <DownloadSimple size={18} aria-hidden="true" /> Save another copy
   </button>
 );
@@ -490,11 +516,11 @@ function Locked({ done, file }: { done: Done; file: { name: string; text: string
   const { what, face, proofPath, text } = done;
   const url = `${window.location.origin}${proofPath}`;
   return (
-    <section className="panel mx-auto max-w-2xl p-6 text-center md:p-10" role="status">
+    <section className="gut mx-auto max-w-2xl py-10 text-center" role="status">
       <div className="flex justify-center">
         <LockedToken address={face?.address ?? null} symbol={face?.symbol} kind="quantum" state="locked" size={140} />
       </div>
-      <h2 className="mt-6 text-[32px] leading-10 font-extrabold tracking-[-0.03em] text-ice">Quantum-Locked</h2>
+      <h2 className="mt-6 text-[32px] leading-9 font-bold tracking-[-0.02em] text-ice">Quantum-Locked</h2>
       <p className="mt-2 text-base leading-6">
         {what}, {done.unlockTime === PERMANENT ? "for good" : `until ${fmtDate(isoOf(done.unlockTime))}`}.
       </p>

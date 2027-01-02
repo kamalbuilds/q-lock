@@ -9,10 +9,13 @@ export default function LocksPage() {
   return (
     <>
       <SiteHeader />
-      <main id="main" className="wrap py-8 md:py-12">
-        <div className="mb-6 flex items-center justify-between gap-4">
-          <h1 className="text-[32px] leading-10 font-extrabold tracking-[-0.03em]">My locks</h1>
-          <Link href="/lock" className="btn btn-secondary btn-sm">
+      <main id="main">
+        <div className="gut flex min-h-18 items-center justify-between gap-4 border-b border-line py-3">
+          <div>
+            <h1 className="text-xl font-bold">My locks</h1>
+            <p className="mt-1 text-xs leading-4 text-ink-2">Everything this wallet locked in Q-Lock, and when it can be released.</p>
+          </div>
+          <Link href="/lock" className="btn btn-tint shrink-0">
             New lock
           </Link>
         </div>

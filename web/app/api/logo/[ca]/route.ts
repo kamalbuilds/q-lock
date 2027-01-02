@@ -17,6 +17,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ ca: string }> }
   const logo = await readLogo(address);
   if (logo) return new Response(logo.bytes, { headers: { ...HEADERS, "content-type": logo.type, "cache-control": "public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800" } });
   const symbol = (new URL(req.url).searchParams.get("s") ?? "").slice(0, 12);
-  // kept for less time, so a logo listed later shows up the same day
-  return new Response(tile(address, symbol), { headers: { ...HEADERS, "content-type": "image/svg+xml", "cache-control": "public, max-age=900, s-maxage=900, stale-while-revalidate=3600" } });
+  // kept for a minute only: OKX answers a burst of requests in part, and the next visit gets the rest
+  return new Response(tile(address, symbol), { headers: { ...HEADERS, "content-type": "image/svg+xml", "cache-control": "public, max-age=60, s-maxage=60" } });
 }

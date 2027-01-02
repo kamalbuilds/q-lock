@@ -1,69 +1,47 @@
 import { Key, ShieldCheck } from "@phosphor-icons/react/dist/ssr";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Board, BoardSkeleton, QuickPicks, TopLock } from "./components/board";
+import { Board, BoardSkeleton, Stats } from "./components/board";
 import { SiteFooter, SiteHeader } from "./components/header";
-import { ScanForm } from "./components/scan-form";
 
 export default function Home() {
   return (
     <>
-      <SiteHeader search={false} />
-      <main id="main" className="wrap pt-10 pb-16 md:pt-16">
-        <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-16">
+      <SiteHeader />
+      <main id="main">
+        <div className="gut flex min-h-18 flex-wrap items-center gap-x-12 gap-y-3 border-b border-line py-3">
           <div>
-            <h1 className="text-[44px] leading-[1.02] font-extrabold tracking-[-0.035em] md:text-[64px]">Can the dev dump?</h1>
-            <p className="mt-4 max-w-xl text-base leading-6 text-ink-2">See how much of any X Layer coin is locked, when it unlocks, and whether a stolen wallet key is enough to open it.</p>
-            <div className="mt-6 max-w-2xl">
-              <ScanForm />
-            </div>
-            <div className="mt-4 min-h-11">
-              <Suspense fallback={<div className="skeleton h-11 w-64" />}>
-                <QuickPicks />
-              </Suspense>
-            </div>
+            <h1 className="text-xl font-bold">Can the dev dump?</h1>
+            <p className="mt-1 text-xs leading-4 text-ink-2">Every X Layer coin with its locked supply, unlock date and the key that opens it.</p>
           </div>
-          <Suspense fallback={<div className="skeleton h-36 rounded-panel lg:h-96 lg:w-80" />}>
-            <TopLock />
-          </Suspense>
+          <div className="min-h-10 max-md:w-full">
+            <Suspense fallback={<div className="skeleton h-10 w-72" />}>
+              <Stats />
+            </Suspense>
+          </div>
+          <Link href="/lock" className="btn btn-tint ml-auto max-md:hidden">
+            <ShieldCheck size={16} weight="fill" aria-hidden="true" /> Lock your supply
+          </Link>
         </div>
 
-        <section aria-labelledby="board" className="mt-14 md:mt-20">
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-            <h2 id="board" className="text-2xl leading-8 font-bold tracking-[-0.02em]">
-              Live locks on X Layer
-            </h2>
-            <Link href="/lock" className="btn btn-primary btn-sm">
-              Lock your supply
-            </Link>
-          </div>
-          <Suspense fallback={<BoardSkeleton />}>
-            <Board />
-          </Suspense>
-        </section>
+        <Suspense fallback={<BoardSkeleton />}>
+          <Board />
+        </Suspense>
 
-        <section aria-labelledby="keys" className="mt-16 md:mt-24">
-          <h2 id="keys" className="text-2xl leading-8 font-bold tracking-[-0.02em]">
-            The date is half the story. The key is the other half.
-          </h2>
-          <div className="panel mt-6 grid divide-line max-md:divide-y md:grid-cols-2 md:divide-x">
-            <div className="p-4 md:p-8">
-              <h3 className="flex items-center gap-2 text-xl font-bold">
-                <Key size={24} weight="fill" className="text-steel" aria-hidden="true" /> Wallet key
-              </h3>
-              <p className="mt-3 max-w-md text-ink-2">On unlock day, whoever holds the dev&apos;s wallet takes the tokens. One phishing link or one leaked seed phrase and that is somebody else.</p>
-            </div>
-            <div className="p-4 md:p-8">
-              <h3 className="flex items-center gap-2 text-xl font-bold text-ice">
-                <ShieldCheck size={24} weight="fill" aria-hidden="true" /> Quantum-Locked
-              </h3>
-              <p className="mt-3 max-w-md text-ink-2">The wallet alone opens nothing. X Layer itself checks a post-quantum signature (ML-DSA-65) from a separate key file before one token moves.</p>
-              <Link href="/lock" className="link mt-4 inline-flex min-h-11 items-center font-semibold">
-                Quantum-Lock a token
-              </Link>
-            </div>
+        <dl className="gut grid gap-x-12 gap-y-4 py-6 text-ink-2 md:grid-cols-2">
+          <div>
+            <dt className="flex items-center gap-2 font-semibold text-ink">
+              <Key size={16} weight="fill" className="text-steel" aria-hidden="true" /> Wallet key
+            </dt>
+            <dd className="mt-1 max-w-xl">On unlock day whoever holds the dev&apos;s wallet takes the tokens. One leaked seed phrase and that is somebody else.</dd>
           </div>
-        </section>
+          <div>
+            <dt className="flex items-center gap-2 font-semibold text-ice">
+              <ShieldCheck size={16} weight="fill" aria-hidden="true" /> Quantum-Locked
+            </dt>
+            <dd className="mt-1 max-w-xl">The wallet alone opens nothing. X Layer itself checks a post-quantum signature from a separate key file before one token moves.</dd>
+          </div>
+        </dl>
       </main>
       <SiteFooter />
     </>
