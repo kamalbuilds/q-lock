@@ -1,4 +1,4 @@
-# Q-Lock design contract, v3
+# Q-Lock design contract, v4
 
 Screen job: a trader sees who locked how much, until when, and which kind of key opens it. Second job: a dev locks in three short steps and posts the proof.
 OKX already shows price, liquidity, holders, tax and risk for every coin. Q-Lock shows none of that. It shows the promise and links out for the rest.
@@ -7,18 +7,17 @@ Category: token lockers (UNCX, PinkLock), dressed for people who live in OKX Wal
 ## What is ours
 
 1. **The coin is the padlock.** The token's own logo is the body of the lock and a shackle closes over it. Shut means it holds, however small the share. Open means no lock, a date that has passed, or a lock not made yet. Dashed means it could not be read.
-2. **The key is drawn.** A public key is a plate with one cell per byte, brighter for a higher value: 1,952 cells for ML-DSA-65, 33 for a wallet key, 20 for a wallet address. Always the real bytes, read from the lock's own transaction. It is the public half, and the page says so: what opens the lock is the secret half in the dev's key file. A plate means nothing by itself, so it is only ever shown with a wallet's key at the same scale: home, proof page, How it works, Q-Lock share images. Never caption the size as "stronger": the caption says what each kind is expected to survive.
+2. **The key is drawn.** A public key is a plate with one cell per byte, brighter for a higher value: 1,952 cells for ML-DSA-65, 33 for a wallet key, 20 for a wallet address. Always the real bytes, read from the lock's own transaction. It is the public half, and the page says so: what opens the lock is the secret half in the dev's key file. A plate means nothing by itself, so it is only ever shown with a wallet's key at the same scale, each with its name and size over it: home, proof page, How it works, Q-Lock share images. Never caption the size as "stronger": the caption says what each kind is expected to survive.
 3. **Ice means a post-quantum key, steel means a wallet key.** Ice is the one brand colour. A panel tinted ice is about a post-quantum lock.
-4. **The chain can be asked.** The proof page lets any visitor put the lock's signature, and a changed copy, to X Layer's own precompile.
-
-5. **Whose lock it is.** Our padlock, name and mark stand on a share image only when the lock is a Q-Lock. Every other lock is named after its locker, on the tile and on the card.
-6. **What one wallet still holds.** Next to every lock, what the wallet behind it has outside it. Red, because it can be sold. Several wallets are never called one.
+4. **The chain can be asked.** A proof page puts the lock's signature, and a copy with one bit changed, to X Layer's own precompiles. Home and How it works do the same with a sample key made in the visitor's browser, and call it a sample.
+5. **Whose lock it is.** Every share image carries our mark and name as the checker, with the date and block. The padlock shows the state: open and red for no lock found, shut and steel for a wallet-key lock, shut and ice for a Q-Lock. The words name the locker, the date and who can open it from that date, so an ordinary lock never passes for ours.
+6. **Locked and free, side by side.** The share that is locked and the share the same wallet can still sell stand next to each other at one size, on proof pages and cards. The larger one leads, and the free share is always red. A coin in both lockers starts with the Q-Lock share, then PinkLock's, then the free one. Several wallets are never called one.
 
 ## Type
 
 Hanken Grotesk 400 / 500 / 600 / 700 (800 in share images) with `next/font/google`. Its default figures are tabular. IBM Plex Mono 500 for addresses, hashes and key files.
-Scale: 12 / 14 / 16 / 20 / 24 / 28 / 32 / 40 / 56 / 64. Page titles 28 on phones and 40 from 768px. The share of supply is the largest thing on a screen: 24 to 32 on a tile, 40 to 56 on the first tile, 40 to 64 on a proof page. Sentence case. No uppercase labels.
-Share images are 1200x630 pictures seen at a third of that size, so they have their own scale: text 24 / 28 / 32 / 40 / 48 / 128 / 152, frame padding 56.
+Scale: 12 / 14 / 16 / 20 / 24 / 28 / 32 / 40 / 56 / 64. Page titles 28 on phones and 40 from 768px. The share of supply is the largest thing on a screen: 24 to 32 in the list and on a tile, 40 to 56 on a proof page, 28 to 40 when three shares share a row. Sentence case. No uppercase labels.
+Share images are 1200x630 pictures seen at a third of that size, so they have their own scale: text 24 / 28 / 32 / 40 / 96 / 112 / 128, frame padding 56. 112 leaves room for a key under it, 96 is for three shares.
 
 ## Colour (CSS variables in `app/globals.css`)
 
@@ -35,7 +34,7 @@ Share images are 1200x630 pictures seen at a third of that size, so they have th
 | up / down | #35bf63 / #f4587c | confirmed, valid, buy / error, rejected, no lock |
 | warn | #ffb729 | a date close to opening, a partial read, what cannot be undone |
 
-Buy is the one green button, and only on a proof page.
+Buy is the one green button, only on a proof page, and only when something is locked. On a coin with no lock it is neutral and comes after "Ask the dev to lock" and "Share".
 
 ## Space and shape
 
@@ -44,11 +43,13 @@ Buy is the one green button, and only on a proof page.
 ## Layout
 
 - Header 56px, sticky: mark, tabs, search with `/`, wallet. Status bar 32px from 1024px: block the board was read at, price sources.
-- Home: headline, the checker as the widest thing under it, the developer button second, the fee in one line. The two keys sit beside it. Then the ten busiest coins as open padlocks, then the board.
-- Board: four equal columns of padlock tiles on a desktop, one row each on phones. Q-Locks first once there are any, then PinkLock's, each under its own name and ranked by share. Coins with under $1,000 to trade against are folded away and not ranked. The last tile fills its row: "Your coin next", or what it means when a coin is missing.
-- Proof page: padlock, share, one sentence, supply bar, what the same wallet still holds, time left, then the chain's own answer about the signature, then the two keys. Share image, Buy and facts in a 368px rail.
-- Wizard: amount and date, key, lock. The warning about losing the key comes before the key is made. The rail shows the tile the lock will become. The lock button is off until the saved key has been opened again.
-- Release page: what the lock holds, then the form with one button, then the live check. On a desktop the form is a 400px rail.
+- Home: headline and checker in about 250px, then the list. The key card and the live sample check come under it. No fee text here.
+- List: one dense list with the same facts at both widths: coin, locked, what the dev can sell, when it opens, locked value, 24 hour volume. Groups in order: Q-Locks, the ten busiest coins with no lock, PinkLock's, then coins with under $1,000 to trade against. Until there is a Q-Lock, the first row is an empty ice padlock, "First Q-Lock goes here", with one action.
+- Before the vault has an address, one plain line beside every lock button says so. No date, no sign-up.
+- Proof page: padlock, the shares, supply bar, value, what opens next and who can open it, the locks, the chain's answer, the two keys. Fingerprint, whole key and contracts fold behind "Technical proof". Share image, share buttons and Buy in a 368px rail.
+- Wizard: amount and date, key, lock. The warning about losing the key comes before the key is made, and a second copy is confirmed before locking. The rail shows what holders will see. What a transfer fee keeps is said in amber before anything is signed. The lock button is off until the saved key has been opened, and goes off again when the page is left.
+- Release page: what the lock holds, then the form with one button, then the live check. On a desktop the form is a 400px rail. Every locked page has "Check my key still opens this".
+- Fees: one small block on the lock start page and on How it works, nowhere else.
 
 ## Numbers
 
