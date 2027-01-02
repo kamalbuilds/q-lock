@@ -356,6 +356,22 @@ type Candidate = { token: Address; locks: (LockLike & { locker: Locker; by: Addr
 /** How many coins "the busiest" means. */
 const BUSIEST = 10;
 
+// kept outside the process, so a fresh server still has the last list; a refused read throws and leaves that list in place
+const lastBusiest = unstable_cache(
+  async () => {
+    const coins = await busiestCoins(BUSIEST);
+    if (!coins.length) throw new Error("the list of busiest coins was not answered");
+    return { at: Date.now(), coins };
+  },
+  ["busiest-v1"],
+  { revalidate: 300 },
+);
+/** Empty when the last full answer is more than an hour old: volumes go stale. */
+const busiestNow = async () => {
+  const last = await lastBusiest();
+  return Date.now() - last.at < 3_600_000 ? last.coins : [];
+};
+
 /** How long the board waits for launches it has not seen before. What misses it is there on the next build. */
 const LAUNCH_MS = 25_000;
 
@@ -388,7 +404,7 @@ async function buildBoard(): Promise<Board> {
   };
 
   const vault = vaultOrNull();
-  const [q, snap, busy] = await Promise.allSettled([vault ? vaultLocks(vault) : Promise.resolve(null), readPinkSnapshot(), busiestCoins(BUSIEST)]);
+  const [q, snap, busy] = await Promise.allSettled([vault ? vaultLocks(vault) : Promise.resolve(null), readPinkSnapshot(), busiestNow()]);
   if (q.status === "rejected") {
     console.error("Q-Lock vault", q.reason);
     complete = false;

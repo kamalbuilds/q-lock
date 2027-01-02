@@ -130,7 +130,7 @@ test("the busiest coins add up every pool once, and leave out dollars, majors an
   for (const s of ["XENO", "\u91cf\u5b50\u732b", "LAIKA", "X0100", "XDOG", "ONE", "wojak", "SOLAR"]) assert.ok(!isMajor(s), s);
 });
 
-test("the last full list stands in when the source declines, and half a list is never used", async () => {
+test("half a list of pools never names the busiest coins", async () => {
   const real = globalThis.fetch;
   let down = 0;
   globalThis.fetch = (async (input: string) => {
@@ -141,12 +141,12 @@ test("the last full list stands in when the source declines, and half a list is 
   }) as typeof fetch;
   try {
     down = 1;
-    assert.deepEqual(await busiestCoins(5), [], "nothing full was seen yet");
+    assert.deepEqual(await busiestCoins(5), []);
     down = 0;
     const full = await busiestCoins(5);
     assert.deepEqual(full.map((c) => c.symbol), ["C1", "C2"]);
     down = 2;
-    assert.deepEqual(await busiestCoins(5), full);
+    assert.deepEqual(await busiestCoins(5), [], "half a list names the wrong coins");
   } finally {
     globalThis.fetch = real;
   }
