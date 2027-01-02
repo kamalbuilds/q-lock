@@ -61,7 +61,7 @@ export function PositionLine({ p }: { p: PositionRow }) {
         </p>
         <p className="mt-1 text-sm leading-5 text-ink-2">{p.holds ?? "Its amounts could not be read"}</p>
         <p className="mt-1 text-xs leading-4 text-ink-3">
-          {p.kind} position {p.tokenId.toString()} · <Opens permanent={p.permanent} unlockTime={p.unlockTime} /> · by {shortAddress(p.by)}
+          {p.kind} position {p.tokenId.toString()} · <Opens permanent={p.permanent} unlockTime={p.unlockTime} /> · <span className="whitespace-nowrap">by {shortAddress(p.by)}</span>
         </p>
         {p.hook && <p className="mt-1 text-xs leading-4 text-warn">This pool has a hook: code that runs on every trade and withdrawal.</p>}
       </div>
@@ -102,7 +102,8 @@ function VaultLock({ r }: { r: VaultRow }) {
         </p>
         <p className="mt-1 text-xs leading-4 text-ink-3">
           <Opens permanent={r.permanent} unlockTime={r.unlockTime} released={r.released} />
-          {r.ours ? " · by the Q-Lock team" : ` · by ${shortAddress(r.by)}`}
+          {" · "}
+          <span className="whitespace-nowrap">by {r.ours ? "the Q-Lock team" : shortAddress(r.by)}</span>
         </p>
       </div>
       <span className="hidden sm:block">

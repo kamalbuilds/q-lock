@@ -459,7 +459,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
           text: shareText({ locker: "Q-Lock", amount: stored.amount, unlockTime, permanent, tx }, { symbol: token.symbol, decimals: token.decimals, percent, free }),
         });
       } else {
-        setDone({ made: nowSec(), id, tx, unlockTime, headline: `${what} is locked`, what, tax: null, proofPath: `/lock/${id}`, text: positionText({ what, unlockTime, permanent, tx }) });
+        setDone({ made: nowSec(), id, tx, unlockTime, headline: `${positionKind(lockToken)} position ${lockAmount} is locked`, what, tax: null, proofPath: `/lock/${id}`, text: positionText({ what, unlockTime, permanent, tx }) });
       }
     } catch (e) {
       setLockError(e instanceof VaultConfigError ? VAULT_SOON : plainError(e));

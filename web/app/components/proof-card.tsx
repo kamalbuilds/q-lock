@@ -157,7 +157,7 @@ function Opening({ proof, counted, supply, now, quantum, pink }: { proof: Proof;
             The <Nw>Q-Lock</Nw> share needs its own key file. The PinkLock share opens with a wallet.
           </>
         ) : pink ? (
-          "From then anyone with the locking wallet can take it."
+          proof.judgement!.counted > 1 ? "Whoever holds the wallet behind a lock can take what opens." : "From then anyone with the locking wallet can take it."
         ) : (
           "Only its own key file opens it, not a wallet."
         )}

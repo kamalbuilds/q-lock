@@ -89,7 +89,7 @@ const Cells = ({ hex, color, width, cols }: { hex: Hex; color: string; width: nu
 
 /** Both kinds of key at one scale along the bottom of a card, each with what it is expected to survive: size alone proves nothing. No two locks share the lower strip. */
 export const OgKeys = ({ hex, name }: { hex: Hex; name: string }) => (
-  <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 24, lineHeight: 1.2 }}>
+  <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 22, lineHeight: 1.2 }}>
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", color: TONE.wallet }}>
       <div style={{ display: "flex" }}>Wallet key: quantum computers are expected to break it</div>
       <Cells hex={WALLET_KEY} color={TONE.wallet} width={(1088 * 33) / 217} cols={33} />
@@ -103,7 +103,7 @@ export type Figure = { n: string; label: string; sub?: string; color: string };
 
 /** Shares side by side, all at one size, each with what it is under it. */
 export const OgFigures = ({ figures, tight = false }: { figures: Figure[]; /** a key is drawn under them */ tight?: boolean }) => {
-  const size = figures.length > 2 || tight ? 96 : 128;
+  const size = tight ? 84 : figures.length > 2 ? 96 : 128;
   return (
     <div style={{ display: "flex", gap: figures.length > 2 ? 48 : 64 }}>
       {figures.map((f) => (
@@ -137,10 +137,10 @@ export const OgBar = ({ quantum, wallet, free, rest = "in all other wallets and 
 );
 
 /** A coin's card: the coin in its padlock, its name, then what is beside it and what is under both. */
-export const OgProof = ({ logo, letters, symbol, contract, kind, state, parts, beside, children }: { logo: string | null; letters: string; symbol: string; contract: string; kind: LockKind; state: LockState; parts?: Parts; beside: ReactNode; children?: ReactNode }) => (
-  <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: 16, paddingTop: 24 }}>
+export const OgProof = ({ logo, letters, symbol, contract, kind, state, parts, tight = false, beside, children }: { logo: string | null; letters: string; symbol: string; contract: string; kind: LockKind; state: LockState; parts?: Parts; /** a key is drawn under it, so everything above gives way */ tight?: boolean; beside: ReactNode; children?: ReactNode }) => (
+  <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: tight ? 12 : 16, paddingTop: tight ? 12 : 24 }}>
     <div style={{ display: "flex", width: "100%", alignItems: "flex-end", gap: 48 }}>
-      <OgLock logo={logo} letters={letters} kind={kind} state={state} size={150} parts={parts} />
+      <OgLock logo={logo} letters={letters} kind={kind} state={state} size={tight ? 126 : 150} parts={parts} />
       <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 20 }}>
           <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8, lineHeight: 1.1 }}>{symbol}</div>
@@ -150,6 +150,14 @@ export const OgProof = ({ logo, letters, symbol, contract, kind, state, parts, b
       </div>
     </div>
     {children}
+  </div>
+);
+
+/** What a thief gets, and whether the lock is a promise by the wallet that launched the coin. launched is null when that was not read. */
+export const OgClaim = ({ permanent, launched, mixed = false }: { permanent: boolean; launched: boolean | null; mixed?: boolean }) => (
+  <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
+    {!mixed && <div style={{ display: "flex", fontSize: launched === false ? 29 : 40, fontWeight: 800, letterSpacing: -0.6 }}>{permanent ? (launched === false ? "Nobody can open this, ever." : "Nobody can open this. Not even the wallet that locked it.") : launched ? "Steal the dev's wallet. This still won't open." : "Steal the wallet that locked it. This still won't open."}</div>}
+    {launched === false && <div style={{ display: "flex", fontSize: mixed ? 28 : 22, color: WARN }}>{mixed ? "The Q-Lock share was not locked by the launch wallet." : "Not locked by the launch wallet."}</div>}
   </div>
 );
 

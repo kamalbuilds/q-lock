@@ -7,7 +7,7 @@ import { readPositions } from "@/lib/vault/position";
 import { findLockEvent, readLock, readPayout } from "@/lib/vault/read";
 import { shortAddress } from "../../components/address";
 import { fmtAmount, fmtDate, fmtHolds, fmtLeft, fmtPercent } from "../../components/format";
-import { type Figure, INK, logoData, MUTED, OG, WARN, OgBar, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
+import { type Figure, INK, logoData, MUTED, OG, OgBar, OgClaim, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
 import { isLoose, isoOf, nowSec, percentOf } from "../../components/proof";
 import { LOOSE, TONE } from "../../components/token-icon";
 import { after, byLaunch, readLockKey, vaultOrNull } from "../../components/vault-data";
@@ -70,26 +70,24 @@ export default async function Image({ params }: { params: Promise<{ id: string }
       // this card is about one lock: the coin's own card adds up all of them
       contract={`${shortAddress(lock.token)}, lock ${id} only`}
       kind="quantum"
+      tight={!!publicKey}
       state={lock.released ? "not_locked" : "locked"}
       parts={lock.released || lock.isNFT ? undefined : { quantum: percent, wallet: 0, free }}
       beside={<OgFigures figures={figures} tight={!!publicKey} />}
     >
       {!lock.released && !lock.isNFT && <OgBar quantum={percent} wallet={0} free={free ?? 0} rest="outside this lock and its wallet" />}
       {holds && <div style={{ display: "flex", fontSize: 32, color: MUTED }}>Holds {holds}.</div>}
-      <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>
-        {inside?.empty && !lock.released
-          ? "There is no liquidity in this position."
-          : lock.released
-          ? lasted !== null
-            ? `Held ${lasted >= 86_400 ? `${Math.floor(lasted / 86_400)} days` : fmtLeft(lasted)}. Released ${on(BigInt(out!))}.`
-            : `It could not be opened before ${on(lock.unlockTime)}.`
-          : lock.permanent
-            ? "Nobody can open this. Not even the wallet that locked it."
-            : launched
-              ? "Steal the dev's wallet. This still won't open."
-              : "Steal the wallet that locked it. This still won't open."}
-      </div>
-      {launched === false && <div style={{ display: "flex", fontSize: 28, color: WARN }}>Not locked by the launch wallet.</div>}
+      {!lock.released && !inside?.empty ? (
+        <OgClaim permanent={lock.permanent} launched={launched} />
+      ) : (
+        <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>
+          {!lock.released
+            ? "There is no liquidity in this position."
+            : lasted !== null
+              ? `Held ${lasted >= 86_400 ? `${Math.floor(lasted / 86_400)} days` : fmtLeft(lasted)}. Released ${on(BigInt(out!))}.`
+              : `It could not be opened before ${on(lock.unlockTime)}.`}
+        </div>
+      )}
       {lock.released && (
         <div style={{ display: "flex", fontSize: 32, color: MUTED }}>
           {made ? `Locked ${on(made.timestamp)}. ` : ""}Opened with its post-quantum key file.

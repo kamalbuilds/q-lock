@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { ScanError, scanToken } from "@/lib/scan";
 import { diagnoseAddress, shortAddress } from "../../components/address";
 import { fmtDate, fmtPercent } from "../../components/format";
-import { type Figure, INK, logoData, MUTED, OG, WARN, OgBar, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
+import { type Figure, INK, logoData, MUTED, OG, OgBar, OgClaim, OgFigures, ogImage, OgKeys, OgPlain, OgProof } from "../../components/og";
 import { isLoose, isoOf, kindOf, lockingWallets, lookedFor, nowSec } from "../../components/proof";
 import { noLockTitle, poolLine, soonLine } from "../../components/share";
 import { LOOSE, TONE } from "../../components/token-icon";
@@ -109,13 +109,10 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
   const launched = proof.makers.length ? await byLaunch(scan.address, proof.makers, after(LAUNCH_MS)) : null;
 
   return ogImage(
-    <OgProof {...coin} kind={kindOf(percent, quantum)} state={status.state} parts={{ quantum, wallet: pink, free }} beside={<OgFigures figures={figures} tight={!!key} />}>
+    <OgProof {...coin} tight={!!key} kind={kindOf(percent, quantum)} state={status.state} parts={{ quantum, wallet: pink, free }} beside={<OgFigures figures={figures} tight={!!key} />}>
       <OgBar quantum={quantum} wallet={pink} free={free ?? 0} />
-      {!mixed && quantum > 0 && (
-        <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>{proof.opens.quantum === null ? "Nobody can open this. Not even the wallet that locked it." : launched ? "Steal the dev's wallet. This still won't open." : "Steal the wallet that locked it. This still won't open."}</div>
-      )}
-      {launched === false && <Line text={mixed ? "The Q-Lock share was not locked by the launch wallet." : "Not locked by the launch wallet."} size={28} color={WARN} />}
-      {quantum === 0 && <Line text={proof.opens.wallet === null ? "Locked for good." : `From ${on(proof.opens.wallet)} the locking wallet can take it.`} />}
+      {quantum > 0 && <OgClaim permanent={proof.opens.quantum === null} launched={launched} mixed={mixed} />}
+      {quantum === 0 && <Line text={proof.opens.wallet === null ? "Locked for good." : proof.judgement!.counted > 1 ? `The first part of it opens ${on(proof.opens.wallet)}.` : `From ${on(proof.opens.wallet)} the locking wallet can take it.`} />}
       {proof.notes.length > 0 && <Line text="One locker did not answer, so more may be locked." size={28} color={MUTED} />}
       {key && <OgKeys hex={key} name={proof.locks.filter((l) => l.pq && !l.skip).length > 1 ? "The newest lock's post-quantum key" : "This lock's post-quantum key"} />}
     </OgProof>,
