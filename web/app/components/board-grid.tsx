@@ -146,6 +146,22 @@ const Group = ({ id, title, text, side }: { id: string; title: ReactNode; text?:
   </div>
 );
 
+const HEADS = ["Coin", "Locked", "Dev can sell", "Opens", "Locked value", "24h volume"];
+
+/** One group of the list as a table of its own, named by the heading with this id. The column names over the list are for the eye, these for the ear. */
+const Rows = ({ of, children }: { of: string; children: ReactNode }) => (
+  <div role="table" aria-labelledby={of} className="relative">
+    <div role="row" className="sr-only">
+      {HEADS.map((h) => (
+        <span key={h} role="columnheader">
+          {h}
+        </span>
+      ))}
+    </div>
+    {children}
+  </div>
+);
+
 /** The top of the list while no coin has a Q-Lock: the place is real, and it is empty. */
 const FirstSlot = ({ sure }: { /** everything was read, so nobody can have been first */ sure: boolean }) => (
   <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-t-panel border-b border-line bg-ice-panel px-4 py-3">
@@ -170,25 +186,24 @@ export function BoardGrid({ rows, busiest, failed }: { rows: BoardRow[]; busiest
   const open = busiest.filter((c) => !c.locked);
   const traded = open.reduce((a, c) => a + c.volumeUsd, 0);
   const others = wallet.length + thin.length;
-  const heads = ["Coin", "Locked", "Dev can sell", "Opens", "Locked value", "24h volume"];
   return (
-    <div role="table" aria-label="Locks on X Layer" className="overflow-hidden rounded-panel">
+    <section aria-label="Locks on X Layer" className="overflow-hidden rounded-panel">
       {quantum.length === 0 && <FirstSlot sure={!failed} />}
-      <div role="row" className={`hidden h-9 border-b border-line bg-panel px-4 text-xs text-ink-3 ${COLS}`}>
-        {heads.map((h, i) => (
-          <span key={h} role="columnheader" className={i > 1 ? "text-right" : ""}>
+      <div aria-hidden="true" className={`hidden h-9 border-b border-line bg-panel px-4 text-xs text-ink-3 ${COLS}`}>
+        {HEADS.map((h, i) => (
+          <span key={h} className={i > 1 ? "text-right" : ""}>
             {h}
           </span>
         ))}
       </div>
       {quantum.length > 0 && (
-        <div role="rowgroup" aria-labelledby="q">
+        <div>
           <Group id="q" title={<span className="text-ice">{`${quantum.length} ${quantum.length === 1 ? "coin" : "coins"} in Q-Lock`}</span>} text="No wallet opens these, stolen or not. Only the dev's key file does." side={<div><Link href="/lock" className="btn btn-primary">Lock my supply</Link><VaultNote className="mt-1" /></div>} />
-          {quantum.map((r) => row(ofRow(r, true)))}
+          <Rows of="q">{quantum.map((r) => row(ofRow(r, true)))}</Rows>
         </div>
       )}
       {open.length > 0 && (
-        <div role="rowgroup" aria-labelledby="busy">
+        <div>
           <Group
             id="busy"
             title={
@@ -204,11 +219,11 @@ export function BoardGrid({ rows, busiest, failed }: { rows: BoardRow[]; busiest
             }
             text={`${fmtUsd(traded)} of ${open.length === 1 ? "it" : "them"} traded in 24 hours.`}
           />
-          {open.map((c) => row(ofBusy(c)))}
+          <Rows of="busy">{open.map((c) => row(ofBusy(c)))}</Rows>
         </div>
       )}
       {others > 0 && (
-        <div role="rowgroup" aria-labelledby="pink">
+        <div>
           <Group
             id="pink"
             title={`${others} ${others === 1 ? "coin" : "coins"} locked on PinkLock`}
@@ -223,13 +238,13 @@ export function BoardGrid({ rows, busiest, failed }: { rows: BoardRow[]; busiest
               </div>
             }
           />
-          {wallet.map((r) => row(ofRow(r, false)))}
+          {wallet.length > 0 && <Rows of="pink">{wallet.map((r) => row(ofRow(r, false)))}</Rows>}
           {thin.length > 0 && (
             <>
-              <p className="border-b border-line bg-panel px-4 py-2 text-sm leading-5 text-ink-2">
+              <p id="thin" className="border-b border-line bg-panel px-4 py-2 text-sm leading-5 text-ink-2">
                 {thin.length} more with under {fmtUsd(REAL_POOL)} in their pools. Hard to sell, locked or not.
               </p>
-              {thin.map((r) => row(ofRow(r, false)))}
+              <Rows of="thin">{thin.map((r) => row(ofRow(r, false)))}</Rows>
             </>
           )}
         </div>
@@ -244,6 +259,6 @@ export function BoardGrid({ rows, busiest, failed }: { rows: BoardRow[]; busiest
       <p className="bg-ground px-4 pt-3 text-sm leading-5 text-ink-3">
         Your coin is not listed? Type it in the field above. The list holds every coin with {MIN_PERCENT}% or more of supply locked for {MIN_DAYS} days or longer in Q-Lock or PinkLock{busiest.length > 0 && `, and the ${busiest.length} most traded coins`}. &quot;Dev can sell&quot; is what the wallet behind the lock holds outside it, or the wallet that launched the coin when there is no lock.
       </p>
-    </div>
+    </section>
   );
 }
