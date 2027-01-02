@@ -1,5 +1,6 @@
-import { cacheLife } from "next/cache";
+import { cacheLife, unstable_cache } from "next/cache";
 import { erc20Abi, formatUnits, parseAbi, type Address, type Hex } from "viem";
+import { findLaunch } from "@/lib/launch";
 import { client, type TokenScan } from "@/lib/scan";
 import { vaultAbi } from "@/lib/vault/abi";
 import { CHAIN_ID, NFT_MANAGERS, positionKind, VaultConfigError, vaultAddress } from "@/lib/vault/config";
@@ -161,6 +162,32 @@ export async function readProof(scan: TokenScan, now: bigint): Promise<Proof> {
 
 const sumHeld = (shares: (number | null)[]): Held | null => (shares.length && shares[0] !== null ? { percent: shares.reduce<number>((a, b) => a + (b ?? 0), 0), wallets: shares.length } : null);
 
+/** The wallet that launched a coin and what it holds right now, both from the chain. */
+export type Dev = { wallet: Address; tx: Hex; percent: number };
+
+// a launch never changes, so it is kept for good; one that could not be read throws and is not kept
+const launchOf = unstable_cache(
+  async (token: Address) => {
+    const l = await findLaunch(client, token);
+    if (!l) throw new Error("no launch transaction found");
+    return l;
+  },
+  ["launch-v1"],
+  { revalidate: false },
+);
+
+/** Null when the launch or the balance could not be read: then nobody may say what the dev holds. */
+export async function readDev(token: Address, supply: bigint): Promise<Dev | null> {
+  try {
+    const { wallet, tx } = await launchOf(token);
+    const [percent] = await heldBy([{ token, wallet, supply }]);
+    return percent === null ? null : { wallet, tx, percent };
+  } catch (e) {
+    console.error("launch", token, e instanceof Error ? e.message.split("\n")[0] : e);
+    return null;
+  }
+}
+
 /** Share of supply each wallet holds of a token right now. All null when any of it was not answered: a part would read as the whole. */
 async function heldBy(asked: { token: Address; wallet: Address; supply: bigint }[]): Promise<(number | null)[]> {
   if (!asked.length) return [];
@@ -202,6 +229,8 @@ export type BoardRow = {
   value: number | null;
   market: Market | null;
 };
+/** One of the busiest coins. dev is null when its launch could not be read. */
+export type Busy = { token: Address; symbol: string; locked: boolean; volumeUsd: number; dev: Dev | null };
 export type Side = { address: Address; symbol: string };
 export type PositionRow = { key: string; id: bigint; kind: string; tokenId: bigint; pair: [Side, Side] | null; unlockTime: bigint; permanent: boolean; tx: Hex | null };
 /** One lock in our own vault, released ones included. */
@@ -213,7 +242,9 @@ export type Board = {
   rows: BoardRow[];
   positions: PositionRow[];
   /** the coins with the most volume over 24 hours and whether a lock that counts was found. Empty when the source or a locker did not answer. */
-  busiest: { token: Address; symbol: string; locked: boolean }[];
+  busiest: Busy[];
+  /** lock records read on PinkLock and how many different tokens they are for */
+  scanned: { records: number; tokens: number } | null;
   /** unix seconds: ages and "soon" are measured from here, so a cached page agrees with itself */
   readAt: number;
   /** block the PinkLock records were read at */
@@ -311,6 +342,25 @@ export async function readTokenPositions(token: Address, now: bigint): Promise<P
 type Candidate = { token: Address; locks: (LockLike & { locker: Locker; by: Address })[]; vesting: boolean };
 /** How many coins "the busiest" means. */
 const BUSIEST = 10;
+
+/** How long the board waits for launches it has not seen before. What misses it is there on the next build. */
+const LAUNCH_MS = 12_000;
+
+async function busyRows(coins: { address: Address; symbol: string; volumeUsd: number }[], rows: BoardRow[]): Promise<Busy[]> {
+  const supplies = await client.multicall({ allowFailure: true, contracts: coins.map(({ address }) => ({ address, abi: erc20Abi, functionName: "totalSupply" }) as const) });
+  const late = new Promise<null>((done) => setTimeout(done, LAUNCH_MS, null));
+  // three at a time: each launch not seen before takes about thirty reads
+  const queue = coins.map((_, i) => i);
+  const devs: (Dev | null)[] = coins.map(() => null);
+  const work = Promise.all([0, 1, 2].map(async () => {
+    for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
+      const supply = supplies[i];
+      if (supply.status === "success") devs[i] = await readDev(coins[i].address, supply.result);
+    }
+  }));
+  await Promise.race([work, late]);
+  return coins.map((c, i) => ({ token: c.address, symbol: c.symbol, volumeUsd: c.volumeUsd, locked: rows.some((r) => r.token === c.address), dev: devs[i] }));
+}
 
 async function buildBoard(): Promise<Board> {
   let complete = true;
@@ -418,8 +468,9 @@ async function buildBoard(): Promise<Board> {
     positions = held;
   }
   // with a hole in the lock records, "no lock" would be a guess
-  const busiest = complete && busy.status === "fulfilled" ? busy.value.map((c) => ({ token: c.address, symbol: c.symbol, locked: rows.some((r) => r.token === c.address) })) : [];
-  return { vault: own, rows, positions, busiest, readAt: Number(now), block: snap.status === "fulfilled" ? snap.value.block : null, complete };
+  const busiest = complete && busy.status === "fulfilled" ? await busyRows(busy.value, rows) : [];
+  const scanned = snap.status === "fulfilled" ? { records: snap.value.records.length, tokens: new Set(snap.value.records.map((r) => r.token)).size } : null;
+  return { vault: own, rows, positions, busiest, scanned, readAt: Number(now), block: snap.status === "fulfilled" ? snap.value.block : null, complete };
 }
 
 /**
@@ -433,7 +484,7 @@ export async function readBoard(): Promise<Board> {
     b = await buildBoard();
   } catch (e) {
     console.error("board", e);
-    b = { vault: null, rows: [], positions: [], busiest: [], readAt: Math.floor(Date.now() / 1000), block: null, complete: false };
+    b = { vault: null, rows: [], positions: [], busiest: [], scanned: null, readAt: Math.floor(Date.now() / 1000), block: null, complete: false };
   }
   cacheLife(b.complete && b.busiest.length && b.rows.some((r) => r.market) ? { stale: 60, revalidate: 60, expire: 3600 } : { stale: 0, revalidate: RETRY_MS / 1000, expire: 60 });
   return b;

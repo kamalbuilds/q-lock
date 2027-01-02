@@ -6,7 +6,7 @@ import { ALICE, BOB, TOKEN, VAULT } from "./harness.ts";
 import { lockCall, unlockCall } from "../../lib/vault/calls.ts";
 import { lockDigest } from "../../lib/vault/digest.ts";
 import { createSeeds, publicKeys } from "../../lib/vault/keys.ts";
-import { askPrecompile, signedLock, tampered } from "../../lib/vault/onchain.ts";
+import { askChain, sampleSigned, signedLock } from "../../lib/vault/onchain.ts";
 import { buildProof } from "../../lib/vault/proof.ts";
 
 const seeds = createSeeds();
@@ -20,10 +20,14 @@ test("the key and signature read from a lock's transaction pass the live mainnet
   const s = signedLock(input, lock, VAULT)!;
   assert.equal(s.publicKey, keys.mlDsa);
   const client = createPublicClient({ chain: xLayer, transport: http(process.env.XLAYER_RPC_URL || undefined) });
-  assert.equal(await askPrecompile(client, s), true);
-  assert.equal(await askPrecompile(client, { ...s, signature: tampered(s.signature) }), false);
+  const { block, ...said } = await askChain(client, s);
+  assert.ok(block > 80_000_000n);
+  assert.deepEqual(said, { ml: true, slh: true, changed: false });
   // the same bytes read as somebody else's lock are not that person's signature
-  assert.equal(await askPrecompile(client, signedLock(input, { ...lock, creator: BOB }, VAULT)!), false);
+  const wrong = await askChain(client, signedLock(input, { ...lock, creator: BOB }, VAULT)!);
+  assert.deepEqual([wrong.ml, wrong.slh], [false, false]);
+  const sample = await askChain(client, sampleSigned());
+  assert.deepEqual([sample.ml, sample.slh, sample.changed], [true, null, false]);
 });
 
 test("a key that is not the one the vault stored is never shown", () => {

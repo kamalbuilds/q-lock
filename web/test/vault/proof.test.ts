@@ -7,6 +7,7 @@ import { ALICE, BOB, NFT, TOKEN, VAULT, clientWith, erc20State, installWorkerShi
 import { vaultAbi } from "../../lib/vault/abi.ts";
 import { NO_SLH } from "../../lib/vault/config.ts";
 import { extendDigest, lockDigest, unlockDigest, unlockDigestForLock } from "../../lib/vault/digest.ts";
+import { openKeyFile, sealKeyFile } from "../../lib/vault/keyfile.ts";
 import { assertKeysFitLock, createSeeds, publicKeys } from "../../lib/vault/keys.ts";
 import { buildProof, verifyProof, type Proof } from "../../lib/vault/proof.ts";
 import { readLock, readLockFee } from "../../lib/vault/read.ts";
@@ -202,4 +203,24 @@ test("whole path: read the lock, check the key file fits, show-and-sign the dige
   } finally {
     restore();
   }
+});
+
+test("a key file made before the vault exists makes and opens a lock once it does", async () => {
+  // made the way the wizard does it, while no vault address is set anywhere
+  const had = process.env.NEXT_PUBLIC_VAULT_ADDRESS;
+  delete process.env.NEXT_PUBLIC_VAULT_ADDRESS;
+  const text = JSON.stringify(await sealKeyFile(createSeeds(), "correct horse battery"));
+  assert.ok(!text.toLowerCase().includes(VAULT.slice(2).toLowerCase()));
+  if (had) process.env.NEXT_PUBLIC_VAULT_ADDRESS = had;
+
+  // later: the vault has an address, and only the file and its passphrase are left
+  const later = await openKeyFile(text, "correct horse battery");
+  const keys = publicKeys(later);
+  const proof = await buildProof(later, lockDigest({ vault: VAULT, creator: ALICE, token: TOKEN, amount: D, unlockTime: FUTURE, slhDsaPk: keys.slhDsa }), { slh: true });
+  assert.equal(await run({ [VAULT]: seedVault([]), [TOKEN]: funded }, lockCall({ vault: VAULT, token: TOKEN, amount: D, unlockTime: FUTURE, proof, fee: 0n })), "ok");
+
+  const past = 1_700_000_000n;
+  const held = { [VAULT]: seedVault([{ token: TOKEN, unlockTime: past, creator: ALICE, amount: D, mlDsaPkHash: keccak256(keys.mlDsa), slhDsaPk: keys.slhDsa }]), [TOKEN]: erc20State([[VAULT, D]]) };
+  const out = await buildProof(later, unlockDigest({ vault: VAULT, id: 0n, currentUnlockTime: past, locked: D, to: BOB, amount: D }), { slh: true });
+  assert.equal(await run(held, unlockCall({ vault: VAULT, id: 0n, to: BOB, amount: D, proof: out }), BOB), "ok");
 });

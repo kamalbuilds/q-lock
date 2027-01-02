@@ -9,6 +9,8 @@ export type Market = {
   priceUsd: number | null;
   /** dollars in its pools, null when nobody reports it */
   liquidityUsd: number | null;
+  /** dollars traded over 24 hours, null when nobody reports it */
+  volumeUsd: number | null;
 };
 
 const GECKO = "https://api.geckoterminal.com/api/v2";
@@ -82,7 +84,7 @@ export function parseListed(d: Record<string, unknown> | null): Map<Address, Mar
   for (const { attributes: a } of items(d?.data)) {
     const address = getAddress(String(a.address));
     noteLogo(address, a.image_url);
-    out.set(address, { source: "GeckoTerminal", priceUsd: positive(a.price_usd), liquidityUsd: positive(a.total_reserve_in_usd) });
+    out.set(address, { source: "GeckoTerminal", priceUsd: positive(a.price_usd), liquidityUsd: positive(a.total_reserve_in_usd), volumeUsd: num(at(a.volume_usd, "h24")) });
   }
   return out;
 }
@@ -115,11 +117,11 @@ export async function readListed(addresses: Address[]): Promise<Map<Address, Mar
 }
 
 function fromOkx(o: Record<string, unknown> | null): Market | null {
-  return o && positive(o.price) !== null ? { source: "OKX", priceUsd: positive(o.price), liquidityUsd: positive(o.liquidity) } : null;
+  return o && positive(o.price) !== null ? { source: "OKX", priceUsd: positive(o.price), liquidityUsd: positive(o.liquidity), volumeUsd: num(o.volume) } : null;
 }
 
-/** One token: OKX, then GeckoTerminal. */
-export const readMarket = async (address: Address): Promise<Market | null> => fromOkx(await okxInfo(address)) ?? (await readListed([address])).get(address) ?? null;
+/** One token, from the same sources in the same order as the lists, so a page and the board agree. */
+export const readMarket = async (address: Address): Promise<Market | null> => (await readListed([address])).get(address) ?? null;
 
 /** Hosts a logo may come from. Anything else a listing points at is ignored. */
 const LOGO_HOSTS = new Set(["web3.okx.com", "static.okx.com", "static.oklink.com", "coin-images.coingecko.com", "assets.coingecko.com", "assets.geckoterminal.com"]);
@@ -197,6 +199,12 @@ export async function searchTokens(q: string): Promise<TokenHit[] | null> {
     .slice(0, 8);
 }
 
+/** How many other coins trading on X Layer use exactly this ticker. Null when the source did not answer. */
+export async function sameTicker(symbol: string, address: Address): Promise<number | null> {
+  const hits = await searchTokens(symbol);
+  return hits && hits.filter((t) => t.address !== address && t.symbol.toLowerCase() === symbol.toLowerCase()).length;
+}
+
 /** The pools with the most volume over 24 hours, the largest first. */
 const volumePages = () => Promise.all([1, 2].map((p) => getJson(`${GECKO}/networks/${NETWORK}/pools?sort=h24_volume_usd_desc&include=base_token,quote_token&page=${p}`, 300)));
 
@@ -204,7 +212,7 @@ const volumePages = () => Promise.all([1, 2].map((p) => getJson(`${GECKO}/networ
 export const isMajor = (symbol: string) => /USD|^(W?OKB|DAI|x?(BTC|ETH|SOL)|W(BTC|ETH)|w[A-Z]{1,5}x|v4[A-Z]{1,5})$/.test(symbol.replace("\u20ae", "T").replace(/^x(?=USD)/, ""));
 
 /** The coins with the most volume over 24 hours, added up over the pools listed. */
-export function busiestOf(pages: (Record<string, unknown> | null)[], n: number): { address: Address; symbol: string }[] {
+export function busiestOf(pages: (Record<string, unknown> | null)[], n: number): { address: Address; symbol: string; volumeUsd: number }[] {
   const volume = new Map<Address, { symbol: string; usd: number }>();
   const seen = new Set<string>();
   for (const d of pages) {
@@ -221,7 +229,7 @@ export function busiestOf(pages: (Record<string, unknown> | null)[], n: number):
       }
     }
   }
-  return [...volume].sort((a, b) => b[1].usd - a[1].usd).slice(0, n).map(([address, { symbol }]) => ({ address, symbol }));
+  return [...volume].sort((a, b) => b[1].usd - a[1].usd).slice(0, n).map(([address, { symbol, usd }]) => ({ address, symbol, volumeUsd: usd }));
 }
 
 /** Empty when the source did not answer both pages: half a list would call the wrong coins the busiest. */

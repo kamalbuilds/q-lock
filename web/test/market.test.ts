@@ -73,7 +73,7 @@ test("when the list call is refused, OKX fills in, and never for more than it an
   }) as typeof fetch;
   try {
     const got = await readListed(Array.from({ length: 30 }, (_, i) => nth(i + 50)));
-    assert.deepEqual(got.get(nth(51)), { source: "OKX", priceUsd: 1, liquidityUsd: 20 });
+    assert.deepEqual(got.get(nth(51)), { source: "OKX", priceUsd: 1, liquidityUsd: 20, volumeUsd: null });
     assert.equal(okxAsked, 12);
   } finally {
     globalThis.fetch = real;
@@ -101,18 +101,21 @@ test("a silent OKX does not hold the list back", async (t) => {
   }
 });
 
-test("one token comes from OKX, and an empty OKX page is not remembered", async () => {
-  let up = false;
-  const restore = upstream(() => up);
+test("one token has the board's source, and OKX only when that one is silent", async () => {
+  const real = globalThis.fetch;
+  let gecko = true;
+  globalThis.fetch = (async (input: string) => {
+    const url = new URL(input);
+    const a = url.pathname.split("/").at(-1)!;
+    if (url.hostname === "web3.okx.com") return new Response(wrap({ tokenContractAddress: a, price: "1" }));
+    return gecko ? Response.json({ data: [{ id: "t", type: "token", attributes: { address: a, price_usd: "2" } }] }) : new Response("", { status: 429 });
+  }) as typeof fetch;
   try {
-    const a = nth(900);
-    assert.equal((await readMarket(a))?.source, "GeckoTerminal");
-    up = true;
-    assert.equal((await readMarket(a))?.source, "OKX");
-    up = false;
-    assert.equal((await readMarket(a))?.source, "OKX", "a full page is kept for a while");
+    assert.equal((await readMarket(nth(900)))?.source, "GeckoTerminal");
+    gecko = false;
+    assert.equal((await readMarket(nth(900)))?.source, "OKX");
   } finally {
-    restore();
+    globalThis.fetch = real;
   }
 });
 
@@ -129,6 +132,6 @@ test("the busiest coins add up every pool once, and leave out dollars, majors an
 
 test("a price or a pool of zero means nobody reports one", () => {
   const d = { data: [{ id: "t", type: "token", attributes: { address: A, price_usd: "0", total_reserve_in_usd: "0" } }] };
-  assert.deepEqual(parseListed(d).get(A), { source: "GeckoTerminal", priceUsd: null, liquidityUsd: null });
+  assert.deepEqual(parseListed(d).get(A), { source: "GeckoTerminal", priceUsd: null, liquidityUsd: null, volumeUsd: null });
   assert.equal(parseListed(null).size, 0);
 });
