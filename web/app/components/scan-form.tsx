@@ -67,6 +67,7 @@ export function ScanForm({ compact = false }: { compact?: boolean }) {
     try {
       const t = (await navigator.clipboard.readText()).trim();
       setText(t);
+      setError(null);
       const d = diagnoseAddress(t);
       if (d.ok) visit(d.address);
       else {
