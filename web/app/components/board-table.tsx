@@ -115,7 +115,7 @@ export function BoardTable({ rows }: { rows: BoardRow[] }) {
       </div>
       {shown.length ? (
         <div className="panel overflow-hidden">
-          <div className={`hidden bg-raised px-4 text-[13px] font-semibold text-ink-2 ${COLS}`}>
+          <div className={`hidden bg-raised px-6 text-[13px] font-semibold text-ink-2 ${COLS}`}>
             <span aria-hidden="true">#</span>
             <span>Token</span>
             {head("percent", "Share of supply locked", "justify-start")}
