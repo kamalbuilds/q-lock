@@ -99,7 +99,9 @@ test("supply in a lock that opens this week is never called free to move", () =>
   const rest = supplyParts(0, j.percent, null).at(-1)!;
   assert.equal(rest[1], 100);
   assert.equal(supplyParts(11.25, 20, null).at(-1)![1].toFixed(1), "68.7");
-  assert.equal(supplyParts(11.25, 20, 3.18).at(-1)![1].toFixed(1), "65.5");
+  assert.equal(supplyParts(11.25, 20, { percent: 3.18, wallets: 1 }).at(-1)![1].toFixed(1), "65.5");
+  // two wallets added up are never called one
+  assert.match(supplyParts(2, 20, { percent: 6.18, wallets: 2 })[2][0], /2 locking wallets/);
   assert.doesNotMatch(rest[0], /free|unlocked|move/i);
 });
 

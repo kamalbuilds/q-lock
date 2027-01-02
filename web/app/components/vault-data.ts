@@ -10,7 +10,7 @@ import { readPinkSnapshot, readPinkToken, RETRY_MS, schedule, type PinkSchedule 
 import { unanswered } from "@/lib/rpc";
 import { shortAddress } from "./address";
 import { fmtAmount } from "./format";
-import { inSteps, judge, MIN_PERCENT, percentOf, pinkLike, skipReason, tally, toStatus, walletsBehind, type Judgement, type LockLike, type LockStatus } from "./proof";
+import { inSteps, judge, MIN_PERCENT, percentOf, pinkLike, skipReason, tally, toStatus, walletsBehind, type Held, type Judgement, type LockLike, type LockStatus } from "./proof";
 
 export type Locker = "Q-Lock" | "PinkLock";
 
@@ -138,7 +138,7 @@ export type Proof = {
   /** at most SHOWN from each source */
   locks: LockView[];
   /** what the wallets behind the counted locks hold outside them, in percent of supply. Null when it was not read. */
-  held: { percent: number; wallets: number } | null;
+  held: Held | null;
   /** locks left out of the totals, listed or not */
   skipped: number;
   /** blocks the lock records were read at */
@@ -156,8 +156,10 @@ export async function readProof(scan: TokenScan, now: bigint): Promise<Proof> {
   const notes = [q, p].flatMap((s) => (!s.ok && !s.quiet ? [s.reason] : []));
   const wallets = walletsBehind(ok.flatMap((s) => s.locks.map((l) => ({ ...l, by: l.pq?.creator ?? l.pink!.owner }))), now);
   const held = await heldBy(wallets.map((wallet) => ({ token: scan.address, wallet, supply })));
-  return { ...t, held: wallets.length && held[0] !== null ? { percent: held.reduce<number>((a, b) => a + (b ?? 0), 0), wallets: wallets.length } : null, status: toStatus(t.judgement, notes.join(" ")), blocks: { qlock: q.ok ? q.block : undefined, pink: p.ok ? p.block : undefined }, notes };
+  return { ...t, held: sumHeld(held), status: toStatus(t.judgement, notes.join(" ")), blocks: { qlock: q.ok ? q.block : undefined, pink: p.ok ? p.block : undefined }, notes };
 }
+
+const sumHeld = (shares: (number | null)[]): Held | null => (shares.length && shares[0] !== null ? { percent: shares.reduce<number>((a, b) => a + (b ?? 0), 0), wallets: shares.length } : null);
 
 /** Share of supply each wallet holds of a token right now. All null when any of it was not answered: a part would read as the whole. */
 async function heldBy(asked: { token: Address; wallet: Address; supply: bigint }[]): Promise<(number | null)[]> {
@@ -190,7 +192,7 @@ export type BoardRow = {
   quantumNearest: bigint | null;
   lockers: Locker[];
   /** what the wallets behind these locks hold outside them, in percent of supply. Null when it was not read. */
-  held: number | null;
+  held: Held | null;
   /** earliest opening, null when every counted lock is permanent */
   nearest: bigint | null;
   locks: number;
@@ -308,7 +310,7 @@ export async function readTokenPositions(token: Address, now: bigint): Promise<P
 
 type Candidate = { token: Address; locks: (LockLike & { locker: Locker; by: Address })[]; vesting: boolean };
 /** How many coins "the busiest" means. */
-const BUSIEST = 15;
+const BUSIEST = 10;
 
 async function buildBoard(): Promise<Board> {
   let complete = true;
@@ -402,7 +404,7 @@ async function buildBoard(): Promise<Board> {
   const rows = ranked.map(({ row, amount }): BoardRow => {
     const market = markets.get(row.token) ?? null;
     const held = balances.filter((_, i) => asked[i].token === row.token);
-    return { ...row, market, held: held.length && held[0] !== null ? held.reduce<number>((a, b) => a + (b ?? 0), 0) : null, value: market?.priceUsd && amount !== null ? market.priceUsd * amount : null };
+    return { ...row, market, held: sumHeld(held), value: market?.priceUsd && amount !== null ? market.priceUsd * amount : null };
   });
 
   let own: Board["vault"] = null;

@@ -7,9 +7,12 @@ Category: token lockers (UNCX, PinkLock), dressed for people who live in OKX Wal
 ## What is ours
 
 1. **The coin is the padlock.** The token's own logo is the body of the lock and a shackle closes over it. Shut means it holds, however small the share. Open means no lock, a date that has passed, or a lock not made yet. Dashed means it could not be read.
-2. **The key is drawn.** A public key is a plate with one cell per byte, brighter for a higher value: 1,952 cells for ML-DSA-65, 33 for a wallet key, 20 for a wallet address. Always the real bytes, read from the lock's own transaction. It is the public half, and the page says so: what opens the lock is the secret half in the dev's key file. The plate belongs to one lock and appears wherever that lock does: board, proof page, wizard, release page, share image. Never caption the size as "stronger".
+2. **The key is drawn.** A public key is a plate with one cell per byte, brighter for a higher value: 1,952 cells for ML-DSA-65, 33 for a wallet key, 20 for a wallet address. Always the real bytes, read from the lock's own transaction. It is the public half, and the page says so: what opens the lock is the secret half in the dev's key file. A plate means nothing by itself, so it is only ever shown with a wallet's key at the same scale: home, proof page, How it works, Q-Lock share images. Never caption the size as "stronger": the caption says what each kind is expected to survive.
 3. **Ice means a post-quantum key, steel means a wallet key.** Ice is the one brand colour. A panel tinted ice is about a post-quantum lock.
 4. **The chain can be asked.** The proof page lets any visitor put the lock's signature, and a changed copy, to X Layer's own precompile.
+
+5. **Whose lock it is.** Our padlock, name and mark stand on a share image only when the lock is a Q-Lock. Every other lock is named after its locker, on the tile and on the card.
+6. **What one wallet still holds.** Next to every lock, what the wallet behind it has outside it. Red, because it can be sold. Several wallets are never called one.
 
 ## Type
 
@@ -26,13 +29,13 @@ Share images are 1200x630 pictures seen at a third of that size, so they have th
 | raised | #1a1d21 | inputs, chips, tile hover |
 | ice-panel / hover | #0e1c25 / #12242f | anything about a post-quantum lock |
 | line / line-strong | #1f2328 / #363c44 | hairlines / control borders |
-| ink / ink-2 / ink-3 | #f4f5f6 / #a3aab2 / #868e97 | text, secondary, labels |
+| ink / ink-2 / ink-3 | #f4f5f6 / #b9c0c7 / #a0a8b1 | text, secondary, labels. The faintest text measures 6.6 to 1 on the lightest panel it sits on |
 | ice | #8cd4ff, text on it #06202e | post-quantum, Connect and Lock buttons |
 | steel | #c6ccd4 | wallet-key locks |
 | up / down | #35bf63 / #f4587c | confirmed, valid, buy / error, rejected, no lock |
 | warn | #ffb729 | a date close to opening, a partial read, what cannot be undone |
 
-Buy is the one green button, and only on a proof page. On the board it is neutral: a column of green buttons is a market page.
+Buy is the one green button, and only on a proof page.
 
 ## Space and shape
 
@@ -41,11 +44,11 @@ Buy is the one green button, and only on a proof page. On the board it is neutra
 ## Layout
 
 - Header 56px, sticky: mark, tabs, search with `/`, wallet. Status bar 32px from 1024px: block the board was read at, price sources.
-- Board: four columns of padlock tiles on a desktop, one padlock per row on phones. The first tile is the argument and takes two columns and two rows. On phones it is a title, one sentence and the button. Beside it sit the post-quantum locks once there are any, and the wallet-key ranking until then. Every tile answers the page's two questions, and only for the share it shows: what the dev cannot sell and until when, and what a hacker would need.
-- Order: strictly by share inside each group. Post-quantum locks, then wallet-key locks, then coins with under $1,000 to trade against, unranked. What is left of the last row says what it means when a coin is missing.
-- Proof page: padlock, share, one sentence, supply bar, countdown, then the chain's own answer about the signature, then the key. Share image, Buy and facts in a 368px rail.
-- Wizard: amount and date, key, lock. The rail shows the tile the lock will become. The lock button is off until the saved key has been opened again.
-- Release page: what the lock holds, then the form, then the key. On a desktop the form is a 400px rail.
+- Home: headline, the checker as the widest thing under it, the developer button second, the fee in one line. The two keys sit beside it. Then the ten busiest coins as open padlocks, then the board.
+- Board: four equal columns of padlock tiles on a desktop, one row each on phones. Q-Locks first once there are any, then PinkLock's, each under its own name and ranked by share. Coins with under $1,000 to trade against are folded away and not ranked. The last tile fills its row: "Your coin next", or what it means when a coin is missing.
+- Proof page: padlock, share, one sentence, supply bar, what the same wallet still holds, time left, then the chain's own answer about the signature, then the two keys. Share image, Buy and facts in a 368px rail.
+- Wizard: amount and date, key, lock. The warning about losing the key comes before the key is made. The rail shows the tile the lock will become. The lock button is off until the saved key has been opened again.
+- Release page: what the lock holds, then the form with one button, then the live check. On a desktop the form is a 400px rail.
 
 ## Numbers
 

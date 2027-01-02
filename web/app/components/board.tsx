@@ -34,15 +34,20 @@ export async function Busiest() {
   return (
     <section aria-labelledby="busiest" className="mt-10 md:mt-14">
       <h2 id="busiest" className="text-xl leading-7 font-bold md:text-[28px] md:leading-9 md:tracking-[-0.02em]">
-        <span className="text-down">
-          {open} of {busiest.length}
-        </span>{" "}
-        of X Layer&apos;s busiest coins have no supply lock
+        {open === busiest.length ? (
+          <>
+            <span className="text-down">None</span> of X Layer&apos;s {open} busiest coins has a supply lock we can find
+          </>
+        ) : (
+          <>
+            <span className="text-down">{open}</span> of X Layer&apos;s {busiest.length} busiest coins {open === 1 ? "has" : "have"} no supply lock we can find
+          </>
+        )}
       </h2>
-      <ul className="mt-5 grid grid-cols-5 gap-x-2 gap-y-4 sm:grid-cols-8 lg:grid-cols-15">
+      <ul className="mt-5 grid grid-cols-5 gap-x-2 gap-y-4 sm:grid-cols-10">
         {busiest.map((c) => (
           <li key={c.token} className="relative flex min-w-0 flex-col items-center gap-2 rounded-control py-1 hover:bg-panel">
-            <LockedToken address={c.token} symbol={c.symbol} kind={c.locked ? "wallet" : "none"} state={c.locked ? "locked" : "not_locked"} size={40} />
+            <LockedToken address={c.token} symbol={c.symbol} kind={c.locked ? "wallet" : "none"} state={c.locked ? "locked" : "not_locked"} size={48} />
             <Link href={`/t/${c.token}`} prefetch={false} className="w-full truncate text-center text-xs leading-4 font-medium after:absolute after:inset-0">
               {c.symbol}
               <span className="sr-only">{c.locked ? ", locked" : ", no lock found"}</span>
@@ -50,7 +55,7 @@ export async function Busiest() {
           </li>
         ))}
       </ul>
-      <p className="mt-4 max-w-3xl text-sm leading-5 text-ink-3">
+      <p className="mt-4 max-w-lg text-sm leading-5 text-ink-3">
         Busiest: most traded over 24 hours in GeckoTerminal&apos;s list of X Layer pools, leaving out dollars, wrapped majors and tokenised stocks. Locked: {MIN_PERCENT}% of supply or more, for {MIN_DAYS} days or longer, in Q-Lock or PinkLock
         {block !== null && `, read at block ${block.toLocaleString("en-US")}`}.
       </p>

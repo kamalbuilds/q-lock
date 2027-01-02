@@ -26,8 +26,10 @@ export function AskChain({ signed }: { signed: SignedLock }) {
   const line = (ok: boolean, text: string, answer: string) => (
     <li className="flex items-center gap-3 py-2">
       {ok ? <CheckCircle size={20} weight="fill" className="shrink-0 text-up" aria-hidden="true" /> : <XCircle size={20} weight="fill" className="shrink-0 text-down" aria-hidden="true" />}
-      <span className="min-w-0 flex-1">{text}</span>
-      <span className={`font-semibold ${ok ? "text-up" : "text-down"}`}>{answer}</span>
+      <span className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-4">
+        <span>{text}</span>
+        <span className={`font-semibold ${ok ? "text-up" : "text-down"}`}>{answer}</span>
+      </span>
     </li>
   );
   return (

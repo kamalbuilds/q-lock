@@ -7,7 +7,7 @@ import { shortAddress } from "./address";
 import { groups, REAL_POOL, type Order } from "./arrange";
 import { TimeLeft } from "./countdown";
 import { fmtDate, fmtPercent, fmtUsd } from "./format";
-import { isoOf, MIN_DAYS, MIN_PERCENT } from "./proof";
+import { isoOf, MIN_DAYS, MIN_PERCENT, type Held } from "./proof";
 import { SupplyBar } from "./supply-bar";
 import { LockedToken } from "./token-icon";
 import type { BoardRow } from "./vault-data";
@@ -28,12 +28,12 @@ const partOf = (r: BoardRow, quantum: boolean): Part => (quantum ? { share: r.qu
 const KeyMark = ({ quantum }: { quantum: boolean }) => (quantum ? <ShieldCheck size={16} weight="fill" className="shrink-0" aria-hidden="true" /> : <Key size={16} weight="fill" className="shrink-0" aria-hidden="true" />);
 
 /** The rest of the answer to "can the dev dump": what the locking wallet has outside the lock. */
-const Loose = ({ held }: { held: number | null }) =>
-  held === null ? null : held < 0.01 ? (
-    <span className="text-ink-2">Nothing else in the same wallet</span>
+const Loose = ({ held }: { held: Held | null }) =>
+  held === null ? null : held.percent < 0.01 ? (
+    <span className="text-ink-2">Nothing else in {held.wallets > 1 ? `the ${held.wallets} locking wallets` : "the same wallet"}</span>
   ) : (
     <>
-      <span className="font-semibold text-down">{fmtPercent(held)}</span> more in the same wallet, not locked
+      <span className="font-semibold text-down">{fmtPercent(held.percent)}</span> more in {held.wallets > 1 ? `the ${held.wallets} locking wallets` : "the same wallet"}, not locked
     </>
   );
 
@@ -102,7 +102,7 @@ function Tile({ r, part, rank, twin }: TileProps) {
           </div>
         </div>
         <div className="mt-auto pt-4">
-          <SupplyBar quantum={r.quantum} wallet={r.percent - r.quantum} held={r.held ?? 0} />
+          <SupplyBar quantum={r.quantum} wallet={r.percent - r.quantum} held={r.held?.percent ?? 0} />
           <p className="mt-3 flex flex-wrap justify-between gap-x-3 text-sm leading-5">
             <span>{part.opens === null ? "Shut for good" : `Shut until ${fmtDate(isoOf(part.opens))}`}</span>
             {part.opens !== null && (
@@ -123,11 +123,27 @@ function Tile({ r, part, rank, twin }: TileProps) {
 
 const GRID = "grid gap-2 md:grid-cols-2 md:gap-3 lg:grid-cols-4";
 
+const rest = (taken: number) => ["lg:col-span-4", "lg:col-span-3", "lg:col-span-2", "lg:col-span-1"][taken % 4];
+
+/** The open place after the last Q-Lock. */
+const YoursNext = ({ taken }: { taken: number }) => (
+  <li className={`flex flex-col justify-center rounded-panel border border-dashed border-ice/50 p-4 md:p-5 ${rest(taken)}`}>
+    <p className="text-base leading-6 font-semibold text-ice">Your coin next</p>
+    <p className="mt-1 mb-4 max-w-md text-ink-2">
+      {MIN_PERCENT}% of supply or more, for {MIN_DAYS} days or longer, and it ranks here.
+    </p>
+    <div>
+      <Link href="/lock" className="btn btn-primary">
+        <ShieldCheck size={16} weight="fill" aria-hidden="true" /> Lock my supply
+      </Link>
+    </div>
+  </li>
+);
+
 /** What it means when a coin is missing from the list. It takes what is left of the last row. */
 function NotHere({ taken }: { taken: number }) {
-  const left = 4 - (taken % 4);
   return (
-    <li className={`flex flex-col justify-center rounded-panel border border-line p-4 md:col-span-2 md:p-5 ${left === 1 ? "lg:col-span-1" : left === 2 ? "lg:col-span-2" : left === 3 ? "lg:col-span-3" : "lg:col-span-4"}`}>
+    <li className={`flex flex-col justify-center rounded-panel border border-line p-4 md:p-5 ${rest(taken)}`}>
       <p className="text-base leading-6 font-semibold">Your coin is not here?</p>
       <p className="mt-1 mb-4 max-w-md text-ink-2">
         Then we found no lock on {MIN_PERCENT}% or more of it. Nothing in Q-Lock or PinkLock stops its dev from selling.
@@ -182,6 +198,7 @@ export function BoardGrid({ rows, failed }: { rows: BoardRow[]; /** a lock sourc
             {quantum.map((r, i) => (
               <Tile key={r.token} r={r} part={partOf(r, true)} rank={i + 1} twin={twin(r)} />
             ))}
+            <YoursNext taken={quantum.length} />
           </ol>
         </section>
       )}

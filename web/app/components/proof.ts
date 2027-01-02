@@ -94,12 +94,15 @@ export function tally<T extends LockLike & { pq?: unknown }>(sources: T[][], sup
 /** As printed: two decimals under 10%, one from there. */
 const printed = (n: number) => Number(n.toFixed(n < 10 ? 2 : 1));
 
-/** The supply bar in words, adding up to 100 as printed. held is what the locking wallet has outside the lock, null when it was not read. */
-export const supplyParts = (quantum: number, wallet: number, held: number | null): [string, number][] => [
+/** What the wallets behind a coin's locks hold outside them, in percent of supply, added up. */
+export type Held = { percent: number; wallets: number };
+
+/** The supply bar in words, adding up to 100 as printed. held is null when it was not read. */
+export const supplyParts = (quantum: number, wallet: number, held: Held | null): [string, number][] => [
   ["Post-quantum key", quantum],
   ["Wallet key", wallet],
-  ["Same wallet, not locked", held ?? 0],
-  [held === null ? "Not counted as locked" : "Everything else", Math.max(0, 100 - printed(quantum) - printed(wallet) - printed(held ?? 0))],
+  [held && held.wallets > 1 ? `${held.wallets} locking wallets, not locked` : "Same wallet, not locked", held?.percent ?? 0],
+  [held === null ? "Not counted as locked" : "Everything else", Math.max(0, 100 - printed(quantum) - printed(wallet) - printed(held?.percent ?? 0))],
 ];
 
 /** The shackle's position for a share of supply. */

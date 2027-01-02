@@ -554,23 +554,18 @@ const SaveAgain = ({ file }: { file: { name: string; text: string } }) => (
 );
 
 function Locked({ done, file }: { done: Done; file: { name: string; text: string } | null }) {
-  const { what, face, proofPath, text } = done;
+  const { what, proofPath, text } = done;
   // the lock's own page, so the card people see is the one shown here
   const url = `${window.location.origin}/lock/${done.id}`;
   return (
     <section className="grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_368px]" role="status">
-      <div className="self-start rounded-panel bg-ice-panel p-5 md:p-8">
-        <div className="flex items-center gap-5 md:gap-8">
-          <LockedToken address={face?.address ?? null} symbol={face?.symbol} kind="quantum" state="locked" size={104} />
-          <div className="min-w-0">
-            <h2 className="text-[28px] leading-8 font-bold tracking-[-0.02em] text-ice md:text-[40px] md:leading-11">Locked</h2>
-            <p className="mt-2 text-base leading-6">
-              {what}, {done.unlockTime === PERMANENT ? "for good" : `until ${fmtDate(isoOf(done.unlockTime))}`}.
-            </p>
-          </div>
-        </div>
+      <div>
+        <h2 className="text-[28px] leading-8 font-bold tracking-[-0.02em] text-ice md:text-[40px] md:leading-11">Locked</h2>
+        <p className="mt-1 mb-5 text-base leading-6">
+          {what}, {done.unlockTime === PERMANENT ? "for good" : `until ${fmtDate(isoOf(done.unlockTime))}`}. This is the card your holders see.
+        </p>
         {/* eslint-disable-next-line @next/next/no-img-element -- the real share image, drawn by our own route */}
-        <img src={`/lock/${done.id}/opengraph-image`} alt="The card that shows up when you share this lock" width={1200} height={630} className="mt-6 aspect-[1200/630] h-auto w-full rounded-control bg-ground" />
+        <img src={`/lock/${done.id}/opengraph-image`} alt="The card that shows up when you share this lock" width={1200} height={630} className="aspect-[1200/630] h-auto w-full rounded-panel bg-panel ring-1 ring-line" />
       </div>
       <div>
       {done.tax && <p className="mb-4 text-warn">{done.tax}</p>}

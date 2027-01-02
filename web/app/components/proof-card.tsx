@@ -83,7 +83,7 @@ function LockRow({ v, scan, now, url, price }: { v: LockView; scan: TokenScan; n
   const text = lockText(v, scan, now);
   const usd = price !== null ? price * Number(v.amount) * 10 ** -decimals : null;
   return (
-    <li className={`grid gap-3 border-t border-line py-4 ${LCOLS}`}>
+    <li className={`grid grid-cols-2 gap-3 border-t border-line py-4 ${LCOLS}`}>
       <div>
         <p className="text-base leading-5 font-semibold">{fmtAmount(v.amount, decimals)}</p>
         <p className="mt-1 text-xs leading-4 text-ink-3">
@@ -106,11 +106,11 @@ function LockRow({ v, scan, now, url, price }: { v: LockView; scan: TokenScan; n
           {v.madeAt !== null && `${v.permanent ? "Made" : ", made"} ${fmtDate(isoOf(v.madeAt))}`}
         </p>
       </div>
-      <div className="min-w-0 leading-5">
+      <div className="col-span-2 min-w-0 leading-5 lg:col-span-1">
         <Terms v={v} />
         {v.skip && <p className="mt-1 text-warn">Not counted. {v.skip}</p>}
       </div>
-      <div className="flex gap-4 lg:flex-col lg:items-end lg:gap-0">
+      <div className="col-span-2 flex gap-4 lg:col-span-1 lg:flex-col lg:items-end lg:gap-0">
         {v.tx && <Out href={txUrl(v.tx)}>Transaction</Out>}
         {v.pink && <Out href={explorerUrl(PINKLOCK)}>PinkLock</Out>}
         {text && <Out href={postUrl(text, url)}>Post</Out>}
@@ -200,22 +200,14 @@ function TheKey({ lock, token, symbol, part }: { lock: LockView; token: string; 
           <KeyCompare publicKey={signed.publicKey} name="This lock's key, the public half" />
         </div>
       )}
-      <div className="mt-5">
-        <div className="min-w-0">
-          <h3 className="font-semibold">Fingerprint</h3>
-          <p className="mt-1 font-mono text-xs leading-5 break-all text-ink-2">{hash}</p>
-          <p className="mt-2 flex flex-wrap gap-2">
-            <span className="-ml-1 inline-flex items-center text-xs text-ink-3">
-              <CopyButton text={hash} what="Key fingerprint" /> Fingerprint
-            </span>
-            {signed && (
-              <span className="inline-flex items-center text-xs text-ink-3">
-                <CopyButton text={signed.publicKey} what="Public key" /> Whole public key
-              </span>
-            )}
-          </p>
-        </div>
-      </div>
+      <p className="mt-5 flex items-center gap-1 text-xs text-ink-3">
+        Fingerprint <span className="min-w-0 truncate font-mono text-ink-2">{hash}</span> <CopyButton text={hash} what="Key fingerprint" />
+      </p>
+      {signed && (
+        <p className="flex items-center gap-1 text-xs text-ink-3">
+          Whole public key <CopyButton text={signed.publicKey} what="Public key" />
+        </p>
+      )}
     </section>
   );
 }
@@ -291,14 +283,14 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
         <p className="mt-5 max-w-2xl text-base leading-6 text-ink-2">{text}</p>
         {held && (
           <p className="mt-2 max-w-2xl text-base leading-6">
-            <span className={`font-semibold ${proof.held!.percent >= 0.01 ? "text-down" : ""}`}>{held}</span> <span className="text-ink-2">That is one wallet. We cannot see others the dev may use.</span>
+            <span className={`font-semibold ${proof.held!.percent >= 0.01 ? "text-down" : ""}`}>{held}</span> <span className="text-ink-2">{proof.held!.wallets > 1 ? "We cannot see other wallets the dev may use." : "That is one wallet. We cannot see others the dev may use."}</span>
           </p>
         )}
 
-        {status.state !== "unavailable" && (
+        {percent > 0 && status.state !== "unavailable" && (
           <div className="mt-6 grid gap-3">
             <SupplyBar quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} held={proof.held?.percent ?? 0} tall />
-            <SupplyLegend quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} held={proof.held?.percent ?? null} />
+            <SupplyLegend quantum={proof.quantumPercent} wallet={percent - proof.quantumPercent} held={proof.held} />
           </div>
         )}
         {nearest !== null && (

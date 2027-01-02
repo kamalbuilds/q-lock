@@ -7,7 +7,7 @@ import { diagnoseAddress, shortAddress } from "./address";
 import { fmtPercent, fmtUsd } from "./format";
 import { TokenIcon } from "./token-icon";
 
-type Hit = { address: string; symbol: string; name: string; liquidityUsd: number | null; lockedPercent: number | null };
+type Hit = { address: string; symbol: string; name: string; liquidityUsd: number | null; /** 0 when no lock that counts was found, null when a locker did not answer */ lockedPercent: number | null };
 
 /** Reads like a ticker or a name rather than an address or a link. */
 const isTicker = (s: string) => s.length >= 2 && s.length <= 40 && !/^0x[0-9a-f]{6}/i.test(s) && !/[/:]/.test(s);
@@ -191,7 +191,7 @@ export function ScanForm({ big = false }: { big?: boolean }) {
                   <span className="block truncate font-mono text-xs text-ink-2">{shortAddress(t.address)}</span>
                 </span>
                 <span className="text-right text-xs leading-5">
-                  <span className="block font-semibold">{t.lockedPercent !== null ? `${fmtPercent(t.lockedPercent)} locked` : ""}</span>
+                  <span className={`block font-semibold ${t.lockedPercent === 0 ? "text-down" : ""}`}>{t.lockedPercent === null ? "" : t.lockedPercent === 0 ? "No lock found" : `${fmtPercent(t.lockedPercent)} locked`}</span>
                   <span className="block text-ink-2">{fmtUsd(t.liquidityUsd)} liquidity</span>
                 </span>
               </li>

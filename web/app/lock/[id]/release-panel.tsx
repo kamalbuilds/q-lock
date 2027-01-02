@@ -16,6 +16,7 @@ import { explorerUrl, shortAddress, txUrl } from "../../components/address";
 import { ConnectButton } from "../../components/connect";
 import { copyText, CopyButton } from "../../components/copy";
 import { Countdown, useNow } from "../../components/countdown";
+import { grouped } from "../../components/amount";
 import { fmtAmount, fmtDate } from "../../components/format";
 import { isoOf } from "../../components/proof";
 import { postUrl, telegramUrl } from "../../components/share";
@@ -234,7 +235,7 @@ export function ReleasePanel({ id }: { id: string }) {
               <div className="mt-4">
                 <Label htmlFor="amt">Amount</Label>
                 <div className="relative">
-                  <input id="amt" className="field pr-20" inputMode="decimal" value={amountText} onChange={(e) => setTypedAmount(e.target.value)} placeholder="0" autoComplete="off" aria-invalid={!!amountError} />
+                  <input id="amt" className="field pr-20" inputMode="decimal" value={typedAmount ?? grouped(amountText)} onFocus={() => setTypedAmount(amountText)} onChange={(e) => setTypedAmount(e.target.value)} placeholder="0" autoComplete="off" aria-invalid={!!amountError} />
                   <button type="button" onClick={() => setTypedAmount(null)} className="btn btn-secondary absolute top-1/2 right-1.5 !min-h-10 -translate-y-1/2 !px-3 text-sm">
                     All
                   </button>
