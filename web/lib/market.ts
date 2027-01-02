@@ -4,6 +4,8 @@ import { getAddress, isAddress, type Address } from "viem";
 export type Market = {
   source: "OKX" | "GeckoTerminal";
   priceUsd: number | null;
+  /** percent over 1 hour */
+  change1h: number | null;
   /** percent over 24 hours */
   change24h: number | null;
   marketCapUsd: number | null;
@@ -14,6 +16,8 @@ export type Market = {
   holders: number | null;
   /** share of supply held by the ten largest wallets, in percent */
   top10Percent: number | null;
+  /** share of supply in the wallet that made the token, in percent */
+  devPercent: number | null;
 };
 
 const GECKO = "https://api.geckoterminal.com/api/v2";
@@ -82,6 +86,7 @@ async function geckoMarkets(addresses: Address[]): Promise<Map<Address, Market>>
         out.set(getAddress(String(a.address)), {
           source: "GeckoTerminal",
           priceUsd: positive(a.price_usd),
+          change1h: isBase ? num(at(pool?.attributes.price_change_percentage, "h1")) : null,
           change24h: isBase ? num(at(pool?.attributes.price_change_percentage, "h24")) : null,
           marketCapUsd: positive(a.market_cap_usd),
           fdvUsd: positive(a.fdv_usd),
@@ -89,6 +94,7 @@ async function geckoMarkets(addresses: Address[]): Promise<Map<Address, Market>>
           volume24hUsd: num(at(a.volume_usd, "h24")),
           holders: null,
           top10Percent: null,
+          devPercent: null,
         });
       }
     }),
@@ -101,6 +107,7 @@ function fromOkx(o: Record<string, unknown> | null): Market | null {
   return {
     source: "OKX",
     priceUsd: positive(o.price),
+    change1h: num(o.change1H),
     change24h: num(o.change),
     marketCapUsd: positive(o.marketCap),
     fdvUsd: null,
@@ -108,6 +115,8 @@ function fromOkx(o: Record<string, unknown> | null): Market | null {
     volume24hUsd: num(o.volume),
     holders: positive(o.holders),
     top10Percent: positive(o.top10HoldAmountPercentage),
+    // a ratio, unlike the line above, which OKX gives in percent
+    devPercent: num(o.devHoldingRatio) === null ? null : num(o.devHoldingRatio)! * 100,
   };
 }
 
@@ -212,4 +221,80 @@ export async function activeTokens(): Promise<TokenHit[]> {
   const hits = new Map<Address, TokenHit>();
   for (const t of pages.flatMap(tokensOfPools)) if (!hits.has(t.address)) hits.set(t.address, t);
   return [...hits.values()];
+}
+
+/** Dollars, wrapped majors and tokenised stocks: nobody asks whether their dev can dump, so they stay off the coin lists. */
+export const isMajor = (symbol: string) => /USD|^(W?OKB|DAI|x?(BTC|ETH|SOL)|W(BTC|ETH)|w[A-Z]{1,5}x|v4[A-Z]{1,5})$/.test(symbol.replace("\u20ae", "T").replace(/^x(?=USD)/, ""));
+
+/** Coins people trade on X Layer right now, the busiest pools first. Empty when GeckoTerminal does not answer. */
+export const trendingCoins = async (): Promise<TokenHit[]> => (await activeTokens()).filter((t) => t.symbol && !isMajor(t.symbol)).slice(0, 30);
+
+/** A token's deepest pool and the day its first known pool opened, which is as close to an age as the sources get. */
+export type PoolFacts = { pool: string; openedAt: number | null };
+
+export function poolFacts(d: Record<string, unknown> | null): Map<Address, PoolFacts> {
+  const pools = new Map(items(d?.included).map((p) => [p.id, p.attributes]));
+  const out = new Map<Address, PoolFacts>();
+  for (const t of items(d?.data)) {
+    const own = ((t.relationships?.top_pools?.data as { id: string }[] | undefined) ?? []).flatMap((p) => pools.get(p.id) ?? []);
+    if (!own.length) continue;
+    const opened = own.map((p) => Date.parse(String(p.pool_created_at)) / 1000).filter(Number.isFinite);
+    out.set(getAddress(String(t.attributes.address)), { pool: String(own[0].address), openedAt: opened.length ? Math.min(...opened) : null });
+  }
+  return out;
+}
+
+export async function readPools(addresses: Address[]): Promise<Map<Address, PoolFacts>> {
+  const chunks = Array.from({ length: Math.ceil(addresses.length / 30) }, (_, i) => addresses.slice(i * 30, i * 30 + 30));
+  const found = await Promise.all(chunks.map((part) => getJson(`${GECKO}/networks/${NETWORK}/tokens/multi/${part.map((a) => a.toLowerCase()).join(",")}?include=top_pools`, 600)));
+  return new Map(found.flatMap((d) => [...poolFacts(d)]));
+}
+
+export const BARS = { "5m": ["5m", "minute", 5], "15m": ["15m", "minute", 15], "1h": ["1H", "hour", 1], "4h": ["4H", "hour", 4], "1d": ["1D", "day", 1] } as const;
+export type Bar = keyof typeof BARS;
+/** time in seconds, open, high, low, close, volume in dollars */
+export type Candle = [number, number, number, number, number, number];
+
+/** Oldest first, one per time, numbers only: what a chart can draw. */
+export function toCandles(rows: unknown, pick: (r: unknown[]) => unknown[]): Candle[] {
+  const seen = new Map<number, Candle>();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!Array.isArray(r)) continue;
+    const c = pick(r).map(Number);
+    if (c.length === 6 && c.every(Number.isFinite) && c[3] > 0) seen.set(c[0], c as Candle);
+  }
+  return [...seen.values()].sort((a, b) => a[0] - b[0]);
+}
+
+/** Real candles from OKX, the source the prices come from, or from the token's deepest pool on GeckoTerminal. */
+export async function readCandles(address: Address, bar: Bar): Promise<{ source: Market["source"]; candles: Candle[] } | null> {
+  const [okx, unit, step] = BARS[bar];
+  const o = await getJson(`https://web3.okx.com/priapi/v5/dex/token/market/dex-token-hlc-candles?chainId=196&address=${address.toLowerCase()}&bar=${okx}&limit=300`, 30);
+  const own = toCandles(o?.data, (r) => [Number(r[0]) / 1000, r[1], r[2], r[3], r[4], r[6]]);
+  if (own.length) return { source: "OKX", candles: own };
+  const pool = (await readPools([address])).get(address)?.pool;
+  if (!pool) return null;
+  const g = await getJson(`${GECKO}/networks/${NETWORK}/pools/${pool}/ohlcv/${unit}?aggregate=${step}&limit=300&currency=usd&token=${address.toLowerCase()}`, 60);
+  const candles = toCandles(at(at(at(g, "data"), "attributes"), "ohlcv_list"), (r) => r);
+  return candles.length ? { source: "GeckoTerminal", candles } : null;
+}
+
+export type Trade = { at: number; buy: boolean; usd: number; amount: number; price: number; wallet: string; tx: string };
+
+/** Trades of one token in its deepest pool, newest first. A trade is a buy when this token is what came out. */
+export function toTrades(d: Record<string, unknown> | null, address: string): Trade[] {
+  const me = address.toLowerCase();
+  return items(d?.data).flatMap(({ attributes: a }): Trade[] => {
+    const buy = String(a.to_token_address).toLowerCase() === me;
+    if (!buy && String(a.from_token_address).toLowerCase() !== me) return [];
+    const t = { at: Date.parse(String(a.block_timestamp)) / 1000, buy, usd: Number(a.volume_in_usd), amount: Number(buy ? a.to_token_amount : a.from_token_amount), price: Number(buy ? a.price_to_in_usd : a.price_from_in_usd), wallet: String(a.tx_from_address), tx: String(a.tx_hash) };
+    return [t.at, t.usd, t.amount, t.price].every(Number.isFinite) && isAddress(t.wallet) && /^0x[0-9a-f]{64}$/i.test(t.tx) ? [t] : [];
+  });
+}
+
+/** Null when no pool is known or the source did not answer. */
+export async function readTrades(address: Address): Promise<Trade[] | null> {
+  const pool = (await readPools([address])).get(address)?.pool;
+  const d = pool ? await getJson(`${GECKO}/networks/${NETWORK}/pools/${pool}/trades`, 30) : null;
+  return d && toTrades(d, address).slice(0, 50);
 }

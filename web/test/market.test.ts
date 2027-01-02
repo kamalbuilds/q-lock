@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getAddress, type Address } from "viem";
-import { parseOkxPage, readMarkets, tokensOfPools, usableLogo } from "../lib/market.ts";
+import { isMajor, parseOkxPage, poolFacts, readMarkets, toCandles, tokensOfPools, toTrades, usableLogo } from "../lib/market.ts";
 
 const A = "0xaCfC9277254f63Ede9C6Bb0521B20121C8654665";
 const page = (o: unknown) => `<script>window.__INIT_STATE__.appContext = parseData(${JSON.stringify(JSON.stringify(o))}, 'appContext');</script>`;
@@ -71,4 +71,30 @@ test("a fully diluted value is never reported as market cap", async () => {
   } finally {
     restore();
   }
+});
+
+test("coins are told apart from dollars, wrapped majors and tokenised stocks", () => {
+  for (const s of ["USDC", "USDG", "USD\u20ae0", "USDe", "xUSDT", "WOKB", "OKB", "xBTC", "xETH", "xSOL", "wQQQx", "wSPCXx", "wNVDAx", "v4CRCL"]) assert.ok(isMajor(s), s);
+  for (const s of ["XENO", "\u91cf\u5b50\u732b", "STAR", "LAIKA", "\u4e07\u4e8bOK", "FADE", "X0100", "XLIQ", "XDOG", "ONE", "IMOK", "wojak", "SOLAR"]) assert.ok(!isMajor(s), s);
+});
+
+test("candles come out oldest first, unique and numeric", () => {
+  const rows = [["3000", "1", "2", "0.5", "1.5", "9", "90"], ["2000", "1", "2", "0.5", "1.5", "9", "80"], ["2000", "1", "2", "0.5", "1.5", "9", "80"], ["1000", "x", "2", "1", "1", "1", "1"], ["500", "0", "0", "0", "0", "0", "0"], null];
+  assert.deepEqual(toCandles(rows, (r) => [Number(r[0]) / 1000, r[1], r[2], r[3], r[4], r[6]]), [[2, 1, 2, 0.5, 1.5, 80], [3, 1, 2, 0.5, 1.5, 90]]);
+  assert.deepEqual(toCandles(undefined, (r) => r), []);
+});
+
+test("a trade is a buy when the token comes out of the pool, whichever side of it the token is", () => {
+  const W = `0x${"1".repeat(40)}`;
+  const trade = (from: string, to: string) => ({ attributes: { block_timestamp: "2027-01-02T00:00:00Z", tx_hash: `0x${"a".repeat(64)}`, tx_from_address: W, from_token_address: from, to_token_address: to, from_token_amount: "10", to_token_amount: "20", price_from_in_usd: "2", price_to_in_usd: "1", volume_in_usd: "20" } });
+  const [buy, sell] = toTrades({ data: [trade(W, A.toLowerCase()), trade(A, W), trade(W, W), { attributes: {} }] }, A);
+  assert.deepEqual([buy.buy, buy.amount, buy.price, sell.buy, sell.amount, sell.price], [true, 20, 1, false, 10, 2]);
+  assert.equal(toTrades({ data: [trade(W, A), trade(W, W), { attributes: {} }] }, A).length, 1);
+  assert.deepEqual(toTrades(null, A), []);
+});
+
+test("a token's age is its earliest pool, its pool the deepest one listed", () => {
+  const d = { data: [{ id: "t", type: "token", attributes: { address: A }, relationships: { top_pools: { data: [{ id: "deep" }, { id: "old" }] } } }], included: [{ id: "deep", type: "pool", attributes: { address: "0xdeep", pool_created_at: "2026-12-31T00:00:00Z" } }, { id: "old", type: "pool", attributes: { address: "0xold", pool_created_at: "2026-12-30T00:00:00Z" } }] };
+  assert.deepEqual(poolFacts(d).get(A), { pool: "0xdeep", openedAt: Date.parse("2026-12-30T00:00:00Z") / 1000 });
+  assert.equal(poolFacts(null).size, 0);
 });
