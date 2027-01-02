@@ -247,7 +247,8 @@ export function ReleasePanel({ id }: { id: string }) {
           <div className="p-4 md:p-6">
             <h2 className="mb-4 text-base font-semibold">Choose where it goes</h2>
             <Label htmlFor="to">Send to</Label>
-            <input id="to" className="field font-mono" value={to} onChange={(e) => setTo(e.target.value)} autoComplete="off" spellCheck={false} placeholder="0x..." aria-invalid={!!to && !recipientOk} />
+            <textarea id="to" rows={2} className="field resize-none py-3 font-mono leading-6 break-all" value={to} onChange={(e) => setTo(e.target.value.replace(/\s/g, ""))} autoComplete="off" spellCheck={false} placeholder="0x..." aria-invalid={!!to && !recipientOk} />
+            {wallet && to === wallet.account && <p className="mt-2 text-sm text-ink-2">Your connected wallet.</p>}
             <Err>{to && !recipientOk ? "An address starts with 0x and is 42 characters long." : null}</Err>
             {lock.isNFT ? (
               <p className="mt-4 text-sm text-ink-2">The whole position goes out at once.</p>
@@ -306,8 +307,9 @@ export function ReleasePanel({ id }: { id: string }) {
       <div className="min-w-0 lg:col-start-1">
         <section aria-labelledby="key" className="rounded-panel bg-ice-panel p-4 md:p-6">
           <h2 id="key" className="text-xl font-bold text-ice">
-            {lock.released ? "The key that opened it" : lock.permanent ? "Not even this key opens it" : "Only this key opens it"}
+            {lock.released ? "Opened with its post-quantum key" : lock.permanent ? "Nobody can open this lock" : "A stolen wallet cannot open this lock"}
           </h2>
+          {!lock.released && !lock.permanent && <p className="mt-1 text-ink-2">The secret half of this key is in the dev&apos;s key file. This is the public half.</p>}
           {origin?.key && <KeyPlate hex={origin.key} tone="quantum" label="The lock's ML-DSA-65 public key, 1,952 bytes drawn as 1,952 cells" className="mt-4" />}
           <p className="mt-3 flex items-center gap-1 text-xs text-ink-3">
             Fingerprint <span className="min-w-0 truncate font-mono text-ink-2">{lock.mlDsaPkHash}</span> <CopyButton text={lock.mlDsaPkHash} what="Key fingerprint" />

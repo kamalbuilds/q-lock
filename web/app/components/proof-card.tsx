@@ -167,7 +167,7 @@ function TheKey({ lock, token, symbol, part }: { lock: LockView; token: string; 
         </div>
         <div className="mt-6 rounded-control bg-ice-panel p-4 md:flex md:items-center md:justify-between md:gap-6">
           <p className="text-ink-2">
-            <strong className="block font-semibold text-ice">Are you the dev?</strong>A Q-Lock on {symbol} needs a 1,952 byte post-quantum key instead. Losing the wallet would not open it.
+            <strong className="block font-semibold text-ice">Are you the dev?</strong>A Q-Lock on {symbol} needs a separate post-quantum key instead. Whoever steals the wallet still cannot open it.
           </p>
           <a className="btn btn-primary max-md:mt-3 max-md:w-full" href={`/lock?token=${token}`}>
             <ShieldCheck size={16} weight="fill" aria-hidden="true" /> Lock with Q-Lock
@@ -181,12 +181,12 @@ function TheKey({ lock, token, symbol, part }: { lock: LockView; token: string; 
     <section aria-labelledby="key" className="rounded-panel bg-ice-panel p-4 md:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <h2 id="key" className="text-xl font-bold text-ice">
-          {lock.permanent ? `Not even this key opens ${part ?? "it"}` : `Only this key opens ${part ?? "it"}`}
+          {lock.permanent ? `Nobody can open ${part ?? "this lock"}` : `A stolen wallet cannot open ${part ?? "this lock"}`}
         </h2>
-        {signed && <p className="text-ink-2">ML-DSA-65 public key, {bytesOf(signed.publicKey)} bytes</p>}
+        {signed && <p className="text-ink-2">Public key, ML-DSA-65, {bytesOf(signed.publicKey)} bytes</p>}
       </div>
       <p className="mt-1 max-w-xl text-ink-2">
-        {lock.permanent ? "This lock is permanent, so the vault refuses every release." : `The dev's wallet cannot release it, and neither can anyone who steals that wallet.${dual ? " It also needs a second signature, SLH-DSA, built on different mathematics." : ""}`}
+        {lock.permanent ? "This lock is permanent, so the vault refuses every release." : `Releasing it takes the secret half of a post-quantum key, which sits in the dev's key file. ${dual ? "A second key of a different kind (SLH-DSA) has to sign too. " : ""}Below is the public half, so anyone can check.`}
       </p>
       {signed && (
         <div className="mt-5">
@@ -387,7 +387,7 @@ export function ProofCard({ scan, proof, market, positions, origin, now, vault }
         {vault && <VaultLine vault={vault} />}
       </aside>
 
-      <div className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-[1fr_auto] gap-2 border-t border-line bg-ground p-2 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden">
+      <div className="trade-bar fixed inset-x-0 bottom-0 z-20 grid grid-cols-[1fr_auto] gap-2 border-t border-line bg-ground p-2 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden">
         {buy}
         <ShareButton className="btn btn-secondary btn-lg" text={post} url={url} label="Share" />
       </div>

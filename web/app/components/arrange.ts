@@ -29,6 +29,8 @@ export function groups(rows: BoardRow[], order: Order): { quantum: BoardRow[]; w
   const all = arrange(rows, order);
   const quoted = rows.some((r) => r.market);
   const quantum = all.filter((r) => r.quantum >= MIN_PERCENT);
+  // they lead for what the post-quantum key holds, so that is what ranks them
+  if (order === "share") quantum.sort((a, b) => b.quantum - a.quantum);
   const rest = all.filter((r) => r.quantum < MIN_PERCENT);
   const real = (r: BoardRow) => !quoted || (r.market?.liquidityUsd ?? 0) >= REAL_POOL;
   return { quantum, wallet: rest.filter(real), thin: rest.filter((r) => !real(r)) };

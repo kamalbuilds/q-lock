@@ -14,7 +14,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ ca: string }> }
   const { ca } = await ctx.params;
   if (!isAddress(ca, { strict: false })) return new Response("not an address", { status: 400 });
   const address = getAddress(ca);
-  const logo = await readLogo(address);
+  // the sources answer a page full of logos in part, so one that is missing is asked for twice
+  const logo = (await readLogo(address)) ?? (await new Promise((done) => setTimeout(done, 800)).then(() => readLogo(address)));
   if (logo) return new Response(logo.bytes, { headers: { ...HEADERS, "content-type": logo.type, "cache-control": "public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800" } });
   const symbol = (new URL(req.url).searchParams.get("s") ?? "").slice(0, 12);
   // kept for a minute only: OKX answers a burst of requests in part, and the next visit gets the rest

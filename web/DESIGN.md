@@ -7,7 +7,7 @@ Category: token lockers (UNCX, PinkLock), dressed for people who live in OKX Wal
 ## What is ours
 
 1. **The coin is the padlock.** The token's own logo is the body of the lock and a shackle closes over it. Shut means it holds, however small the share. Open means no lock, a date that has passed, or a lock not made yet. Dashed means it could not be read.
-2. **The key is drawn.** A public key is a plate with one cell per byte, brighter for a higher value: 1,952 cells for ML-DSA-65, 33 for a wallet key, 20 for a wallet address. Always the real bytes, read from the lock's own transaction. The plate belongs to one lock and appears wherever that lock does: board, proof page, wizard, release page, share image. Never caption the size as "stronger".
+2. **The key is drawn.** A public key is a plate with one cell per byte, brighter for a higher value: 1,952 cells for ML-DSA-65, 33 for a wallet key, 20 for a wallet address. Always the real bytes, read from the lock's own transaction. It is the public half, and the page says so: what opens the lock is the secret half in the dev's key file. The plate belongs to one lock and appears wherever that lock does: board, proof page, wizard, release page, share image. Never caption the size as "stronger".
 3. **Ice means a post-quantum key, steel means a wallet key.** Ice is the one brand colour. A panel tinted ice is about a post-quantum lock.
 4. **The chain can be asked.** The proof page lets any visitor put the lock's signature, and a changed copy, to X Layer's own precompile.
 
@@ -41,8 +41,8 @@ Buy is the one green button, and only on a proof page. On the board it is neutra
 ## Layout
 
 - Header 56px, sticky: mark, tabs, search with `/`, wallet. Status bar 32px from 1024px: block the board was read at, price sources.
-- Board: four columns of padlock tiles, two on phones. The first tile is the argument (two keys side by side, and how to get a lock) and takes two columns and two rows. Rank 1 takes two columns. The last row is stretched so it never ends in a hole.
-- Order: coins with 1% or more behind a post-quantum key, then wallet-key locks, each by share of supply. Coins with under $1,000 to trade against rank in a group of their own below, and the page says so.
+- Board: four columns of padlock tiles, two on phones. The first tile is the argument and takes two columns and two rows. On phones it is a title, one sentence and the button. Beside it sit the post-quantum locks once there are any, and the wallet-key ranking until then. Every tile answers the page's two questions: the dev, until when, and a hacker with the dev's wallet.
+- Order: strictly by share inside each group. Post-quantum locks, then wallet-key locks, then coins with under $1,000 to trade against, unranked. What is left of the last row says what it means when a coin is missing.
 - Proof page: padlock, share, one sentence, supply bar, countdown, then the key. Share image, Buy and facts in a 368px rail.
 - Wizard: amount and date, key, lock. The rail shows the tile the lock will become. The lock button is off until the saved key has been opened again.
 - Release page: what the lock holds, then the form, then the key. On a desktop the form is a 400px rail.

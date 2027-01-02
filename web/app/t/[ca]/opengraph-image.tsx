@@ -30,18 +30,29 @@ export default async function Image({ params }: { params: Promise<{ ca: string }
   const locked = status.state === "locked" || status.state === "partly_locked";
   const dust = status.state === "not_locked" && !!status.note;
   const head = locked ? fmtPercent(percent) : status.state === "unavailable" ? "Not read" : dust ? "Under 1%" : "No lock";
-  const key = proof.locks.find((l) => l.pq?.signed && !l.skip)?.pq?.signed?.publicKey;
-  const facts: [string, string][] = locked
+  // the line and the key speak for the whole number above them, so they are only there when no wallet key opens part of it
+  const key = quantum >= percent ? proof.locks.find((l) => l.pq?.signed && !l.skip)?.pq?.signed?.publicKey : undefined;
+  const mixed = quantum > 0 && quantum < percent;
+  const on = (at: bigint | null) => (at === null ? "never" : fmtDate(isoOf(at)));
+  const facts: [string, string][] = mixed
     ? [
-        ["Unlocks", judgement!.nearest === null ? "Never" : fmtDate(isoOf(judgement!.nearest))],
-        ["Opens with", quantum > 0 && quantum < percent ? "Two kinds of key" : kind === "quantum" ? "Post-quantum key" : "Wallet key"],
+        [`${fmtPercent(percent - quantum)} with a wallet key`, on(proof.opens.wallet)],
+        [`${fmtPercent(quantum)} with a post-quantum key`, on(proof.opens.quantum)],
       ]
-    : [["Checked", status.state === "unavailable" ? "Try again in a minute" : "Q-Lock and PinkLock"]];
-  facts.push(["Contract", shortAddress(scan.address)]);
+    : locked
+      ? [
+          ["Opens", on(judgement!.nearest)],
+          ["Opens with", kind === "quantum" ? "Post-quantum key" : "Wallet key"],
+          ["Contract", shortAddress(scan.address)],
+        ]
+      : [
+          ["Checked", status.state === "unavailable" ? "Try again in a minute" : "Q-Lock and PinkLock"],
+          ["Contract", shortAddress(scan.address)],
+        ];
   return ogImage(
-    <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: 32 }}>
-    <div style={{ display: "flex", width: "100%", alignItems: "center", gap: key ? 64 : 72 }}>
-      <OgLock logo={logo} letters={[...symbol].slice(0, 2).join("").toUpperCase()} kind={kind} state={status.state} size={key ? 200 : 248} />
+    <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: 24 }}>
+    <div style={{ display: "flex", width: "100%", alignItems: "center", gap: key ? 56 : 72 }}>
+      <OgLock logo={logo} letters={[...symbol].slice(0, 2).join("").toUpperCase()} kind={kind} state={status.state} size={key ? 176 : 248} />
       <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
         <div style={{ display: "flex", fontSize: 48, fontWeight: 800, letterSpacing: -1 }}>{`$${symbol.slice(0, 16)}`}</div>
         <div style={{ display: "flex", alignItems: "flex-end", gap: 24 }}>

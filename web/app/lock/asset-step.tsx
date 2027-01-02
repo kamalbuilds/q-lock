@@ -162,7 +162,16 @@ export function AmountField({ connected, token, market, text, onText, error }: {
         ))}
       </div>
       <Err id="amount-err">{error}</Err>
-      {!error && value > 0 && pct < MIN_PERCENT && <p className="mt-2 text-sm leading-5 text-warn">Under {MIN_PERCENT}% of supply does not rank on the board. Traders still see the lock on the proof page.</p>}
+      {!error && value > 0 && pct < MIN_PERCENT && (
+        <p className="mt-2 text-sm leading-5 text-warn">
+          Under {MIN_PERCENT}% of supply does not rank on the board.{" "}
+          {(!connected || token.balance * 100n >= token.supply * BigInt(MIN_PERCENT)) && (
+            <button type="button" className="hit cursor-pointer font-semibold underline underline-offset-4" onClick={() => onText(formatUnits((token.supply * BigInt(MIN_PERCENT) + 99n) / 100n, token.decimals))}>
+              Lock {MIN_PERCENT}% to rank
+            </button>
+          )}
+        </p>
+      )}
     </div>
   );
 }

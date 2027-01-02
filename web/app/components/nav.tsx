@@ -26,9 +26,8 @@ export function TopNav() {
 /** Phones only. A token page puts Buy and Share here instead. */
 export function TabBar() {
   const path = usePathname();
-  if (path.startsWith("/t/")) return null;
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 border-t border-line bg-ground pb-[env(safe-area-inset-bottom)] md:hidden">
+    <nav aria-label="Main" className="tab-bar fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 border-t border-line bg-ground pb-[env(safe-area-inset-bottom)] md:hidden">
       {TABS.map((t) => {
         const on = t.on(path);
         return (

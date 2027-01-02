@@ -20,7 +20,7 @@ import { ConnectButton } from "../components/connect";
 import { copyText } from "../components/copy";
 import { fmtAmount, fmtDate, fmtPercent, fmtUsd } from "../components/format";
 import { KeyPlate } from "../components/key-plate";
-import { isoOf, MIN_DAYS, percentOf } from "../components/proof";
+import { isoOf, MIN_DAYS, MIN_PERCENT, percentOf } from "../components/proof";
 import { postUrl, shareText, telegramUrl } from "../components/share";
 import { SupplyBar } from "../components/supply-bar";
 import { LockedToken } from "../components/token-icon";
@@ -489,6 +489,9 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
               <p className="mt-4 text-sm leading-5 text-ink-2">
                 Two wallet prompts: approve, then lock. Once locked, nobody can undo it before the date.{kind === "position" && " Trading fees the position earns stay in it until release."}
               </p>
+              <p className="mt-3 text-sm leading-5 font-semibold text-warn">
+                {preset === "permanent" ? "These tokens never come back, whatever key anyone holds." : "Lose the key file or its passphrase and these tokens never come back. Nobody can recover them for you."}
+              </p>
               {phase !== null && (
                 <ol className="mt-4 space-y-3" aria-live="polite">
                   {PHASES.map((p, i) => (
@@ -514,7 +517,7 @@ function Wizard({ wallet, wanted }: { wallet: Wallet | null; wanted: string }) {
       </div>
 
       <aside aria-label="Your lock" className="min-w-0 lg:sticky lg:top-24 lg:self-start">
-        <h2 className="mb-3 font-semibold">How it will look on the board</h2>
+        <h2 className="mb-3 font-semibold">{share !== null && share > 0 && share < MIN_PERCENT ? "How it will look on your proof page" : "How it will look on the board"}</h2>
         <div className="rounded-panel bg-ice-panel p-5">
           <div className="flex items-center gap-5">
             <LockedToken address={face?.address ?? null} symbol={face?.symbol} kind="quantum" state={at === 2 ? "locked" : "not_locked"} size={88} empty={<Plus size={32} weight="bold" className="text-ice" />} />

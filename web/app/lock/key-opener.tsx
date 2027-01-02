@@ -111,8 +111,8 @@ export function KeyOpener({ onOpen, label = "Open key file", check }: { onOpen: 
         <input id={`${id}-p`} type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} className="field" />
       </div>
       <Err>{error}</Err>
-      <button type="submit" disabled={busy} data-busy={busy} className="btn btn-primary btn-lg w-full">
-        {busy ? "Opening" : label}
+      <button type="submit" disabled={busy || !file?.text.trim()} data-busy={busy} className="btn btn-primary btn-lg w-full">
+        {busy ? "Opening" : file?.text.trim() ? label : pasting ? "Paste your key file first" : "Choose your key file first"}
       </button>
     </form>
   );

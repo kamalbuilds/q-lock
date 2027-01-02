@@ -33,9 +33,9 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const percent = supply ? percentOf(lock.isNFT ? 0n : lock.amount, supply) : 0;
   const share = percent >= 0.01 ? `locked, ${fmtPercent(percent)} of supply` : "locked";
   return ogImage(
-    <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: 40 }}>
-      <div style={{ display: "flex", width: "100%", alignItems: "center", gap: 64 }}>
-        <OgLock logo={logo} letters={lock.isNFT ? "LP" : [...name].slice(0, 2).join("").toUpperCase()} kind="quantum" state={lock.released ? "not_locked" : "locked"} size={200} />
+    <div style={{ display: "flex", flexDirection: "column", width: "100%", gap: 32 }}>
+      <div style={{ display: "flex", width: "100%", alignItems: "center", gap: 56 }}>
+        <OgLock logo={logo} letters={lock.isNFT ? "LP" : [...name].slice(0, 2).join("").toUpperCase()} kind="quantum" state={lock.released ? "not_locked" : "locked"} size={176} />
         <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
           <div style={{ display: "flex", fontSize: 48, fontWeight: 800, letterSpacing: -1 }}>{lock.isNFT ? `${name} position` : `$${name.slice(0, 16)}`}</div>
           <div style={{ display: "flex", alignItems: "flex-end", gap: 24 }}>
@@ -46,12 +46,11 @@ export default async function Image({ params }: { params: Promise<{ id: string }
             facts={[
               ["Opens", lock.released ? "Done" : lock.permanent ? "Never" : fmtDate(isoOf(lock.unlockTime))],
               ["Opens with", lock.permanent ? "Nothing" : "Post-quantum key only"],
-              ["Lock", id],
             ]}
           />
         </div>
       </div>
-      {key && <OgKey hex={key} />}
+      {key && !lock.released && <OgKey hex={key} />}
     </div>,
     SITE,
   );

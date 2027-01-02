@@ -71,13 +71,16 @@ export async function ogImage(children: ReactNode, foot: string) {
 
 /** The lock's public key along the bottom edge, every byte of it. No two cards share this strip. */
 export function OgKey({ hex }: { hex: Hex }) {
-  const { rows, paths } = platePaths(hex, 163);
+  const { rows, paths } = platePaths(hex, 217);
   return (
-    <svg width={1088} height={(1088 * rows) / 163} viewBox={`0 -.4 163 ${rows}`}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div style={{ display: "flex", fontSize: 40, fontWeight: 800, letterSpacing: -0.8 }}>{"Steal the dev's wallet. This still won't open."}</div>
+    <svg width={1088} height={(1088 * rows) / 217} viewBox={`0 -.4 217 ${rows}`}>
       {paths.map(({ d, opacity }) => (
         <path key={opacity} d={d} fill="none" stroke={TONE.quantum} strokeWidth=".72" opacity={opacity} />
       ))}
     </svg>
+    </div>
   );
 }
 

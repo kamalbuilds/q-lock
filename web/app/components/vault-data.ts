@@ -380,7 +380,7 @@ async function buildBoard(): Promise<Board> {
   let positions: PositionRow[] = [];
   if (vault && q.status === "fulfilled" && q.value) {
     const [newest, held] = await Promise.all([vaultRows(vault, q.value.locks), positionRows(vault, q.value.locks, now)]);
-    const lead = rows.find((r) => r.quantum >= MIN_PERCENT);
+    const lead = rows.filter((r) => r.quantum >= MIN_PERCENT).sort((a, b) => b.quantum - a.quantum)[0];
     const biggest = lead && q.value.locks.filter((l) => !l.isNFT && l.token === lead.token && skipReason({ ...l, amount: l.isNFT ? 0n : l.amount }, now) === null).sort((a, b) => (!a.isNFT && !b.isNFT && a.amount > b.amount ? -1 : 1))[0];
     const publicKey = biggest ? await readLockKey(biggest, vault) : null;
     own = { address: vault, total: q.value.total, block: q.value.block, rows: newest, key: lead && publicKey ? { name: lead.symbol ?? shortAddress(lead.token), publicKey } : null };

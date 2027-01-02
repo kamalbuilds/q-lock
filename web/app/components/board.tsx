@@ -10,7 +10,7 @@ import { KeyChip } from "./key-chip";
 import { bytesOf, KeyPlate } from "./key-plate";
 import { isoOf, MIN_PERCENT } from "./proof";
 import { LockedToken, PairIcon, TokenIcon } from "./token-icon";
-import { readBoard, type Board as BoardData, type PositionRow, type VaultRow } from "./vault-data";
+import { readBoard, vaultOrNull, type Board as BoardData, type PositionRow, type VaultRow } from "./vault-data";
 import { VaultLine } from "./vault-line";
 
 /** A wallet's public key is 33 bytes. This is the best known one: the curve's own base point, the key of secret number 1. */
@@ -33,21 +33,24 @@ function Lead({ board }: { board: BoardData }) {
   const key = board.vault?.key ?? null;
   // a read with holes in it cannot say that nobody was first
   const open = board.complete && !board.rows.some((r) => r.quantum >= MIN_PERCENT);
+  const live = vaultOrNull() !== null;
   return (
     <div className="flex h-full flex-col rounded-panel bg-ice-panel p-4 md:p-6">
-      <div className="flex items-start gap-4 md:gap-6">
+      <div className="flex items-start gap-6">
+        <span className="max-md:hidden">
         <LockedToken address={null} kind="quantum" state="not_locked" size={72} empty={<Plus size={28} weight="bold" className="text-ice" />} />
+        </span>
         <div className="min-w-0">
-          <h3 className="text-xl leading-6 font-bold text-ice md:text-[32px] md:leading-9 md:tracking-[-0.02em]">{open ? "The first post-quantum spot is open" : "Lock yours with a post-quantum key"}</h3>
-          <p className="mt-2 text-ink-2 md:text-base md:leading-6">An ordinary lock opens for whoever holds the dev&apos;s wallet. A Q-Lock opens only with a separate key file, and X Layer itself checks it.</p>
+          <h3 className="text-xl leading-6 font-bold text-ice md:text-[32px] md:leading-9 md:tracking-[-0.02em]">{!open ? "Lock yours with a post-quantum key" : live ? "The first post-quantum spot is open" : "Be the first post-quantum lock"}</h3>
+          <p className="mt-2 text-ink-2 md:text-base md:leading-6">Steal the dev&apos;s wallet and an ordinary lock is yours on the day it opens. A Q-Lock needs a second key, of a kind made to withstand quantum computers.</p>
         </div>
       </div>
-      <div className="mt-5 mb-5 grid gap-4 md:my-auto md:py-6">
-        <KeyLine name="What opens an ordinary lock" hex={WALLET_KEY} tone="wallet" what="A wallet's public key, 33 bytes drawn as 33 cells" />
-        <KeyLine name={key ? `What opens the ${key.name} lock` : "What opens a Q-Lock"} hex={key?.publicKey ?? SAMPLE_KEY} tone="quantum" what="An ML-DSA-65 public key, 1,952 bytes drawn as 1,952 cells" />
+      <div className="my-auto grid gap-4 py-6 max-md:hidden">
+        <KeyLine name="Public key of a wallet" hex={WALLET_KEY} tone="wallet" what="A wallet's public key, 33 bytes drawn as 33 cells" />
+        <KeyLine name={key ? `Public key of the ${key.name} Q-Lock` : "Public key of a Q-Lock"} hex={key?.publicKey ?? SAMPLE_KEY} tone="quantum" what="An ML-DSA-65 public key, 1,952 bytes drawn as 1,952 cells" />
       </div>
-      <Link href="/lock" className="btn btn-primary btn-lg w-full">
-        <ShieldCheck size={18} weight="fill" aria-hidden="true" /> Lock your supply
+      <Link href="/lock" className="btn btn-primary btn-lg w-full max-md:mt-4">
+        <ShieldCheck size={18} weight="fill" aria-hidden="true" /> {live ? "Lock your supply" : "Prepare your lock"}
       </Link>
     </div>
   );

@@ -36,11 +36,13 @@ async function readMine(account: string): Promise<Mine[]> {
 const GRID = "grid gap-2 sm:grid-cols-2 md:gap-3 lg:grid-cols-3";
 
 const Empty = ({ title, text, children }: { title: string; text: string; children: React.ReactNode }) => (
-  <div className="flex min-h-96 flex-col items-center justify-center rounded-panel bg-panel p-6 text-center">
-    <LockKey size={40} className="text-ink-3" aria-hidden="true" />
-    <p className="mt-4 text-base font-semibold">{title}</p>
+  <div className="flex flex-col gap-6 rounded-panel bg-panel p-6 sm:flex-row sm:items-center md:p-8">
+    <LockedToken address={null} kind="unknown" state="not_locked" size={88} empty={<LockKey size={32} aria-hidden="true" />} />
+    <div>
+    <p className="text-xl leading-6 font-bold">{title}</p>
     <p className="mt-1 mb-4 max-w-sm text-ink-2">{text}</p>
     {children}
+    </div>
   </div>
 );
 

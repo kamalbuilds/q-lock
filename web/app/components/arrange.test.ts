@@ -22,6 +22,8 @@ test("post-quantum locks lead whatever the order, but dust behind one does not b
   const rows = [row("W", { percent: 90, liq: 9000 }), row("Q", { percent: 2, quantum: 2, liq: 5 }), row("D", { percent: 30, quantum: 0.01, liq: 9000 })];
   const g = groups(rows, "share");
   assert.deepEqual([names(g.quantum), names(g.wallet), names(g.thin)], ["Q", "WD", ""]);
+  const mixed = [row("M", { percent: 21, quantum: 1.5 }), row("P", { percent: 9, quantum: 9 })];
+  assert.equal(names(groups(mixed, "share").quantum), "PM", "a big wallet-key lock does not lift a small post-quantum one");
 });
 
 test("coins with a nearly empty pool rank apart, unless no market source answered", () => {
